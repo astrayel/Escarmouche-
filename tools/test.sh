@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Tests Rust, parcours de l'interface et partie LAN locale, sans affichage.
+set -uo pipefail
+cd "$(dirname "$0")/.."; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; bad=0
+cargo test --release || bad=1
+cargo build --release -p bridge && mkdir -p game/bin && cp target/release/libbridge.so game/bin/ || exit 1
+[ -d game/.godot/imported ] || godot --headless --path game --import > /dev/null 2>&1
+run() { XDG_DATA_HOME="$T/$1" timeout 150 godot --headless --path game -- --essai "$2" "$3" > "$T/$1.log" 2>&1; }
+for p in menus armee base editeur; do run $p res://tests/parcours.gd partie=$p & done; wait
+for p in hote client; do run $p res://tests/lan.gd role=$p & done; wait
+for l in "$T"/*.log; do echo "== $(basename "$l" .log)"; grep -E "^(ok|ECHEC|RESULTAT|tick)|SCRIPT ERROR" "$l"; grep -q "RESULTAT OK" "$l" && ! grep -q "SCRIPT ERROR" "$l" || bad=1; done
+exit $bad

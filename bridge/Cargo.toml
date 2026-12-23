@@ -1,0 +1,13 @@
+[package]
+name = "bridge"
+version.workspace = true
+edition.workspace = true
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+sim = { path = "../sim" }
+net = { path = "../net" }
+serde.workspace = true
+serde_json.workspace = true
+postcard.workspace = true
+godot = { version = "0.5", features = ["api-4-5"] }

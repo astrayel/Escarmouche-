@@ -1,0 +1,308 @@
+GAME_TITLE|DIORAMA DE GUERRE|WAR DIORAMA
+SUBTITLE|Stratégie en temps réel, 1916-1940|Real-time strategy, 1916-1940
+SKIRMISH|Escarmouche contre l'IA|Skirmish vs AI
+LAN|Réseau local|LAN game
+LOAD|Charger une partie|Load game
+REPLAYS|Replays|Replays
+EDITOR|Éditeur de cartes|Map editor
+OPTIONS|Options|Options
+HELP|Mode d'emploi|How to play
+QUIT|Quitter|Quit
+BACK|Retour|Back
+LOBBY|Préparation de la bataille|Battle setup
+START|Lancer la bataille|Start battle
+CLOSED|Fermé|Closed
+OPEN|Ouvert|Open
+AI|Ordinateur|Computer
+TEAM|Équipe|Team
+ARMY_0|Armée équilibrée|Balanced army
+ARMY_1|Infanterie|Infantry
+ARMY_2|Blindés|Armour
+ARMY_3|Cavalerie|Cavalry
+ARMY_TIP|Composition de l'armée de départ|Starting army composition
+LEVEL_1|Facile|Easy
+LEVEL_2|Normal|Normal
+LEVEL_3|Difficile|Hard
+KICK|Exclure|Kick
+READY|Prêt|Ready
+NOT_READY|Annuler « prêt »|Not ready
+MODE|Mode de jeu|Game mode
+MODE_0|Armée de départ|Fixed army
+MODE_1|Gestion de ressources|Resource management
+MODE_D0|Armée fixe, sans achat ni évolution. Éliminez l'adversaire ou tenez toutes les zones 2 minutes.|Fixed army, no purchase or upgrade. Eliminate the enemy or hold every zone for 2 minutes.
+MODE_D1|Capturez des dépôts, bâtissez une base et produisez des unités.|Capture depots, build a base and produce units.
+ARMY_SIZE|Effectif par joueur|Units per player
+RESOURCES|Ressources de départ|Starting resources
+RICH_0|Faibles|Low
+RICH_1|Normales|Normal
+RICH_2|Abondantes|High
+TIME_LIMIT|Durée limite|Time limit
+FOG|Brouillard de guerre|Fog of war
+RANDOM_MAP|Carte aléatoire|Random map
+RANDOM_NAME|Aléatoire|Random
+LAN_ADDR|Adresse :|Address:
+PLAYER_NAME|Nom du joueur|Player name
+HOST|Héberger une partie|Host a game
+GAME_OF|Partie de %s|%s's game
+FOUND|Parties détectées|Games found
+SEARCHING|Recherche en cours…|Searching…
+JOIN|Rejoindre|Join
+CONNECTING|Connexion…|Connecting…
+EMPTY|Aucun fichier|No file
+DELETE|Supprimer|Delete
+SURE|Confirmer|Confirm
+ERR_LOST|Connexion perdue avec la partie.|Connection to the game was lost.
+ERR_KICKED|Vous avez été exclu du salon.|You were kicked from the lobby.
+ERR_START|La partie n'a pas pu démarrer.|The game could not start.
+ERR_START_1|Aucune carte sélectionnée.|No map selected.
+ERR_START_2|Il faut au moins deux équipes adverses.|At least two opposing teams are required.
+ERR_START_3|Un joueur n'est pas prêt.|A player is not ready.
+ERR_REFUSED_1|Version du jeu différente de celle de l'hôte.|Your game version differs from the host's.
+ERR_REFUSED_2|La partie a déjà commencé.|The game has already started.
+ERR_REFUSED_3|La partie est complète.|The game is full.
+ERR_HOST|Impossible d'héberger :|Cannot host:
+ERR_JOIN|Connexion impossible :|Cannot connect:
+ERR_FILE|Fichier illisible ou d'une autre version.|Unreadable file or different version.
+CHAT_HINT|Message…|Message…
+VIDEO|Image|Video
+AUDIO|Son|Audio
+GAMEPLAY|Jeu|Game
+KEYS|Touches|Keys
+PRESET|Préréglage|Preset
+Q_OFF|Non|Off
+Q_LOW|Bas|Low
+Q_MED|Moyen|Medium
+Q_HIGH|Élevé|High
+Q_ULTRA|Ultra|Ultra
+FULLSCREEN|Plein écran|Fullscreen
+VSYNC|Synchronisation verticale|V-Sync
+FPS_CAP|Limite d'images par seconde|FPS limit
+SCALE|Résolution de rendu (FSR)|Render resolution (FSR)
+MSAA|Anticrénelage|Anti-aliasing
+SHADOWS|Ombres|Shadows
+GRASS|Densité de l'herbe|Grass density
+DETAIL|Distance de détail|Detail distance
+PARTICLES|Particules|Particles
+SSAO|Occlusion ambiante|Ambient occlusion
+TILT|Effet maquette (flou haut et bas)|Miniature effect (top and bottom blur)
+UI_SCALE|Taille de l'interface|Interface size
+RELOAD_NOTE|Herbe et distance de détail : pris en compte à la prochaine partie.|Grass and detail distance apply to the next game.
+VOL_MASTER|Volume général|Master volume
+VOL_MUSIC|Musique|Music
+VOL_SFX|Bruitages|Sound effects
+SOUND_NOTE|Remplacer un son : déposer un fichier du même nom (ogg, wav, mp3) dans ce dossier.|Replace a sound: drop a file with the same name (ogg, wav, mp3) in this folder.
+OPEN_FOLDER|Ouvrir le dossier des sons|Open sound folder
+LANGUAGE|Langue|Language
+EDGE_SCROLL|Défilement au bord de l'écran|Edge scrolling
+SCROLL_SPEED|Vitesse de défilement|Scroll speed
+SHAKE|Tremblement des explosions|Explosion shake
+KEYS_RESET|Rétablir les touches|Reset keys
+K_CARD|Ordre %d|Order %d
+K_BUILD|Construire|Build
+K_SQUAD|Compléter les escouades|Select whole squads
+K_IDLE|Escouade inactive|Idle squad
+K_ARMY|Toute l'armée|Whole army
+K_EVENT|Dernière alerte|Last alert
+K_HOME|Position de départ|Starting position
+K_PAUSE|Pause|Pause
+K_SCORE|Tableau des scores|Scoreboard
+K_CHAT|Message|Chat
+K_SAVE|Sauvegarde rapide|Quick save
+K_HIDE|Masquer l'interface|Hide interface
+K_SHOT|Capture d'écran|Screenshot
+K_LEFT|Caméra gauche|Camera left
+K_RIGHT|Caméra droite|Camera right
+K_UP|Caméra haut|Camera up
+K_DOWN|Caméra bas|Camera down
+K_ROT_L|Rotation gauche|Rotate left
+K_ROT_R|Rotation droite|Rotate right
+MENU|Menu|Menu
+RESUME|Reprendre|Resume
+SAVE|Sauvegarder|Save
+SAVE_REPLAY|Enregistrer le replay|Save replay
+SURRENDER|Capituler|Surrender
+QUIT_MENU|Quitter vers le menu|Quit to menu
+CONTINUE|Rester sur le champ de bataille|Stay on the battlefield
+SAVED|Enregistré|Saved
+SAVE_FAIL|Échec de l'enregistrement|Save failed
+WAITING|En attente des autres joueurs…|Waiting for other players…
+PAUSED|PAUSE|PAUSED
+LEFT|%s a quitté : l'ordinateur prend le relais|%s left: the computer takes over
+DESYNC|Désynchronisation détectée au tick %s|Desync detected at tick %s
+UNDER_ATTACK|Nos troupes subissent des pertes|Our troops are taking losses
+ZONE_LOST|Une zone a été perdue|A zone was lost
+ZONE_WON|Zone capturée|Zone captured
+ZONE_NEUTRAL|Une zone change de camp|A zone changes hands
+BUILT|Construction terminée|Construction complete
+DEFEATED|%s est éliminé|%s is defeated
+MSG_0|Ressources insuffisantes|Not enough resources
+MSG_1|Effectif maximal atteint : construisez des bâtiments|Population cap reached: build more buildings
+MSG_2|Emplacement impossible|Invalid location
+MSG_3|Aviation indisponible|Air support unavailable
+MSG_4|Sortie d'usine bloquée|Exit blocked
+VICTORY|VICTOIRE|VICTORY
+DEFEAT|DÉFAITE|DEFEAT
+FINISHED|FIN DE LA BATAILLE|BATTLE OVER
+PLAYER|Joueur|Player
+S_ALIVE|Effectif|Units
+S_MADE|Engagés|Deployed
+S_LOST|Pertes|Losses
+S_KILLS|Éliminés|Kills
+S_RAZED|Bâtiments détruits|Buildings razed
+NO_SEL|Aucune sélection|Nothing selected
+SPECTATE|Mode spectateur|Spectator mode
+INTEGRITY|Intégrité|Integrity
+BUILDING|Construction|Construction
+SUPP|Pression du feu|Suppression
+COVER|Abri|Cover
+INSIDE|En garnison|Garrisoned
+MINES|Mines|Mines
+CARGO|Transport|Transport
+GROUP|Groupe %d : %d unités|Group %d: %d units
+BUILD|Construire|Build
+TIP_SUPPLY|Ravitaillement : produit par les dépôts et le quartier général|Supplies: produced by depots and headquarters
+TIP_FUEL|Carburant : véhicules et aviation|Fuel: vehicles and air support
+TIP_POP|Effectif|Units
+TIP_AIR|Frappe aérienne|Air strike
+TIP_ZONE|Zones tenues. Toutes les zones pendant 2 minutes : victoire|Zones held. All zones for 2 minutes: victory
+TIP_TIME|Durée de la bataille|Battle time
+TIP_UNIT|Escouade de %d · Vie %d · Blindage %d · %.1f m/s|Squad of %d · Health %d · Armour %d · %.1f m/s
+TIP_WEAPON|dégâts %d, perforation %d, portée %d m|damage %d, penetration %d, range %d m
+O_amove|Avancer en combattant\nLe curseur fixe la cible ; glisser pour orienter|Attack-move\nClick a target; drag to set facing
+O_stop|Arrêter|Stop
+O_hold|Tenir la position : tire sans poursuivre|Hold position: fires without chasing
+O_patrol|Patrouiller|Patrol
+O_ground|Tirer sur un point : mur, toit, arbre, pont|Fire at a point: wall, roof, tree, bridge
+O_unload|Débarquer ou quitter le bâtiment|Disembark or leave the building
+O_mine|Poser des mines (sapeurs)|Lay mines (sappers)
+O_bridge|Poser ou reprendre un pont d'assaut|Lay or recover an assault bridge
+O_line|Formation en ligne|Line formation
+O_column|Formation en colonne|Column formation
+O_box|Formation en bloc|Box formation
+O_air|Bombardement aérien : cliquer et glisser pour donner l'axe|Air strike: click and drag to set the axis
+O_cancel|Annuler la dernière production|Cancel last production
+U_sabre|Fantassins au sabre|Sabre infantry
+UD_sabre|Corps à corps, efficaces en ville et contre les tireurs isolés.|Melee, strong in towns and against isolated shooters.
+U_rifle|Fusiliers|Riflemen
+UD_rifle|Infanterie de ligne polyvalente.|Versatile line infantry.
+U_smg|Fusils automatiques|Automatic rifles
+UD_smg|Volume de feu élevé à courte portée.|High rate of fire at short range.
+U_lmg|Mitrailleurs légers|Light machine gunners
+UD_lmg|Cloue l'infanterie au sol à longue portée.|Pins infantry down at long range.
+U_sniper|Tireurs d'élite|Snipers
+UD_sniper|Très longue portée, grande vision, lents à tirer.|Very long range and vision, slow to fire.
+U_grenadier|Grenadiers|Grenadiers
+UD_grenadier|Contre les blindés, les garnisons et les murs.|Against armour, garrisons and walls.
+U_sapper|Sapeurs|Sappers
+UD_sapper|Posent des mines, détectent et neutralisent celles de l'ennemi.|Lay mines, detect and clear enemy ones.
+U_cav_sabre|Cavaliers au sabre|Sabre cavalry
+UD_cav_sabre|Charge rapide et dévastatrice ; vulnérables aux mitrailleuses et aux barbelés.|Fast, devastating charge; vulnerable to machine guns and wire.
+U_cav_rifle|Cavaliers au fusil|Rifle cavalry
+UD_cav_rifle|Harcèlement et capture rapide de zones.|Harassment and quick zone capture.
+U_tank|Char|Tank
+UD_tank|Canon et mitrailleuse ; écrase barbelés, murets et arbres.|Cannon and machine gun; crushes wire, low walls and trees.
+U_acar|Automitrailleuse|Armoured car
+UD_acar|Rapide, redoutable contre l'infanterie et la cavalerie.|Fast, deadly against infantry and cavalry.
+U_truck|Camion de transport|Transport truck
+UD_truck|Transporte 12 fantassins.|Carries 12 infantry.
+U_bridger|Char poseur de pont|Bridge-laying tank
+UD_bridger|Déploie un pont d'assaut sur une rivière, puis peut le reprendre.|Deploys an assault bridge over a river and can recover it.
+W_sabre|Sabre|Sabre
+W_rifle|Fusil|Rifle
+W_smg|Fusil automatique|Automatic rifle
+W_lmg|Mitrailleuse|Machine gun
+W_sniper|Fusil à lunette|Scoped rifle
+W_grenade|Grenade|Grenade
+W_cannon|Canon|Cannon
+B_hq|Quartier général|Headquarters
+BD_hq|Produit fusiliers et fantassins au sabre ; revenu de base.|Produces riflemen and sabre infantry; base income.
+B_barracks|Caserne|Barracks
+BD_barracks|Produit toute l'infanterie.|Produces all infantry.
+B_stable|Écurie|Stable
+BD_stable|Produit la cavalerie.|Produces cavalry.
+B_factory|Usine|Factory
+BD_factory|Produit les véhicules.|Produces vehicles.
+D_wire|Barbelés : glisser pour tracer une ligne près de votre infanterie|Barbed wire: drag to draw a line near your infantry
+D_sandbag|Sacs de sable : abri à tracer près de votre infanterie|Sandbags: cover, drawn near your infantry
+NEW_MAP|Nouvelle carte|New map
+ED_GEN|Créer|Create
+ED_OPEN|Modifier une carte|Edit a map
+MAP_NAME|Nom|Name
+MAP_SIZE|Taille|Size
+MAP_PLAYERS|Joueurs|Players
+GEN_RIVERS|Rivières|Rivers
+GEN_HILLS|Relief|Hills
+GEN_FOREST|Forêt|Forest
+GEN_VILLAGES|Villages|Villages
+GEN_RUINS|Ruines|Ruins
+GEN_TRENCHES|Lignes de défense|Defence lines
+GENERATE|Générer|Generate
+BLANK|Carte vide|Blank map
+ED_RELIEF|Relief|Terrain
+ED_SOIL|Sols|Ground
+ED_NATURE|Végétation|Vegetation
+ED_BUILDINGS|Bâtiments|Buildings
+ED_WORKS|Ouvrages|Structures
+ED_RULES|Zones et départs|Zones and starts
+ED_ERASE|Gomme|Eraser
+ED_ERASER|Effacer|Erase
+ED_RAISE|Élever|Raise
+ED_LOWER|Creuser|Lower
+ED_SMOOTH|Lisser|Smooth
+ED_FLAT|Aplanir|Flatten
+ED_GRASS|Herbe|Grass
+ED_DRY|Herbe sèche|Dry grass
+ED_MUD|Boue|Mud
+ED_ROAD|Chemin|Road
+ED_FORD|Gué|Ford
+ED_DEEP|Eau profonde|Deep water
+ED_ROCK|Roche|Rock
+ED_FIELD|Champ|Field
+ED_COBBLE|Pavés|Cobbles
+ED_TREE0|Chêne|Oak
+ED_TREE1|Érable|Maple
+ED_TREE2|Peuplier|Poplar
+ED_TREE3|Sapin|Fir
+ED_TREE4|Arbre mort|Dead tree
+ED_HOUSE|Maison|House
+ED_NAVE|Église|Church
+ED_TOWER|Clocher|Bell tower
+ED_BRIDGE|Pont|Bridge
+ED_WALL|Muret|Low wall
+ED_WIRE|Barbelés|Wire
+ED_SANDBAG|Sacs de sable|Sandbags
+ED_HEDGEHOG|Hérisson|Hedgehog
+ED_CRATER|Cratère|Crater
+ED_ZONE0|Zone|Zone
+ED_ZONE1|Dépôt vivres|Supply depot
+ED_ZONE2|Dépôt carburant|Fuel depot
+ED_START|Départ|Start
+ED_RADIUS|Rayon|Radius
+ED_FORCE|Force|Strength
+ED_DENS|Densité|Density
+ED_LEN|Longueur|Length
+ED_FLOORS|Étages|Floors
+ED_SKIN|Murs|Walls
+ED_ROOF|Toit|Roof
+ED_SPANS|Travées|Spans
+SKIN0|Enduit crème|Cream plaster
+SKIN1|Enduit ocre|Ochre plaster
+SKIN2|Enduit vert|Green plaster
+SKIN3|Pierre|Stone
+SKIN4|Brique|Brick
+SKIN5|Bois|Wood
+ROOF0|Tuiles|Tiles
+ROOF1|Ardoise|Slate
+ROOF2|Tôle|Iron
+ED_TIP|Maj + molette : pivoter\nClic droit : déplacer la vue\nCtrl+Z : annuler|Shift + wheel: rotate\nRight drag: move view\nCtrl+Z: undo
+ED_UNDO|Annuler|Undo
+ED_CHECK|Vérifier|Check
+ED_TEST|Tester contre l'IA|Test vs AI
+ED_UNSAVED|Modifications non enregistrées. Cliquer de nouveau pour quitter.|Unsaved changes. Click again to quit.
+ED_BAD|Emplacement impossible ou occupé|Invalid or occupied location
+CHK_OK|Carte jouable|Map is playable
+CHK_STARTS|Il faut au moins deux départs|At least two starts are required
+CHK_ZONES|Il faut au moins une zone|At least one zone is required
+CHK_FOOT|L'infanterie ne peut pas relier tous les départs|Infantry cannot reach every start
+CHK_TANK|Les véhicules ne peuvent pas relier tous les départs|Vehicles cannot reach every start
+HELP_TEXT|[b]But[/b]\nÉliminer les armées adverses, ou tenir toutes les zones (drapeaux) pendant 2 minutes.\n\n[b]Sélection[/b]\nClic : l'escouade. Alt + clic : un seul soldat. Double clic : toutes les unités du même type à l'écran. Cadre : plusieurs escouades (avec Alt : soldats isolés). Maj : ajouter ou retirer. {army} : toute l'armée. {idle} : une escouade inactive. {squad} : compléter les escouades. Ctrl + 0-9 : créer un groupe ; 0-9 : le rappeler, deux fois pour centrer la vue. Un clic sur une vignette ne garde que ce type d'unité.\n\n[b]Ordres[/b]\nClic droit : se déplacer, attaquer, occuper un bâtiment ou monter dans un camion. Glisser avec le clic droit : ligne orientée. Ctrl + clic droit : avancer en combattant. Maj : enchaîner les ordres. Grille d'ordres : {card}.\n\n[b]Terrain[/b]\nMurs, toits, ponts et arbres se détruisent. Murets, sacs de sable, cratères et bâtiments abritent. Les barbelés ralentissent l'infanterie et la cavalerie ; les chars les écrasent. L'ordre de tir sur un point sert à percer un mur, couper un pont ou abattre un arbre. Le char poseur de pont franchit les rivières.\n\n[b]Ressources[/b]\nLes dépôts capturés rapportent vivres et carburant. {build} ouvre les constructions ; molette pour pivoter. Un clic droit fixe le point de ralliement d'un bâtiment. Maj + clic produit 5 escouades.\n\n[b]Vue[/b]\nFlèches, bord d'écran ou clic molette maintenu : déplacer. Molette : zoom. {rl} et {rr}, ou Alt + clic molette : pivoter. {event} : dernière alerte. {home} : départ. {score} : scores. {save} : sauvegarde rapide.|[b]Goal[/b]\nEliminate enemy armies, or hold every zone (flags) for 2 minutes.\n\n[b]Selection[/b]\nClick: the squad. Alt + click: a single soldier. Double click: all units of that type on screen. Box: several squads (with Alt: single soldiers). Shift: add or remove. {army}: whole army. {idle}: an idle squad. {squad}: complete squads. Ctrl + 0-9: create a group; 0-9: recall it, twice to centre the view. Clicking a portrait keeps only that unit type.\n\n[b]Orders[/b]\nRight click: move, attack, garrison a building or board a truck. Right drag: facing line. Ctrl + right click: attack-move. Shift: queue orders. Order grid: {card}.\n\n[b]Terrain[/b]\nWalls, roofs, bridges and trees can be destroyed. Low walls, sandbags, craters and buildings give cover. Wire slows infantry and cavalry; tanks crush it. Fire at a point to breach a wall, cut a bridge or fell a tree. The bridge-laying tank crosses rivers.\n\n[b]Resources[/b]\nCaptured depots yield supplies and fuel. {build} opens construction; wheel to rotate. Right click sets a building's rally point. Shift + click produces 5 squads.\n\n[b]View[/b]\nArrows, screen edges or held middle button: move. Wheel: zoom. {rl} and {rr}, or Alt + middle button: rotate. {event}: last alert. {home}: start. {score}: scores. {save}: quick save.

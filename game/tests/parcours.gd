@@ -1,0 +1,49 @@
+extends Node
+## Parcours complet de l'interface : menus, escarmouche dans les deux modes, ordres, sauvegarde, replay, éditeur. `photos=dossier` enregistre des captures.
+var main: Node; var dir := ""; var fails := 0; var only := ""; var done := false
+func ok(c: bool, m: String) -> void: print(("ok    " if c else "ECHEC ") + m); fails += int(not c)
+func wait(n: int) -> void: for i in n: await get_tree().process_frame
+func shot(n: String) -> void:
+	if dir: await wait(2); await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, n])
+func until(f: Callable, s := 40.) -> bool:
+	var t := Time.get_ticks_msec(); while not f.call(): await get_tree().process_frame; if Time.get_ticks_msec() - t > s * (9000 if dir else 1000): return false
+	return true
+func tick() -> int: return int(JSON.parse_string(main.core.hud()).get("tick", 0))
+func click(p: Vector2, b := MOUSE_BUTTON_LEFT, to := Vector2.INF) -> void:
+	for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = b; e.pressed = d; e.position = p if d or to == Vector2.INF else to; main.screen._unhandled_input(e)
+func at(g: Game, p: Vector3) -> Vector2: return g.w.cam.unproject_position(Vector3(p.x, g.core.ground_y(p.x, p.z), p.z))
+func _ready() -> void:
+	for u in OS.get_cmdline_user_args():
+		if u.begins_with("photos="): dir = u.trim_prefix("photos=")
+		if u.begins_with("partie="): only = u.trim_prefix("partie=")
+	await wait(1)
+	for p in ["menus", "armee", "base", "editeur"]:
+		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
+	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
+func menus() -> void:
+	main.menu(); ok(await until(func(): return main.screen.page != null), "menu affiché"); await wait(3); await shot("menu"); var m: Menu = main.screen
+	for f in [m._skirmish, m._lan, m._saves, m._replays, m._editor, m._sub.bind(Options), m._sub.bind(Help)]: f.call(); await wait(2)
+	await shot("aide"); m._skirmish(); await wait(3); await shot("escarmouche"); m._sub(Options); await wait(2); await shot("options"); m.home(); done = true
+func begin(mode: int, map: int, size := 150) -> Game:
+	var c: Object = main.core; c.solo("Test"); c.use_map(FileAccess.get_file_as_bytes("res://maps/%02d.rtsmap" % map)); c.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 2, "mode": mode, "size": size, "rich": 2})); ok(c.start(5) == 0, "démarrage mode %d" % mode)
+	c.advance(.01); ok(c.begin(), "monde créé"); main.game(); ok(await until(func(): return tick() > 5), "simulation en marche"); return main.screen
+func armee() -> void:
+	var g := await begin(0, 1); await shot("depart"); var all: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); ok(all.size() > 100, "armée : %d unités" % all.size()); g._set_sel(PackedInt64Array([all[0]]), false); var one := g.sel.size(); g._set_sel(g.core.squad_of(g.sel), false); ok(g.sel.size() > one, "escouade complétée : %d" % g.sel.size())
+	var r := g.w.get_viewport().get_visible_rect(); click(r.size * .2, MOUSE_BUTTON_LEFT, r.size * .8); ok(g.sel.size() > 5, "cadre de sélection : %d" % g.sel.size()); await shot("selection")
+	g._set_sel(all, false); var c0: Vector3 = g.core.centroid(all); var goal := Vector3(g.w.size.x / 2., 0, g.w.size.y / 2.); g._order(Game.O.AMOVE, goal); var t := tick(); await until(func(): return tick() > t + 60); ok(g.core.centroid(all).distance_to(c0) > 3., "l'armée avance de %.1f m" % g.core.centroid(all).distance_to(c0))
+	for k in [KEY_Z, KEY_X, KEY_C, KEY_E, KEY_R]: var e := InputEventKey.new(); e.physical_keycode = k; e.pressed = true; g._unhandled_input(e)
+	g.mode = "air"; click(r.size * .5, MOUSE_BUTTON_LEFT, r.size * .6); g.core.set_speed(6.); t = tick(); await until(func(): return tick() > t + 700); ok(g.hud.air_left < 3, "frappe aérienne lancée"); g.core.set_speed(1.); g.w.snap_cam(g.core.centroid(g.core.gather(Game.ANY, 2, 0))); await wait(3); await shot("bataille")
+	var t1 := tick(); g._save(); var f: String = App.files("user://saves", ".sauv").reduce(func(a, b): return b if a == "" or FileAccess.get_modified_time(b) >= FileAccess.get_modified_time(a) else a, ""); g._replay("test"); await wait(3); main.menu(); await wait(2)
+	var s := App.read(f); ok(s.size() > 1000, "sauvegarde %d Ko" % (s.size() / 1024)); ok(main.core.load(s), "rechargement"); main.game(main.core.saved_marks()); ok(await until(func(): return tick() > t1 + 10, 20.), "reprise au tick %d" % tick()); await wait(2); await shot("recharge"); DirAccess.remove_absolute(f)
+	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); main.core.set_speed(8.); ok(await until(func(): return tick() > 200, 30.), "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true
+func base() -> void:
+	var g := await begin(1, 2); g._detail(); g._refresh(); var hq: int = int(g.hud.own[0][0]); g.bld = hq; g._detail(); ok(g.cards[0].f == "make:0", "grille du QG : " + g.cards[0].f); g._card(1); ok(await until(func(): return JSON.parse_string(g.core.detail([], hq)).b.queue.size() > 0, 5.), "production lancée"); await shot("qg")
+	var h: Vector3 = g.core.home(); var put := Vector3.INF
+	for i in 400:
+		var p := h + Vector3(randf_range(-40, 40), 0, randf_range(-40, 40)); if put == Vector3.INF and g.core.can_place(1, p.x, p.z, 0): put = p
+	ok(put != Vector3.INF, "emplacement trouvé"); g.core.cmd(JSON.stringify({"Build": {"def": 1, "x": put.x, "y": put.z, "rot": 0}})); g.core.set_speed(8.); ok(await until(func(): return JSON.parse_string(g.core.hud()).own.size() > 1 and JSON.parse_string(g.core.hud()).own[1][2], 20.), "caserne construite")
+	var a: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); var c: Vector3 = g.core.centroid(a); g.lground = c + Vector3(3, 0, 6); g.mode = "def:0"; for p in g._line(c + Vector3(15, 0, 6)): g.core.cmd(JSON.stringify({"Defense": {"k": 0, "x": p[0].x, "y": p[0].z, "rot": 0}}))
+	g.mode = "bmenu"; g.core.set_speed(1.); await wait(4); g.w.dist = 34.; g.w.snap_cam(put); await shot("base"); g._menu(); await wait(2); await shot("pause"); g._close(); g.core.cmd("\"Surrender\""); ok(await until(func(): return g.ended, 10.), "fin de partie"); await shot("fin"); done = true
+func editeur() -> void:
+	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 128)); var e: Editor = main.screen; await wait(3); var k: Object = main.core; for i in 6: k.ed_brush(0, 40, 40, 14, 40)
+	k.ed_brush(4, 64, 20, 9, 3); ok(k.ed_add(20, 64, 90, 0., 5 | 2 << 4, 4), "maison posée"); ok(not k.ed_add(20, 65, 90, 0., 5 | 2 << 4, 4), "superposition refusée"); e.tool = ["NATURE", 0]; e._paint(Vector3(90, 0, 40)); e._check(); ok(k.ed_check().is_empty(), "carte jouable : " + e.note.text); k.ed_refresh(); e.w.refresh_ground(); e.w.dist = 75.; await wait(3); await shot("editeur"); e._test(); ok(await until(func(): return main.screen is Game and tick() > 10, 30.), "essai de la carte"); DirAccess.remove_absolute("user://maps/Essai.rtsmap"); done = true

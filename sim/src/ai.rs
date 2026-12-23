@@ -25,7 +25,9 @@ pub fn think(w: &mut World, p: u8) {
     if lvl > 1 && clock % 6 == 2 { if let (Some(s), Some(z)) = (mine.iter().filter(idle).find(|u| u.kind == k::SAPPER && u.mines > 0), w.zones.iter().filter(|z| z.team == team).max_by_key(|z| d2(z.x, z.y, home.0, home.1))) { let n = w.tick.wrapping_mul(2654435761) >> 16; let (dx, dy) = polar(n as u16, 11 * M); out.push(ord(vec![s.id], Ok_::Mine, z.x + dx, z.y + dy, 0)); } }
     // Assaut : masse critique d'unités libres vers la cible la plus rentable.
     let free: Vec<&&Unit> = mine.iter().filter(fighter).filter(idle).filter(|u| !used.contains(&u.squad)).collect(); let need = if w.setup.mode == 0 { (mine.len() / [1, 5, 4, 3][lvl as usize]).max(3) } else { [99, 26, 34, 40][lvl as usize].min(w.setup.size as usize / 3) }; let last = me.mem[1] as u32;
-    if free.len() >= need && w.tick > 20 * [0, 60, 25, 10][lvl as usize] || free.len() > 3 && w.tick > last + 20 * [0, 150, 90, 55][lvl as usize] {
+    // Armée fixe : assauts par moitiés d'armée, l'autre moitié tient le terrain.
+    let wave = me.mem[4] as u32; let half = w.setup.mode == 0 && mine.len() > 60; let free: Vec<&&Unit> = free.into_iter().filter(|u| !half || (u.squad + wave) % 2 == 0).collect(); let need = if half { need / 2 } else { need };
+    if free.len() >= need && w.tick > (if half { last } else { 0 }) + 20 * [0, 60, 40, 30][lvl as usize] || free.len() > 3 && w.tick > last + 20 * [0, 150, 90, 55][lvl as usize] {
         let (cx, cy) = { let n = free.len() as i64; ((free.iter().map(|u| u.x as i64).sum::<i64>() / n) as i32, (free.iter().map(|u| u.y as i64).sum::<i64>() / n) as i32) }; let mut t: Vec<(i64, i32, i32, u32)> = vec![];
         for f in &foes { let near = foes.iter().filter(|g| d2(f.x, f.y, g.x, g.y) < (14 * M as i64).pow(2)).count() as i64; t.push((d2(f.x, f.y, cx, cy) / 1024 + near * [0, 0, 20000, 60000][lvl as usize], f.x, f.y, 0)); }
         for b in &w.buildings { if b.def != 255 && !b.down && w.foe(p, b.owner) { t.push((d2(b.x, b.y, cx, cy) / 1024 / if b.def == 0 { 1 } else { 2 }, b.x, b.y, b.id)); } }
@@ -35,7 +37,7 @@ pub fn think(w: &mut World, p: u8) {
             let (mut fast, mut gun, mut rest) = (vec![], vec![], vec![]); for u in &free { match u.kind { k::CAV_SABRE | k::CAV_RIFLE => fast.push(u.id), k::TANK | k::GRENADIER if b != 0 => gun.push(u.id), _ => rest.push(u.id) } }
             if !rest.is_empty() { out.push(ord(rest, Ok_::AMove, x, y, 0)); } if !gun.is_empty() { out.push(ord(gun, Ok_::AttackB, x, y, b)); }
             if !fast.is_empty() { let h = heading(x - cx, y - cy).wrapping_add(if clock % 2 == 0 { 13000 } else { 52536 }); let (dx, dy) = if lvl > 1 { polar(h, 26 * M) } else { (0, 0) }; let (fx, fy) = ((x + dx).clamp(2 * M, w.w * M - 2 * M), (y + dy).clamp(2 * M, w.h * M - 2 * M)); out.push(ord(fast.clone(), Ok_::AMove, fx, fy, 0)); if lvl > 1 { out.push(Cmd::Order { units: fast, k: Ok_::AMove, x, y, id: 0, queue: true, form: 0, face: None }); } }
-            w.players[p as usize].mem[1] = w.tick as i32;
+            let m = &mut w.players[p as usize].mem; m[1] = w.tick as i32; m[4] += 1;
         } }
     // Aviation sur concentration.
     let me = &w.players[p as usize]; if lvl > 1 && w.tick >= me.air_at && (w.setup.mode == 0 && me.air_left > 0 || me.res[0] > 3500 && me.res[1] > 1300) { let foes: Vec<&Unit> = w.units.iter().filter(|u| u.alive && w.foe(p, u.owner) && w.seen(team, u.x, u.y)).collect(); if let Some((n, f)) = foes.iter().step_by((foes.len() / 60).max(1)).map(|f| (foes.iter().filter(|g| d2(f.x, f.y, g.x, g.y) < (12 * M as i64).pow(2)).count(), f)).max_by_key(|a| (a.0, a.1.id)) { let safe = w.units.iter().filter(|u| u.alive && w.team(u.owner) == team && d2(f.x, f.y, u.x, u.y) < (16 * M as i64).pow(2)).count(); if n >= 12 && safe * 3 < n { out.push(Cmd::Air { x: f.x, y: f.y, dir: f.dir }); } } }

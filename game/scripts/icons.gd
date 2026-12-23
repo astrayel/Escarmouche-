@@ -1,0 +1,18 @@
+class_name Icons
+## Vignettes des unités, photographiées au premier lancement à partir des modèles du jeu.
+static var tex := {}
+static func make(host: Node) -> void:
+	if not tex.is_empty() or DisplayServer.get_name() == "headless": return
+	var im := Image.create(4, 4, false, Image.FORMAT_R8); im.fill(Color.WHITE); var white := ImageTexture.create_from_image(im); World3.gset("g_fog", white)
+	var vp := SubViewport.new(); vp.size = Vector2i(160, 160); vp.own_world_3d = true; vp.transparent_bg = true; vp.msaa_3d = Viewport.MSAA_4X; host.add_child(vp)
+	var cam := Camera3D.new(); cam.fov = 24; vp.add_child(cam); var sun := DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-38, 60, 0); sun.light_color = Color("ffe0b0"); sun.light_energy = 1.7; vp.add_child(sun)
+	var e := Environment.new(); e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("a5b4cc"); e.ambient_light_energy = .7; e.tonemap_mode = Environment.TONE_MAPPER_ACES; cam.environment = e
+	var mi := MultiMeshInstance3D.new(); vp.add_child(mi); Assets.bones("foot")
+	for u in Rules.units.size():
+		var n: String = ClassDB.class_call_static("Core", "model_of", u, 0); var ms: ArrayMesh = Assets.mesh(n)[0][0]; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms; mm.instance_count = 1; mm.set_instance_color(0, Color(.16, .34, .78, 0)); var fr := 0
+		if u < 7 and u > 0: fr = int(Assets.info.foot.clips.aim[0])
+		elif u == 8: fr = int(Assets.info.horse.clips.ridle[0])
+		mm.set_instance_custom_data(0, Color(fr, fr, 0, 0)); mi.multimesh = mm; mi.material_override = Assets.material(n, 0)
+		var b := Vector3(0, .95, .1) if u < 7 else Vector3(0, 1.3, .1); var d := 4.3 if u < 7 else (7.2 if u < 9 else (12.5 if u != 11 else 14.)); cam.look_at_from_position(b + Vector3(.85, .42, .8).normalized() * d, b)
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE; await RenderingServer.frame_post_draw; tex[u] = ImageTexture.create_from_image(vp.get_texture().get_image())
+	vp.queue_free()

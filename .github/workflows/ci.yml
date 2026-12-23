@@ -1,0 +1,23 @@
+name: ci
+on: { push: { branches: [main] }, pull_request: {}, workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { GODOT: 4.5.1-stable }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+      - run: sudo apt-get update && sudo apt-get install -y mingw-w64
+      - name: Godot et modèles d'export
+        run: |
+          u=https://github.com/godotengine/godot/releases/download/$GODOT
+          curl -fsSLO $u/Godot_v${GODOT}_linux.x86_64.zip; curl -fsSLO $u/Godot_v${GODOT}_export_templates.tpz; curl -fsSLO $u/SHA512-SUMS.txt
+          sha512sum --ignore-missing -c SHA512-SUMS.txt
+          unzip -q Godot_v${GODOT}_linux.x86_64.zip; sudo mv Godot_v${GODOT}_linux.x86_64 /usr/local/bin/godot
+          d=~/.local/share/godot/export_templates/${GODOT/-/.}; mkdir -p $d; unzip -q Godot_v${GODOT}_export_templates.tpz; mv templates/* $d/
+      - run: tools/test.sh
+      - run: tools/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: diorama, path: build/ }
