@@ -1,0 +1,32 @@
+use sim::{fx::*, map::*, mapgen::*, rules::*, world::*};
+fn setup(n: usize, mode: u8, size: u16, ai: u8, seed: u64) -> Setup { Setup { mode, players: (0..n).map(|i| PSetup { name: format!("J{i}"), team: i as u8, ai, color: i as u8, army: 0, start: i as u8 }).collect(), size, fog: true, res: [600, 150], seed, minutes: 0 } }
+fn flat() -> MapData { let mut m = MapData::blank("plat", 128, 128); m.starts = vec![(2000, 6400), (10800, 6400)]; m }
+fn arena() -> World { let mut s = setup(2, 0, 0, 0, 5); s.fog = false; World::new(s, flat()) }
+#[test] fn deterministe_et_sauvegarde() {
+    let m = generate(&official()[0]); let mut a = World::new(setup(2, 0, 200, 3, 9), m.clone()); let mut b = World::new(setup(2, 0, 200, 3, 9), m);
+    for t in 0..2400 { a.step(&[]); b.step(&[]); if t % 100 == 0 { assert_eq!(a.hash(), b.hash(), "tick {t}"); } }
+    let mut c = World::restore(&a.save()).unwrap(); assert_eq!(c.hash(), a.hash()); for _ in 0..50 { c.step(&[]); } assert!(a.players.iter().map(|p| p.lost).sum::<u32>() > 5, "aucun combat");
+}
+#[test] fn cartes_valides() {
+    for p in official() { let m = generate(&p); assert!(MapData::from_bytes(&m.to_bytes()).is_some()); let mut w = World::new(setup(p.players, 0, 100, 0, 1), m.clone());
+        for cl in 0..4 { for i in 1..p.players { let (a, b) = (m.starts[0], m.starts[i]); let a = w.nav.snap(cl, cm(a.0), cm(a.1)); let b = w.nav.snap(cl, cm(b.0), cm(b.1)); assert!(w.nav.reachable(cl, a.0, a.1, b.0, b.1, 1), "{} classe {cl} joueur {i}", p.name); } }
+        assert!(m.objs.iter().filter(|o| o.k == o::HOUSE).count() >= 5, "{}", p.name); assert!(m.zones.len() >= 5); }
+}
+#[test] fn deplacement() { let mut w = arena(); let u = w.squad(k::RIFLE, 0, 20 * M, 64 * M, 16384); w.squad(k::TRUCK, 1, 120 * M, 10 * M, 0); w.order(&u, Ok_::Move, 60 * M, 70 * M, 0, false, 0, None); for _ in 0..460 { w.step(&[]); } for i in u { let q = w.get(i).unwrap(); assert!(dist(q.x, q.y, 60 * M, 70 * M) < 5 * M, "{} {}", q.x / M, q.y / M); assert!(q.q.is_empty()); } }
+#[test] fn char_detruit_maison() {
+    let mut m = flat(); m.objs.push(Obj { k: o::HOUSE, x: 6400, y: 6400, rot: 0, v: 4 | 2 << 4, w: 0 }); let mut s = setup(2, 0, 0, 0, 5); s.fog = false; let mut w = World::new(s, m);
+    let t = w.squad(k::TANK, 0, 40 * M, 64 * M, 16384); let g = w.squad(k::RIFLE, 1, 62 * M, 70 * M, 0); w.order(&g, Ok_::Garrison, 64 * M, 64 * M, 1, false, 0, None); for _ in 0..200 { w.step(&[]); } assert!(!w.buildings[0].inside.is_empty(), "garnison"); assert_eq!(w.buildings[0].owner, 1);
+    w.order(&t, Ok_::AttackB, 64 * M, 64 * M, 1, false, 0, None); for _ in 0..2600 { w.step(&[]); if w.buildings[0].down { break; } } assert!(w.buildings[0].down, "intégrité {}", w.buildings[0].integrity()); assert!(w.nav.free(0, 64 * M, 64 * M));
+}
+#[test] fn mines_grenades_barbeles_avions() {
+    let mut w = arena(); let s = w.squad(k::SAPPER, 0, 60 * M, 64 * M, 0); w.order(&s, Ok_::Mine, 64 * M, 64 * M, 0, false, 0, None); for _ in 0..300 { w.step(&[]); } assert_eq!(w.mines.len(), 4); w.order(&s, Ok_::Move, 20 * M, 20 * M, 0, false, 0, None);
+    let t = w.squad(k::ACAR, 1, 64 * M, 74 * M, 0); w.order(&t, Ok_::Move, 64 * M, 54 * M, 0, false, 0, None); for _ in 0..200 { w.step(&[]); } assert!(w.mines.len() < 4);
+    let g = w.squad(k::GRENADIER, 0, 90 * M, 90 * M, 0); let r = w.squad(k::RIFLE, 1, 90 * M, 104 * M, 0); for _ in 0..500 { w.step(&[]); } assert!(r.iter().filter(|i| w.get(**i).is_some()).count() < 8); let _ = g;
+    let lost = w.players[1].lost; w.squad(k::RIFLE, 1, 30 * M, 100 * M, 0); w.players[0].air_at = 0; w.apply(0, Cmd::Air { x: 30 * M, y: 100 * M, dir: 0 }); for _ in 0..200 { w.step(&[]); } assert!(w.players[1].lost > lost + 2); assert!(w.height.iter().any(|h| *h < -40));
+}
+#[test] fn pont_roulant_et_travee() {
+    let mut m = flat(); for y in 0..128 { for x in 60..68 { m.ground[y * 128 + x] = g::DEEP; } } m.objs.push(Obj { k: o::BRIDGE, x: 6400, y: 3000, rot: 0, v: 3, w: 0 }); let mut s = setup(2, 0, 0, 0, 5); s.fog = false; let mut w = World::new(s, m); w.squad(k::RIFLE, 1, 120 * M, 120 * M, 0); w.squad(k::RIFLE, 0, 5 * M, 5 * M, 0);
+    assert!(w.nav.reachable(3, 50 * M, 60 * M, 80 * M, 60 * M, 1)); for _ in 0..6 { w.explode(64 * M, 30 * M, 40, cm(520), 500, 110, 0, 2); } assert!(w.bridges[0].spans.iter().any(|s| *s <= 0)); w.nav.flows.clear(); assert!(!w.nav.reachable(3, 50 * M, 60 * M, 80 * M, 60 * M, 1));
+    let b = w.squad(k::BRIDGER, 0, 50 * M, 60 * M, 0); w.order(&b, Ok_::Bridge, 62 * M, 60 * M, 0, false, 0, None); for _ in 0..500 { w.step(&[]); } assert_eq!(w.bridges.len(), 2); w.nav.flows.clear(); assert!(w.nav.reachable(3, 50 * M, 60 * M, 80 * M, 60 * M, 999)); let t = w.squad(k::TANK, 0, 50 * M, 60 * M, 0); w.order(&t, Ok_::Move, 80 * M, 60 * M, 0, false, 0, None); for _ in 0..700 { w.step(&[]); } assert!(w.get(t[0]).unwrap().x > 75 * M);
+}
+#[test] fn transport() { let mut w = arena(); let c = w.squad(k::TRUCK, 0, 20 * M, 64 * M, 0)[0]; w.squad(k::TRUCK, 1, 120 * M, 10 * M, 0); let r = w.squad(k::RIFLE, 0, 26 * M, 64 * M, 0); w.order(&r, Ok_::Board, 0, 0, c, false, 0, None); for _ in 0..200 { w.step(&[]); } assert_eq!(w.get(c).unwrap().cargo.len(), 8); w.order(&[c], Ok_::Unload, 90 * M, 64 * M, 0, false, 0, None); for _ in 0..400 { w.step(&[]); } assert!(w.get(c).unwrap().cargo.is_empty()); assert!(r.iter().all(|i| w.get(*i).unwrap().x > 80 * M)); }

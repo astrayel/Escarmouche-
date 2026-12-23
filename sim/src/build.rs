@@ -1,0 +1,83 @@
+//! Bâtiments modulaires : panneaux de 2 m, étages de 2,6 m, graphe de portance.
+use crate::fx::*;
+use serde::{Deserialize, Serialize};
+pub const FLOOR_CM: i32 = 260;
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[repr(u8)]
+pub enum Ek { Solid, Window, Door, Slab, Roof, Gable, Spire }
+/// État : 0 intact, 1 endommagé, 2 détruit.
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct Elem { pub k: Ek, pub lx: i16, pub lz: i16, pub f: u8, pub side: u8, pub hp: i16, pub max: i16, pub st: u8 }
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct Building { pub id: u32, pub def: u8, /* 255 = civil, sinon index de rules.buildings */ pub shape: u8, /* 0 maison, 1 nef, 2 clocher */ pub x: i32, pub y: i32, pub rot: u8, pub len: u8, pub dep: u8, pub floors: u8, pub skin: u8, pub roof: u8, pub owner: u8, pub elems: Vec<Elem>, pub inside: Vec<u32>, pub queue: Vec<u8>, pub prog: i32, pub rally: Option<(i32, i32)>, pub done: i32, pub need: i32, pub down: bool }
+fn wall_hp(skin: u8) -> i16 { match skin { 3 => 420, 4 => 340, 5 => 160, _ => 260 } }
+impl Building {
+    pub fn new(id: u32, shape: u8, x: i32, y: i32, rot: u8, len: u8, floors: u8, skin: u8, roof: u8) -> Self {
+        let (len, dep, floors) = match shape { 2 => (2, 2, 4), 1 => (len.clamp(3, 7), 3, 2), _ => (len.clamp(2, 7), 3, floors.clamp(1, 3)) };
+        let mut e = vec![]; let hp = wall_hp(skin); let (l, d) = (len as i16, dep as i16);
+        let mut add = |k, lx, lz, f, side, hp| e.push(Elem { k, lx, lz, f, side, hp, max: hp, st: 0 });
+        for f in 0..floors {
+            for side in 0..4u8 {
+                let n = if side % 2 == 0 { l } else { d };
+                for i in 0..n {
+                    let u = (2 * i + 1 - n) * 100; // cm
+                    let (lx, lz) = match side { 0 => (u, d * 100), 1 => (l * 100, -u), 2 => (-u, -d * 100), _ => (-l * 100, u) };
+                    let k = if side == 0 && f == 0 && i == n / 2 { Ek::Door } else if side % 2 == 1 && i != n / 2 || shape == 2 && f != 3 || shape == 1 && f == 0 { Ek::Solid } else { Ek::Window };
+                    add(k, lx, lz, f, side, hp);
+                }
+            }
+            if f > 0 { for i in 0..l { add(Ek::Slab, (2 * i + 1 - l) * 100, 0, f, 0, 160); } }
+        }
+        if shape == 2 { add(Ek::Spire, 0, 0, floors, 0, 300); } else {
+            for i in 0..l { let u = (2 * i + 1 - l) * 100; add(Ek::Roof, u, 0, floors, 0, 130); add(Ek::Roof, -u, 0, floors, 2, 130); }
+            add(Ek::Gable, l * 100, 0, floors, 1, hp); add(Ek::Gable, -l * 100, 0, floors, 3, hp);
+        }
+        Self { id, def: 255, shape, x, y, rot, len, dep, floors, skin, roof, owner: 255, elems: e, inside: vec![], queue: vec![], prog: 0, rally: None, done: 1, need: 1, down: false }
+    }
+    pub fn half(&self) -> (i32, i32) { let (a, b) = (self.len as i32 * M, self.dep as i32 * M); if self.rot % 2 == 0 { (a, b) } else { (b, a) } }
+    pub fn to_world(&self, lx: i32, lz: i32) -> (i32, i32) { let (x, z) = match self.rot % 4 { 0 => (lx, lz), 1 => (lz, -lx), 2 => (-lx, -lz), _ => (-lz, lx) }; (self.x + x, self.y + z) }
+    pub fn elem_pos(&self, i: usize) -> (i32, i32, i32) {
+        let e = &self.elems[i]; let mut lz = e.lz as i32; if e.k == Ek::Roof { lz = if e.side == 0 { 150 } else { -150 }; }
+        let (x, y) = self.to_world(cm(e.lx as i32), cm(lz)); (x, y, e.f as i32 * FLOOR_CM + if e.k == Ek::Slab { 0 } else { 130 })
+    }
+    pub fn cap(&self) -> usize { self.len as usize * self.floors as usize * 2 }
+    pub fn height_cm(&self) -> i32 { self.floors as i32 * FLOOR_CM + if self.shape == 2 { 300 } else { 150 } }
+    pub fn integrity(&self) -> i32 { let (mut a, mut b) = (0i32, 0i32); for e in &self.elems { a += if e.st == 2 { 0 } else { e.hp as i32 }; b += e.max as i32; } a * 100 / b.max(1) }
+    fn find(&self, side: u8, f: u8, lx: i16, lz: i16) -> Option<bool> { self.elems.iter().find(|e| e.f == f && e.side == side && e.lx == lx && e.lz == lz && matches!(e.k, Ek::Solid | Ek::Window | Ek::Door)).map(|e| e.st < 2) }
+    /// Propage la perte d'appuis ; renvoie les éléments tombés.
+    pub fn settle(&mut self) -> Vec<usize> {
+        let mut fell = vec![];
+        loop {
+            let mut drop = vec![]; let (l, d) = (self.len as i16 * 100, self.dep as i16 * 100);
+            for (i, e) in self.elems.iter().enumerate() {
+                if e.st == 2 { continue; }
+                let ok = match e.k {
+                    Ek::Solid | Ek::Window | Ek::Door => e.f == 0 || self.find(e.side, e.f - 1, e.lx, e.lz) == Some(true) || {
+                        let (ax, az) = if e.side % 2 == 0 { (200, 0) } else { (0, 200) }; // linteau : deux voisins portés
+                        [1, -1].iter().all(|s| self.find(e.side, e.f, e.lx + s * ax, e.lz + s * az) == Some(true) && self.find(e.side, e.f - 1, e.lx + s * ax, e.lz + s * az) == Some(true)) },
+                    Ek::Slab => { let n = [(0u8, d), (2, -d)].iter().filter(|(s, z)| self.find(*s, e.f - 1, e.lx, *z) == Some(true)).count(); n == 2 || n == 1 && [(1u8, l), (3, -l)].iter().any(|(s, x)| (x - e.lx).abs() <= 100 && self.find(*s, e.f - 1, *x, 0) == Some(true)) }
+                    Ek::Roof => self.find(e.side, e.f - 1, e.lx, if e.side == 0 { d } else { -d }) == Some(true) || [200, -200].iter().all(|o| self.elems.iter().any(|r| r.k == Ek::Roof && r.side == e.side && r.lx == e.lx + o && r.st < 2 && self.find(e.side, e.f - 1, r.lx, if e.side == 0 { d } else { -d }) == Some(true))),
+                    Ek::Gable => self.elems.iter().filter(|w| w.side == e.side && w.f + 1 == e.f && w.st < 2 && !matches!(w.k, Ek::Roof | Ek::Slab)).count() * 2 > self.dep as usize,
+                    Ek::Spire => self.elems.iter().filter(|w| w.f + 1 == e.f && w.st < 2 && w.k != Ek::Slab).count() >= 5,
+                };
+                if !ok { drop.push(i); }
+            }
+            if drop.is_empty() { break; }
+            for i in drop { self.elems[i].st = 2; self.elems[i].hp = 0; fell.push(i); }
+        }
+        let g = |f: &dyn Fn(&Elem) -> bool| self.elems.iter().filter(|e| e.f == 0 && f(e)).count();
+        if !self.down && g(&|e| e.st < 2) * 100 < g(&|_| true) * 45 { self.down = true; for (i, e) in self.elems.iter_mut().enumerate() { if e.st < 2 && (e.f > 0 || i % 3 != 0) { e.st = 2; e.hp = 0; fell.push(i); } } }
+        fell
+    }
+}
+#[cfg(test)]
+mod t {
+    use super::*;
+    #[test] fn portance() {
+        let mut b = Building::new(1, 0, 0, 0, 0, 4, 2, 0, 0); assert!(b.settle().is_empty());
+        for e in &mut b.elems { if e.f == 0 && e.side == 0 && e.lx > 0 { e.st = 2; } }
+        let n = b.settle(); assert!(n.iter().any(|&i| b.elems[i].f == 1 && b.elems[i].side == 0)); assert!(n.iter().any(|&i| b.elems[i].k == Ek::Roof)); assert!(!b.down);
+        for e in &mut b.elems { if e.f == 0 && e.side != 2 { e.st = 2; } } b.settle(); assert!(b.down);
+        assert!(!Building::new(1, 2, 0, 0, 0, 2, 4, 3, 0).settle().iter().any(|_| true));
+    }
+}

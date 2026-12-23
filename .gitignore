@@ -1,0 +1,6 @@
+/target
+__pycache__/
+/build
+/game/.godot
+/game/bin
+*.import.tmp
