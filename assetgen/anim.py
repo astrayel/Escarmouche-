@@ -42,11 +42,11 @@ FOOT_CLIPS = [('idle', [port(np.sin(t*6.283), .35*np.sin(t*6.283)) for t in np.a
  ('sstrike', keys([(0,SW((.36,1.3,.15),(0,1,.3))),(.3,SW((.34,1.75,-.05),(.2,.8,-.6), lean=-.12, yaw=.4, hyaw=-.35)),(.55,SW((.12,1.25,.52),(-.2,-.1,1), lean=.32, yaw=-.3, hyaw=.25)),(.7,SW((-.12,.95,.42),(-.7,-.5,.5), lean=.3, yaw=-.4, hyaw=.3)),(1,SW((.33,.98,.2),(.1,.75,.6)))], 12), 1)]
 # ---------------------------------------------------------------- cheval
 LEN = [(np.linalg.norm(A(a)-A(b)), np.linalg.norm(A(b)-A(d))) for a, b, d in HLEGS]
-def horse(ph=None, t=0, die=0):
+def horse(ph=None, t=0, die=0, graze=0):
     """Os 15..30 ; renvoie aussi le mouvement du corps (R, pivot, translation)."""
     piv = A((0,1.24,0)); g = ph is not None; s = np.sin((ph or 0)*2*np.pi)
     R = euler(.075*np.sin((ph or 0)*6.283+.8) if g else 0, 0, die*1.45); mv = A((die*.55,(.05*np.sin(ph*6.283-.6) if g else .008*np.sin(t*6.283))-die*.86,0)); bd = lambda p: R@(A(p)-piv)+piv+mv
-    B = {HB:(R, bd(piv))}; nr = R@euler((.14*np.sin(ph*6.283+2.6) if g else .1+.07*np.sin(t*6.283))+die*.35); n0 = A((0,1.42,.6)); B[HB+1] = (nr, bd(n0)); h0 = bd(n0)+nr@(A((0,1.86,1.0))-n0); B[HB+2] = (nr@euler(-.05 if g else .05*np.sin(t*12.566)), h0); B[HB+3] = (R@euler((.55+.2*s) if g else .05, 0, .12*np.sin(t*6.283)), bd((0,1.47,-.86)))
+    B = {HB:(R, bd(piv))}; nr = R@euler((.14*np.sin(ph*6.283+2.6) if g else .1+.07*np.sin(t*6.283))+die*.35+graze); n0 = A((0,1.42,.6)); B[HB+1] = (nr, bd(n0)); h0 = bd(n0)+nr@(A((0,1.86,1.0))-n0); B[HB+2] = (nr@euler(-.05 if g else .05*np.sin(t*12.566)), h0); B[HB+3] = (R@euler((.55+.2*s) if g else .05, 0, .12*np.sin(t*6.283)), bd((0,1.47,-.86)))
     for i, (a, b, d) in enumerate(HLEGS):
         A0 = bd(a); front = i < 2; pole = R@A((0,0,1 if front else -1))
         if g:
@@ -63,7 +63,8 @@ RD = lambda wp, wd, lean=.1, **k: dict(SEAT, lean=lean, hp=0, wp=wp, wd=wd, **k)
 rs = lambda ph=0: RD((.42,1.98+.03*np.sin(ph*6.283),.1), (.12,.95,.35), .12, left=REIN); rr = lambda ph=0: RD((.12,2.0+.03*np.sin(ph*6.283),.3), (-.6,.5,.6), .12); ra = RD((.105,2.31,.32), (0,0,1), .06, yaw=.3, hyaw=-.3)
 strike = lambda n: keys([(0,rs()),(.3,RD((.42,2.75,-.05),(.2,.9,-.4), -.08, yaw=.3, hyaw=-.25, left=REIN)),(.55,RD((.52,1.95,.45),(.35,-.35,.9), .35, yaw=-.15, hyaw=.1, roll=-.12, left=REIN)),(.72,RD((.5,1.7,.0),(.4,-.6,-.4), .3, left=REIN)),(1,rs())], n)
 CAV_CLIPS = [('sidle', [(None, t/12, rs(t/12)) for t in range(12)], 1), ('sgallop', [(t/14, 0, rs(t/14)) for t in range(14)], 1), ('sstrike', [(None, t/12, p) for t, p in enumerate(strike(12))], 1), ('sgstrike', [(t/14, 0, p) for t, p in enumerate(strike(14))], 1),
- ('ridle', [(None, t/12, rr(t/12)) for t in range(12)], 0), ('rgallop', [(t/14, 0, rr(t/14)) for t in range(14)], 0), ('raim', [(None, 0, p) for p in fire(ra)], 0), ('rgaim', [(t/14, 0, fire(ra)[max(0, min(7, t))] if t < 8 else ra) for t in range(14)], 0), ('death', [(None, 0, rr(), S01(min(1, t/10))) for t in range(12)], 0)]
+ ('ridle', [(None, t/12, rr(t/12)) for t in range(12)], 0), ('rgallop', [(t/14, 0, rr(t/14)) for t in range(14)], 0), ('raim', [(None, 0, p) for p in fire(ra)], 0), ('rgaim', [(t/14, 0, fire(ra)[max(0, min(7, t))] if t < 8 else ra) for t in range(14)], 0), ('death', [(None, 0, rr(), S01(min(1, t/10))) for t in range(12)], 0),
+ ("graze", [(None, t/16, rr(), 0, 1.02+.06*np.sin(t/16*12.566)) for t in range(16)], 0)]
 def rel(P, B0, n):
     """Matrices 3x4 ramenant chaque os de la pose de référence à la pose animée."""
     M = np.zeros((n, 3, 4), 'f4'); M[:,:3,:3] = np.eye(3)
@@ -80,9 +81,9 @@ def main():
         for ph, t, p, *d in ps:
             B, R, piv, mv = horse(ph, t, *d); J = solve('rifle', sabre=bool(sb), **{k: v for k, v in p.items() if v is not None})['bones']; J = {b: (R@r, R@(o-piv)+piv+mv) for b, (r, o) in J.items()}; rows.append(rel({**J, **B}, {**solve('rifle', sabre=bool(sb), **RBIND)['bones'], **H0}, 31))
     save_tab('horse', rows, clips, 31, meta)
-    for n, wh in (('tank', [(.29, -1.45+i*.48) for i in range(7)]+[(.76,1.93),(.72,-1.78)]), ('truck', [(.5,z) for z in (1.75,-.95,-2.05)]), ('acar', [(.5,1.45),(.5,-1.3)])):
+    for n, wh in (('tank', [(.29, -1.45+i*.48) for i in range(7)]+[(.76,1.93),(.72,-1.78)]), ('truck', [(.5,z) for z in (1.75,-.95,-2.05)]), ('acar', [(.5,1.45),(.5,-1.3)]), ('ltank', [(.25,-1.0+i*.4) for i in range(6)]+[(.74,1.36),(.56,-1.4)]), ('htank', [(.31,-2.1+i*.5) for i in range(9)]+[(1.2,2.7),(1.12,-2.68)]), ('gun', [(.56,0)]), ('atgun', [(.42,0)]), ('sidecar', [(.34,.95),(.34,-.75),(.34,-.35)]+[(0,0)]*30)):
         rows = []
-        for f in range(16): rows.append(rel({**{0:(np.eye(3),A((0,0,0.))), 1:(np.eye(3),A((0,0,0.)))}, **{2+i:(euler(f/16*2*np.pi), A((0,y,z))) for i, (y, z) in enumerate(wh)}}, {i:(np.eye(3), A((0,*((0,0.) if i < 2 else wh[i-2])))) for i in range(2+len(wh))}, 2+len(wh)))
+        for f in range(16): rows.append(rel({**{0:(np.eye(3),A((0,0,0.))), 1:(np.eye(3),A((0,0,0.)))}, **{2+i:(euler(f/16*2*np.pi*(y > 0)), A((0,y,z))) for i, (y, z) in enumerate(wh)}}, {i:(np.eye(3), A((0,*((0,0.) if i < 2 else wh[i-2])))) for i in range(2+len(wh))}, 2+len(wh)))
         save_tab(n, rows, {'roll':[0,16]}, 2+len(wh), meta)
     json.dump(meta, open(f'{OUT}/anims.json', 'w'))
 if __name__ == '__main__': main()

@@ -126,10 +126,13 @@ class Sculpt:
         """Enveloppe grossière (fusionne les pièces disjointes) pour les niveaux lointains."""
         m = [-(-k//f)*f for k in s.n]; o = np.zeros(m, bool); o[:s.n[0],:s.n[1],:s.n[2]] = s.D < 0; o = np.pad(o.reshape(m[0]//f, f, m[1]//f, f, m[2]//f, f).any((1,3,5)).astype('f4'), 1); v, F, _, _ = marching_cubes(gaussian_filter(o, .55), .45); return ((v-1+.5)*s.h*f-s.h*.5+s.lo).astype('f4'), F[:,::-1].astype('i4')
 def skin(p, bone, joints):
-    """Deux os par sommet ; fondu autour de chaque articulation (parent, enfant, position, direction, rayon)."""
+    """Deux os par sommet ; fondu autour de chaque articulation (parent, enfant, position, _, rayon)."""
     b0, b1, w = bone.astype(int).copy(), bone.astype(int).copy(), np.ones(len(p))
     for a, b, j, d, r in joints:
-        v = p-np.array(j); k = ((bone == a)|(bone == b))&((v*v).sum(1) < (2.4*r)**2); t = np.clip(v[k]@np.array(d)/(2*r)+.5, 0, 1); b0[k], b1[k], w[k] = a, b, 1-t*t*(3-2*t)
+        near = ((p-np.array(j))**2).sum(1) < (2.1*r)**2; A, B = near&(bone == a), near&(bone == b)
+        if not A.any() or not B.any(): continue
+        # poids 1/2 au contact des deux pièces, puis décroissance : un flanc du torse ne suit plus le bras
+        for m, o, s in ((A, B, 1), (B, A, 0)): t = .5*np.exp(-(cKDTree(p[o]).query(p[m])[0]/(r*.75))**2); b0[m], b1[m], w[m] = a, b, 1-t if s else t
     return b0, b1, w
 def export(name, p, n, c, rough, mask, F, bone=None, joints=(), tris=(4000, 900, 220), size=1024, coarse=None):
     """Niveaux de détail : le premier reçoit albédo+masque et normale objet+rugosité cuites, les suivants des couleurs par sommet."""
