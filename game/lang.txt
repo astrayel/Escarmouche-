@@ -383,3 +383,4 @@ ED_BUNKER|Casemate|Bunker
 ED_STACK|Cheminée|Chimney
 ED_WATERTOWER|Château d'eau|Water tower
 ED_MILL|Moulin|Windmill
+ED_LOAD|Ouvrir|Open

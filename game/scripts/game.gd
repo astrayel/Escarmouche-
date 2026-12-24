@@ -106,7 +106,7 @@ func _info() -> void:
 	else: info.add_child(App.text("NO_SEL" if mine() else "SPECTATE", 16, App.DIM))
 func _pic(k: int, t: String, hp: float, s: int, f: Callable) -> Button:
 	var b := Button.new(); b.custom_minimum_size = Vector2(s, s + 8); b.focus_mode = Control.FOCUS_NONE; b.tooltip_text = Rules.tip(k); b.pressed.connect(f); var i := TextureRect.new(); i.texture = Icons.tex.get(k); i.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; i.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; i.set_anchors_preset(Control.PRESET_FULL_RECT); i.offset_bottom = -6; i.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(i)
-	var l := App.text(t, 15, Color.WHITE, true); l.position = Vector2(5, 1); l.add_theme_constant_override("outline_size", 4); l.add_theme_color_override("font_outline_color", Color.BLACK); b.add_child(l); var c := ColorRect.new(); c.color = Color("d8482f").lerp(Color("76c94f"), hp) if t else App.GOLD; c.set_anchors_preset(Control.PRESET_BOTTOM_LEFT); c.position = Vector2(4, s + 1); c.size = Vector2((s - 8) * hp, 4); c.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(c); return b
+	var l := App.text(t, 15, Color.WHITE, true); l.position = Vector2(5, 1); l.add_theme_constant_override("outline_size", 4); l.add_theme_color_override("font_outline_color", Color.BLACK); b.add_child(l); var c := ColorRect.new(); c.color = Color("d8482f").lerp(Color("76c94f"), hp) if t else App.GOLD; c.position = Vector2(4, s + 1); c.size = Vector2((s - 8) * hp, 4); c.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(c); return b
 func _keep(k: int) -> void:
 	var l := core.gather(ANY, 1, k) as PackedInt64Array; var o := PackedInt64Array(); var other := Input.is_key_pressed(KEY_CTRL)
 	for i in sel:
@@ -338,7 +338,8 @@ func _draw_box() -> void:
 	var f := load("res://fonts/InterDisplay-Bold.otf") as Font
 	for i in range(0, held.size(), 8):  # occupation des bâtiments
 		var p := Vector3(held[i + 1], held[i + 2] + 1., held[i + 3]); if w.cam.is_position_behind(p): continue
-		var s := w.cam.unproject_position(p); var c := [Color("8aff6a"), Color("7fc4ff"), Color("ff7a5a")][int(held[i + 7])] as Color; var r := Rect2(s - Vector2(33, 34), Vector2(66, 26)); box.draw_rect(r, Color("1d1712d8")); box.draw_rect(r, c, false, 1.6); Glyph.paint(box, "garrison", r.position + Vector2(14, 13), 21.); box.draw_string(f, r.position + Vector2(28, 18), "%d/%d" % [held[i + 4], held[i + 5]], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, c); box.draw_line(s - Vector2(0, 8), s, c, 1.6)
+		var s := w.cam.unproject_position(p); var z := box.size; if not Rect2(-80, -160, z.x + 160, z.y + 160).has_point(s): continue
+		s = s.clamp(Vector2(36, 92), Vector2(z.x - 36, z.y)); var c := [Color("8aff6a"), Color("7fc4ff"), Color("ff7a5a")][int(held[i + 7])] as Color; var r := Rect2(s - Vector2(33, 34), Vector2(66, 26)); box.draw_rect(r, Color("1d1712d8")); box.draw_rect(r, c, false, 1.6); Glyph.paint(box, "garrison", r.position + Vector2(14, 13), 21.); box.draw_string(f, r.position + Vector2(28, 18), "%d/%d" % [held[i + 4], held[i + 5]], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, c); box.draw_line(s - Vector2(0, 8), s, c, 1.6)
 	for q in hud.get("charges", []): var p := Vector3(q[0], q[1] + 1.4, q[2]); if not w.cam.is_position_behind(p): Glyph.paint(box, "charge", w.cam.unproject_position(p), 24. if q[3] or fmod(Time.get_ticks_msec() / 1000., .5) > .25 else 30.)
 	var m := w.get_viewport().get_mouse_position()
 	if press != Vector2.INF and mode in ["", "bmenu"] and press.distance_to(m) > 7.: var r := Rect2(press, Vector2.ZERO).expand(m); box.draw_rect(r, Color(.55, 1, .4, .12)); box.draw_rect(r, Color(.65, 1, .5, .9), false, 1.5)
