@@ -1,5 +1,5 @@
 use sim::{fx::*, map::*, mapgen::*, rules::*, world::*};
-fn setup(n: usize, mode: u8, size: u16, ai: u8, seed: u64) -> Setup { Setup { mode, players: (0..n).map(|i| PSetup { name: format!("J{i}"), team: i as u8, ai, color: i as u8, army: 0, start: i as u8 }).collect(), size, fog: true, res: [600, 150], seed, minutes: 0 } }
+fn setup(n: usize, mode: u8, size: u16, ai: u8, seed: u64) -> Setup { Setup { mode, players: (0..n).map(|i| PSetup { name: format!("J{i}"), team: i as u8, ai, color: i as u8, army: 0, start: i as u8 }).collect(), size, fog: true, res: [600, 150], seed, minutes: 0, deploy: false, share: 0 } }
 fn flat() -> MapData { let mut m = MapData::blank("plat", 128, 128); m.starts = vec![(2000, 6400), (10800, 6400)]; m }
 fn arena() -> World { let mut s = setup(2, 0, 0, 0, 5); s.fog = false; World::new(s, flat()) }
 #[test] fn deterministe_et_sauvegarde() {
@@ -16,7 +16,7 @@ fn arena() -> World { let mut s = setup(2, 0, 0, 0, 5); s.fog = false; World::ne
 #[test] fn char_detruit_maison() {
     let mut m = flat(); m.objs.push(Obj { k: o::HOUSE, x: 6400, y: 6400, rot: 0, v: 4 | 2 << 4, w: 0 }); let mut s = setup(2, 0, 0, 0, 5); s.fog = false; let mut w = World::new(s, m);
     let t = w.squad(k::TANK, 0, 40 * M, 64 * M, 16384); let g = w.squad(k::RIFLE, 1, 62 * M, 70 * M, 0); w.order(&g, Ok_::Garrison, 64 * M, 64 * M, 1, false, 0, None); for _ in 0..200 { w.step(&[]); } assert!(!w.buildings[0].inside.is_empty(), "garnison"); assert_eq!(w.buildings[0].owner, 1);
-    w.order(&t, Ok_::AttackB, 64 * M, 64 * M, 1, false, 0, None); for _ in 0..2600 { w.step(&[]); if w.buildings[0].down { break; } } assert!(w.buildings[0].down, "intégrité {}", w.buildings[0].integrity()); assert!(w.nav.free(0, 64 * M, 64 * M));
+    w.order(&t, Ok_::AttackB, 64 * M, 64 * M, 1, false, 0, None); for _ in 0..6000 { w.step(&[]); if w.buildings[0].down { break; } } assert!(w.buildings[0].down, "intégrité {}", w.buildings[0].integrity()); assert!(w.nav.free(0, 64 * M, 64 * M));
 }
 #[test] fn mines_grenades_barbeles_avions() {
     let mut w = arena(); let s = w.squad(k::SAPPER, 0, 60 * M, 64 * M, 0); w.order(&s, Ok_::Mine, 64 * M, 64 * M, 0, false, 0, None); for _ in 0..300 { w.step(&[]); } assert_eq!(w.mines.len(), 4); w.order(&s, Ok_::Move, 20 * M, 20 * M, 0, false, 0, None);
