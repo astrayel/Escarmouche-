@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bleu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f86c6"/><stop offset="1" stop-color="#1d3a66"/></linearGradient>
+    <linearGradient id="rouge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d2543a"/><stop offset="1" stop-color="#6e1c16"/></linearGradient>
+    <linearGradient id="or" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe2a0"/><stop offset=".5" stop-color="#d99a35"/><stop offset="1" stop-color="#7f5316"/></linearGradient>
+    <linearGradient id="lame" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8e98a6"/><stop offset=".45" stop-color="#ffffff"/><stop offset=".55" stop-color="#cfd6de"/><stop offset="1" stop-color="#77818f"/></linearGradient>
+    <radialGradient id="casque" cx=".36" cy=".25" r=".85"><stop offset="0" stop-color="#d3dfec"/><stop offset=".4" stop-color="#8ba2bd"/><stop offset="1" stop-color="#354860"/></radialGradient>
+    <linearGradient id="bord" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9bcd2"/><stop offset="1" stop-color="#33455c"/></linearGradient>
+    <clipPath id="cadre"><rect x="16" y="16" width="480" height="480" rx="96"/></clipPath>
+    <g id="sabre">
+      <path d="M-13 80 C-20 -40 -14 -150 22 -236 C22 -150 14 -40 13 80 Z" fill="url(#lame)" stroke="#1b1712" stroke-width="9" stroke-linejoin="round"/>
+      <path d="M-12 88 C-74 96 -72 180 -10 186" fill="none" stroke="#1b1712" stroke-width="28" stroke-linecap="round"/>
+      <path d="M-12 88 C-74 96 -72 180 -10 186" fill="none" stroke="url(#or)" stroke-width="14" stroke-linecap="round"/>
+      <rect x="-14" y="92" width="28" height="92" rx="11" fill="#4a2c18" stroke="#1b1712" stroke-width="8"/>
+      <rect x="-40" y="74" width="80" height="22" rx="11" fill="url(#or)" stroke="#1b1712" stroke-width="8"/>
+    </g>
+  </defs>
+  <g clip-path="url(#cadre)">
+    <rect width="512" height="512" fill="url(#bleu)"/>
+    <path d="M330 0 L276 140 L322 190 L224 330 L262 374 L190 512 L512 512 L512 0 Z" fill="url(#rouge)"/>
+    <path d="M330 0 L276 140 L322 190 L224 330 L262 374 L190 512" fill="none" stroke="#ffe6b0" stroke-width="12" stroke-linejoin="miter"/>
+  </g>
+  <use href="#sabre" transform="translate(262 262) rotate(48)"/>
+  <use href="#sabre" transform="translate(250 262) rotate(-48) scale(-1 1)"/>
+  <g stroke="#1b1712" stroke-width="11" stroke-linejoin="round">
+    <path d="M118 300 C116 178 176 118 256 118 C336 118 396 178 394 300 Z" fill="url(#casque)"/>
+    <path d="M238 122 C240 96 248 84 256 84 C264 84 272 96 274 122 L270 212 L242 212 Z" fill="url(#bord)"/>
+    <path d="M66 318 C104 282 176 270 256 270 C336 270 408 282 446 318 C452 338 436 346 418 342 C370 326 316 320 256 320 C196 320 142 326 94 342 C76 346 60 338 66 318 Z" fill="url(#bord)"/>
+  </g>
+  <path d="M152 244 C158 190 186 156 220 144" fill="none" stroke="#f4f9ff" stroke-opacity=".75" stroke-width="12" stroke-linecap="round"/>
+  <g stroke="#1b1712" stroke-width="7" stroke-linejoin="round">
+    <path d="M256 160 C262 178 282 170 276 192 C294 188 290 208 278 216 L234 216 C222 208 218 188 236 194 C230 172 250 178 256 160 Z" fill="url(#or)"/>
+    <circle cx="256" cy="234" r="25" fill="url(#or)"/>
+  </g>
+  <rect x="16" y="16" width="480" height="480" rx="96" fill="none" stroke="#1b1712" stroke-width="22"/>
+  <rect x="19" y="19" width="474" height="474" rx="93" fill="none" stroke="url(#or)" stroke-width="12"/>
+</svg>

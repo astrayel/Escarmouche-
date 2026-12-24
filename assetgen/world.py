@@ -84,7 +84,7 @@ def roof(name, mat, st):
                     else: S.box((x+(r%2)*.125,.045+j[1],zc), (.12,.016,.24), m, r=.008, rot=(.07,0,j[2]), mg=.02)
     if mat != 'iron': [S.cap((x,RISE+.06,0), (x+.42,RISE+.05,0), .12, 'tile' if mat == 'tile' else 'zinc', r2=.1) for x in np.arange(-1.4,1.2,.4) if ok_(C, x, RISE, 0)]
     S.cut = C; S.cyl((-1.4,-.36,3.46), (1.4,-.36,3.46), .07, 'zinc'); S.cut = None
-    S.bake(name, W, wash=(.05,.16), post=scorch(C) if C else None, zen=.12, clip={0:(-1,1)}, tris=(2200, 420), size=1024)
+    S.bake(name, W, wash=(.05,.16), post=scorch(C) if C else None, zen=.12, clip={0:(-1,1)}, tris=(2200, 1100 if mat == 'slate' else 420), size=1024)
 def slab(name, st):
     S = Sculpt((-1.3,-.35,-3.05), (1.3,.15,3.05), .024); C = blasts((.5,0,1.1,1.15)) if st else None; S.cut = None if C is None else (lambda x, y, z: C(x, y, z)+.25*(np.floor(x/.7)%2)); [S.box((x,-.13,0), (.07,.1,2.95), 'beam', r=.01) for x in (-.667,0,.667)]; S.cut = C; [S.box((0,0,z), (1.3,.03,.105), 'plank', r=.008) for z in np.arange(-2.85,2.9,.22)]; S.cut = None; S.bake(name, W, post=scorch(C) if C else None, clip={0:(-1,1)}, tris=(500, 80), size=512)
 def spire(name, st):
@@ -203,7 +203,7 @@ def tree(name, sd, H, kind):
     [S.cap((0,.35,0), (np.cos(a)*.42*H/7,-.1,np.sin(a)*.42*H/7), .12*H/7, 'bark', r2=.05, k=.12) for a in np.arange(5)*1.26]; S.bake(name, W, wash=(.05,.12), tris=(1500 if kind == 'mort' else 700, 160), size=512)
     if kind == 'mort': return
     ctr = A((0,H*(.62 if kind == 'rond' else .5),0)); lods = []
-    for n, sz in ((760,.52),(230,.92)):
+    for n, sz in ((1000,.47),(480,.66),(200,.98)):
         if kind == 'conifere': sz *= .95
         k = g.integers(len(tips), size=n); d = g.normal(size=(n,3)); d /= np.linalg.norm(d, axis=1, keepdims=True); p = A(tips)[k]+d*(A(rads)[k]*g.random(n)**.4)[:,None]*A((1.05,.75,1.05)); o = p-ctr*A((1,.0,1))-A((0,1,0))*(ctr[1] if kind == 'rond' else p[:,1:2]*.93); o /= np.linalg.norm(o, axis=1, keepdims=True)+1e-6
         m = o*.7+d*.5+g.normal(0,.35,(n,3))+A((0,.35,0)); m /= np.linalg.norm(m, axis=1, keepdims=True); u = np.cross(m, g.normal(size=(n,3))); u /= np.linalg.norm(u, axis=1, keepdims=True); v = np.cross(m, u); s = (sz*g.uniform(.7,1.25,n)*H/7)[:,None]*(.8 if kind == 'fuseau' else 1)

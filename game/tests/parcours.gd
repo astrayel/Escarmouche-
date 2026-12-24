@@ -27,13 +27,31 @@ func menus() -> void:
 	await shot("aide"); m._skirmish(); await wait(3); await shot("escarmouche"); m._sub(Options); await wait(2); await shot("options"); m.home(); done = true
 func begin(mode: int, map: int, size := 150) -> Game:
 	var c: Object = main.core; c.solo("Test"); c.use_map(FileAccess.get_file_as_bytes("res://maps/%02d.rtsmap" % map)); c.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 2, "mode": mode, "size": size, "rich": 2})); ok(c.start(5) == 0, "démarrage mode %d" % mode)
-	c.advance(.01); ok(c.begin(), "monde créé"); main.game(); ok(await until(func(): return tick() > 5), "simulation en marche"); return main.screen
+	c.advance(.01); ok(c.begin(), "monde créé"); main.game(); ok(await until(func(): return tick() > 5), "simulation en marche"); var g: Game = main.screen; g._refresh(); g._deploying(); print("zone ", g.hud.zone, " ", g.hud.begun, " prêts ", g.hud.players.map(func(p): return p.ready)); ok(g.ready_btn.is_visible_in_tree() and g.hud.zone[2] > 0, "déploiement ouvert")
+	if mode == 0: await pose(g)
+	var a: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); g.sel = a; var h: Vector3 = g.core.home(); g._order(Game.O.MOVE, g.w.size.x / 2. * Vector3(1, 0, 1)); Bench.skip(g.core, g.w, tick() + 200); ok(g.core.centroid(a).distance_to(h) < g.hud.zone[2] + 5., "troupes retenues à %.0f m" % g.core.centroid(a).distance_to(h)); if mode == 0: await shot("deploiement")
+	g.ready_btn.pressed.emit(); ok(await until(func(): g._refresh(); return g.hud.begun, 10.), "combat lancé par PRÊT"); g.sel = PackedInt64Array(); g.w.snap_cam(g.core.centroid(a)); await wait(1); return g
+func pose(g: Game) -> void:
+	var u: PackedInt64Array = g.core.squad_of(PackedInt64Array([g.core.gather(Game.ANY, 3, 0)[0]])); var a: Vector3 = g.core.centroid(u); g.w.dist = 45.; g.w.snap_cam(a); await wait(3)
+	var p := Vector2.INF; var v := g.w.get_viewport().get_visible_rect().size  # premier point de l'écran où le jeu voit un soldat du joueur
+	for i in 900: var q := Vector2(i % 30, i / 30) / 30. * v; if g._pick(q).get("own", false) and g._pick(q).t == "unit": p = q; break
+	ok(p != Vector2.INF, "soldat sous le curseur"); g.mode = ""; click(p); g._left(_btn(p, true)); u = g.take; a = g.core.centroid(u); var from := g.ground(p); var z := Vector3(g.hud.zone[0], 0, g.hud.zone[1]); var to := from + (z - from).normalized() * 9. if from.distance_to(z) > 9. else from + Vector3(9, 0, 0)
+	g._carry(.2, at(g, to)); ok(g.grab, "escouade saisie : %d" % u.size()); g._zoom(_btn(p, true, MOUSE_BUTTON_WHEEL_UP)); g._left(_btn(at(g, to), false)); var done_ := await until(func(): var d: Vector3 = g.core.centroid(u) - a - to + from; return Vector2(d.x, d.z).length() < 4., 10.); ok(done_ and not g.grab, "pose libre : déplacée de %.1f m" % g.core.centroid(u).distance_to(a))
+func _btn(p: Vector2, down: bool, b := MOUSE_BUTTON_LEFT) -> InputEventMouseButton: var e := InputEventMouseButton.new(); e.button_index = b; e.pressed = down; e.position = p; return e
 func armee() -> void:
 	var g := await begin(0, 1); await shot("depart"); var all: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); ok(all.size() > 100, "armée : %d unités" % all.size()); g._set_sel(PackedInt64Array([all[0]]), false); var one := g.sel.size(); g._set_sel(g.core.squad_of(g.sel), false); ok(g.sel.size() > one, "escouade complétée : %d" % g.sel.size())
 	var r := g.w.get_viewport().get_visible_rect(); click(r.size * .2, MOUSE_BUTTON_LEFT, r.size * .8); ok(g.sel.size() > 5, "cadre de sélection : %d" % g.sel.size()); await shot("selection")
-	g._set_sel(all, false); var c0: Vector3 = g.core.centroid(all); var goal := Vector3(g.w.size.x / 2., 0, g.w.size.y / 2.); g._order(Game.O.AMOVE, goal); var t := tick(); Bench.skip(g.core, g.w, t + 60); ok(g.core.centroid(all).distance_to(c0) > 3., "l'armée avance de %.1f m" % g.core.centroid(all).distance_to(c0))
+	g._set_sel(all, false); var c0: Vector3 = g.core.centroid(all); var goal := Vector3(g.w.size.x / 2., 0, g.w.size.y / 2.); g.rpick = {"t": "none"}; g._wheel(r.size / 2., goal); ok(g.wheel.visible and g.wheel.items.size() > 8, "roue d'actions : %d entrées" % g.wheel.items.size()); g.wheel.t = 1.; await shot("roue"); g.wheel.hit = 1; g._wheel_done(); var t := tick(); Bench.skip(g.core, g.w, t + 100); ok(g.core.centroid(all).distance_to(c0) > 3., "l'armée avance de %.1f m" % g.core.centroid(all).distance_to(c0))
 	for k in [KEY_Z, KEY_X, KEY_C, KEY_E, KEY_R]: var e := InputEventKey.new(); e.physical_keycode = k; e.pressed = true; g._unhandled_input(e)
-	Bench.skip(g.core, g.w, 620); g.mode = "air"; click(r.size * .5, MOUSE_BUTTON_LEFT, r.size * .6); t = tick(); Bench.skip(g.core, g.w, t + 900); g._refresh(); ok(g.hud.air_left < 3, "frappe aérienne lancée"); g.core.set_speed(1.); g.w.snap_cam(g.core.centroid(g.core.gather(Game.ANY, 2, 0))); await wait(3); await shot("bataille")
+	g._refresh(); Bench.skip(g.core, g.w, tick() + 20 * int(g.hud.air_in) + 40); g.mode = "air"; click(r.size * .5, MOUSE_BUTTON_LEFT, r.size * .6); t = tick(); Bench.skip(g.core, g.w, t + 900); g._refresh(); ok(g.hud.air_left < 3, "frappe aérienne lancée"); g.core.set_speed(1.); g.w.snap_cam(g.core.centroid(g.core.gather(Game.ANY, 2, 0))); await wait(3); await shot("bataille")
+	var foe := {}; var seen := 0; var hit := 0  # clic droit sur chaque ennemi visible, décalé de quelques pixels
+	for i in 40:
+		var b: PackedFloat32Array = g.core.blips(); for j in range(0, b.size(), 4):
+			if int(b[j + 2]) != 1 or b[j + 3] >= 2.: continue
+			g.w.dist = 40.; g.w.snap_cam(Vector3(b[j], 0, b[j + 1])); var at_: Vector2 = at(g, Vector3(b[j], 0, b[j + 1])) + Vector2(6, -8); var q := g._pick(at_, true); seen += 1; if q.get("foe", false): hit += 1; foe = q
+		if seen > 20: break
+		Bench.skip(g.core, g.w, tick() + 40)
+	ok(seen > 0 and hit >= seen * .9, "clic droit sur ennemi : %d/%d" % [hit, seen])
 	var t1 := tick(); g._save(); var f: String = App.files("user://saves", ".sauv").reduce(func(a, b): return b if a == "" or FileAccess.get_modified_time(b) >= FileAccess.get_modified_time(a) else a, ""); g._replay("test"); await wait(3); main.menu(); await wait(2)
 	var s := App.read(f); ok(s.size() > 1000, "sauvegarde %d Ko" % (s.size() / 1024)); ok(main.core.load(s), "rechargement"); main.game(main.core.saved_marks()); ok(await until(func(): return tick() > t1 + 10, 20.), "reprise au tick %d" % tick()); await wait(2); await shot("recharge"); DirAccess.remove_absolute(f)
 	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); Bench.skip(main.core, main.screen.w, 220); ok(tick() > 200, "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true

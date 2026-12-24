@@ -1,14 +1,16 @@
-# Diorama de guerre
+# Escarmouche
 
 RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèles, animations, textures, sons et musiques sont produits par IA, sans élément repris d'une banque d'assets. Seule exception : la police [Inter](https://rsms.me/inter/) (licence OFL).
 
 ## Contenu
 
-- 13 types d'unités : infanterie (sabre, fusil, fusil automatique, mitrailleuse légère, lunette, grenades, sapeurs et mines), cavalerie (sabre, fusil), char, automitrailleuse, camion, poseur de pont ; frappes aériennes.
-- Ordres au soldat, à l'escouade, au groupe ou à l'armée ; formations, file d'ordres, garnisons, transport.
+- 23 types d'unités : infanterie (sabre, fusil, fusil automatique, mitrailleuse légère, lunette, grenades, lance-flammes, sapeurs), soutien (officier, infirmiers), pièces servies (mortier, mitrailleuse lourde, canons de campagne et antichar), cavalerie, chars léger, moyen et lourd, automitrailleuse, side-car, camion, poseur de pont ; frappes aériennes.
+- Déploiement dans une zone limitée avant le combat, avec pose libre des troupes au glisser-déposer, lancé quand tous les joueurs ont pressé PRÊT.
+- Garnisons tirant depuis les fenêtres, mines, charges posées sur les bâtiments et les ponts, mises à feu à distance.
+- Ordres au soldat, à l'escouade, au groupe ou à l'armée, par clic droit, grille ou roue d'actions ; formations, file d'ordres, garnisons, transport.
 - Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement), ponts par travées, arbres, murets ; cratères, brûlures, ornières et empreintes persistants.
 - Deux modes : armée fixe, ou ressources et production.
-- 1 à 4 joueurs en LAN, IA à trois niveaux, 6 cartes, générateur et éditeur de cartes, sauvegardes, replays, français et anglais.
+- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à trois niveaux, 12 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines), générateur et éditeur de cartes, sauvegardes, replays, français et anglais.
 
 ## Architecture
 
@@ -34,6 +36,7 @@ Le résultat va dans `build/linux` et `build/windows`. Régénérer les assets (
 
 ```bash
 python3 assetgen/build.py
+python3 assetgen/icon.py   # icon.svg vers game/icon.png et game/icon.ico
 ```
 
 ## Tester
@@ -42,7 +45,11 @@ python3 assetgen/build.py
 tools/test.sh
 ```
 
-Lance les tests Rust, le parcours complet de l'interface sans affichage et une partie LAN entre deux instances. Équilibrage par IA contre IA : `cargo run --release -p sim --bin arena <carte 0-5> <mode> <effectif> <niveaux> [graines]`.
+Lance les tests Rust, le parcours complet de l'interface sans affichage et une partie LAN entre deux instances. Équilibrage par IA contre IA : `cargo run --release -p sim --bin arena <carte 0-11> <mode> <effectif> <niveaux> [graines]`.
+
+## Performances
+
+Rendu Vulkan, FSR 2.2 par défaut (67 % de la résolution). La résolution adaptative baisse par paliers jusqu'à 50 % si le temps GPU dépasse le budget de la cadence visée (144 images/s par défaut), et remonte ensuite. Réglages dans Options > Image.
 
 ## Réseau
 

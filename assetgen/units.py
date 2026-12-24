@@ -9,7 +9,13 @@ PAL = dict(coat=('#8c8c8c',.9,'',1), trou=('#7a7a7a',.9,'',1), putt=('#8f8a80',.
 RED = {**PAL, 'camo':('#86623f',.6,'camo',.22), 'camo2':('#8b7f52',.6), 'camo3':('#5e3128',.6), 'green':('#8d5a3c',.6,'paint',.22)}
 
 def weapon(S, w):
-    L = {'rifle':.72, 'sniper':.76, 'lmg':.72, 'smg':.42}[w]
+    L = {'rifle':.72, 'sniper':.76, 'lmg':.72, 'smg':.42}.get(w, 0)
+    if w == 'flame':  # lance : poignée, tube, brûleur
+        S.box((0,-.03,-.02), (.016,.05,.022), 'wood', r=.01); S.cyl((0,.012,-.1), (0,.012,.66), .022, 'steel'); S.cyl((0,.012,.6), (0,.012,.78), .04, 'brass', r2=.055, rd=.01); S.cyl((0,.012,.75), (0,.012,.8), .038, 'dark', sub=True); S.tor((0,.012,.3), .03, .012, 'red', (0,0,1)); S.cyl((0,-.035,.36), (0,-.035,.66), .026, 'tin'); S.tube([(0,.0,-.1),(.03,-.12,-.2),(.02,-.22,-.28)], .018, 'rub'); return
+    if w == 'nade':  # charge groupée : manche et têtes ceinturées
+        S.cyl((0,0,-.12), (0,0,.26), .018, 'wood'); [S.cyl((np.cos(a)*.047,np.sin(a)*.047,.2), (np.cos(a)*.047,np.sin(a)*.047,.38), .032, 'steel', rd=.01) for a in np.arange(6)*1.047]; S.cyl((0,0,.18), (0,0,.4), .033, 'steel', rd=.01); [S.tor((0,0,z), .082, .007, 'rope', (0,0,1)) for z in (.24,.34)]; return
+    if w == 'case': S.box((0,-.02,.16), (.09,.12,.17), 'white', r=.02); S.box((.0,.105,.16), (.02,.02,.07), 'leath', r=.01); [S.box((s*.09,-.02,.16), e, 'red', r=.003) for s in (1,-1) for e in ((.006,.075,.024),(.006,.024,.075))]; return
+
     S.ext([(-.36,-.12),(-.36,-.01),(-.1,.015),(.0,.02),(.02,-.02),(-.05,-.045),(-.12,-.05)], -.019, .019, 'wood', r=.009)
     S.box((0,.012,.08), (.018,.024,.11), 'steel', r=.007); S.tor((0,-.035,.03), .024, .0045, 'steel', (1,0,0))
     if w in ('rifle', 'sniper'):
@@ -32,7 +38,12 @@ def head(S, fac, sd):
     S.cap((0,.022,.092), (0,-.012,.112), .009, 'skin', r2=.0145, k=.012); S.cap((-.02,-.045,.083), (.02,-.045,.083), .006, 'dark' if sd%3 == 0 else 'skin', k=.004)
     if sd%2: S.cap((0,-.03,.097), (-.036,-.038,.078), .01, 'hair', r2=.005); S.cap((0,-.03,.097), (.036,-.038,.078), .01, 'hair', r2=.005)
     S.cap((0,-.076,.066), (0,-.076,.066), .01, 'leath')
-    if fac == 'b':
+    if fac == 'cap':  # casquette d'officier
+        S.cyl((0,.045,0), (0,.1,0), .108, 'trou', sx=.9, rd=.01); S.cyl((0,.1,.0), (0,.14,.01), .118, 'helm', r2=.15, sx=.92, rd=.02); S.ell((0,.14,.01), (.138,.03,.15), 'helm'); S.box((0,.05,.13), (.078,.008,.045), 'dark', r=.008, rot=(.38,0,0)); S.ell((0,.105,.118), (.022,.026,.01), 'brass', rot=(-.2,0,0)); S.tor((0,.06,0), .104, .008, 'brass')
+    elif fac == 'hood':  # filet de camouflage
+        g = np.random.default_rng(3); S.ell((0,.05,-.02), (.12,.125,.13), 'grass', k=.02, disp=lambda x, y, z: .018*noise(x, y, z, .05)); S.ell((0,.0,.1), (.062,.075,.07), None, sub=True); S.cap((0,-.05,-.04), (0,-.14,-.03), .14, 'grass', r2=.2, k=.05, disp=lambda x, y, z: .02*noise(x, y, z, .06))
+        for _ in range(46): a, e = g.uniform(.5,5.78), g.uniform(-.4,1.4); d = A((np.sin(a)*np.cos(e),np.sin(e),np.cos(a)*np.cos(e))); p = A((0,.05,-.02))+d*.115; S.cap(p, p+d*.05+A((0,g.uniform(-.05,.06),0)), .009, ['grass','canv','green'][g.integers(3)], r2=.004)
+    elif fac == 'b':
         S.cyl((0,.052,.006), (0,.062,.006), .15, 'helm', r2=.128, sx=.86, rd=.004); S.ell((0,.066,-.002), (.108,.098,.126), 'helm', k=.012)
         S.cap((0,.155,.075), (0,.17,-.03), .011, 'helm'); S.cap((0,.17,-.03), (0,.13,-.1), .011, 'helm'); S.ell((0,.095,.117), (.02,.024,.008), 'brass', rot=(-.35,0,0))
     else:
@@ -58,9 +69,9 @@ def solve(w, pel, lean, hp, feet, wp, wd, yaw=0, roll=0, sabre=False, hyaw=0, up
     if sabre: hands = [(wp, W), left or (tw((-.12,.22,.33)), T@basis((0,.1,1)))]
     else: hands = [right or (wp+W@A((0,-.035,-.02)), W), left or (wp+W@A((0,-.012,.33 if w != 'smg' else .22)), W)]
     for i, ((p, R), sx) in enumerate(zip(hands, (1, -1))):
-        sh = tw((sx*.19,.45,0)); p = A(p, float); wr = p+R@A((sx*.03,-.01,-.055)); el, wr2, hg = ik(sh, wr, .29, .26, T@A((sx*.75,-1,-.25))); p = p+wr2-wr; b = 2+i*3; B[b] = (basis(el-sh, hg), sh); B[b+1] = (basis(wr2-el, hg), el); B[b+2] = (R, p); J['arms'].append((sh, el, wr2, p, R))
+        sh = tw((sx*.19,.45,0)); p = A(p, float); wr = p+R@A((sx*.03,-.01,-.055)); el, wr2, hg = ik(sh, wr, .29, .26, T@A((sx*.75,-1,-.25)) if lean < 1.2 else A((sx,-.7,0))); p = p+wr2-wr; b = 2+i*3; B[b] = (basis(el-sh, hg), sh); B[b+1] = (basis(wr2-el, hg), el); B[b+2] = (R, p); J['arms'].append((sh, el, wr2, p, R))
     J['bones'] = B; return J
-def trooper(S, fac, w, sd, pose, sabre=False, gear=True, coat=1, b0=0, extra=None):
+def trooper(S, fac, w, sd, pose, sabre=False, gear=True, coat=1, b0=0, extra=None, hat=None):
     """Sculpte le soldat dans sa pose de référence ; b0 décale les indices d'os (cavalier)."""
     J = solve(w, sabre=sabre, **pose); T, pel, tw, W, wp = (J[k] for k in ('T','pel','tw','W','wp')); jt = lambda a, b, j, d, r: S.joints.append((a+b0, b+b0, j, unit(d), r))
     for i, (sx, (hip, kn, an, ft, F)) in enumerate(zip((1, -1), J['legs'])):  # jambes
@@ -87,9 +98,9 @@ def trooper(S, fac, w, sd, pose, sabre=False, gear=True, coat=1, b0=0, extra=Non
             S.cyl((0,.22,-.285), (0,.22,-.33), .062, 'tin', sx=1.25); S.tor((0,.22,-.325), .055, .005, 'steel', (0,0,1))
             S.box((.2,.0,-.05), (.045,.095,.075), 'canv', r=.02, disp=fold(.004)); S.box((.214,.04,-.05), (.04,.05,.077), 'canv', r=.012); S.ell((-.205,.01,-.06), (.042,.075,.064), 'blank' ); S.cyl((-.2,.08,-.06), (-.2,.105,-.06), .016, 'dark')
             S.cap((-.13,.05,-.15), (-.15,-.18,-.17), .013, 'wood'); S.box((-.125,.09,-.165), (.05,.07,.008), 'steel', r=.006)
-            if extra: extra(S)
+        if extra: extra(S)
     S.bone = b0+HEAD; jt(TOR, HEAD, J['nk']-J['H']@A((0,.08,0)), T@A((0,1,0)), .04)
-    with S.at(J['nk'], R=J['H']): head(S, fac, sd)
+    with S.at(J['nk'], R=J['H']): head(S, hat or fac, sd)
     for i, (sx, (sh, el, wr, p, R)) in enumerate(zip((1, -1), J['arms'])):
         b = 2+i*3; u = unit(wr-el); jt(TOR, b, sh+unit(el-sh)*.03, el-sh, .06); jt(b, b+1, el, unit(el-sh)+u, .055); jt(b+1, b+2, wr, u, .02)
         S.bone = b0+b; S.cap(sh, el, .073, 'coat', r2=.058, k=.04, disp=fold(.007,1,.06)); S.bone = b0+b+1; S.cap(el, wr, .06, 'coat', r2=.047, k=.025, disp=fold(.006,1,.05)); S.cap(wr-u*.055, wr-u*.012, .055, 'trou', r2=.057); S.bone = b0+b+2; S.cap(wr, p+R@A((sx*.02,-.01,-.02)), .031, 'skin', k=.01); hand(S, p, R, sx)
@@ -98,19 +109,30 @@ def trooper(S, fac, w, sd, pose, sabre=False, gear=True, coat=1, b0=0, extra=Non
         if sabre: S.cap((0,0,-.07), (0,0,.06), .014, 'dark'); S.tube([(0,0,.07),(0,-.05,.05),(0,-.06,-.02),(0,-.01,-.08)], .008, 'brass'); [S.box((0,.09*(t*t),.07+t*.8), (.006,.018*(1.1-t*.6),.06), 'tin', r=.003, rot=(-.22*t,0,0)) for t in np.linspace(.05,1,14)]
         elif w: weapon(S, w)
     S.bone = 0
-BIND = dict(pel=(0,.93,0), lean=0, hp=0, feet=[((.17,0,0),0),((-.17,0,0),0)], wp=(0,1.15,.75), wd=(0,0,1), right=(A((.42,.98,.14)), np.eye(3)), left=(A((-.42,.98,.14)), np.eye(3)))
-def man(name, fac, w, sd, extra=None):
-    S = Sculpt((-.62,-.03,-.62), (.62,1.95,1.95 if w else .5), .0085); trooper(S, fac, w, sd, BIND, sabre=w == 'sabre', extra=extra, gear=w != 'sabre'); S.bake(name, PAL if fac == 'b' else RED, wash=(.03,.07), mud=.22, tris=(3600, 800, 170), size=1024)
+BIND = dict(pel=(0,.93,0), lean=0, hp=0, feet=[((.17,0,0),0),((-.17,0,0),0)], wp=(0,1.15,.75), wd=(0,0,1), right=(A((.66,1.3,.08)), np.eye(3)), left=(A((-.66,1.3,.08)), np.eye(3)))
+def man(name, fac, w, sd, extra=None, hat=None, late=None, pack=True):
+    S = Sculpt((-.8,-.03,-.62), (.8,1.95,1.95 if w else .5), .0085); trooper(S, fac, w, sd, BIND, sabre=w == 'sabre', extra=extra, hat=hat, gear=pack and w != 'sabre'); late and late(S); S.bake(name, PAL if fac == 'b' else RED, wash=(.03,.07), mud=.22, tris=(3600, 800, 170), size=1024)
 def satchel(S):  # grenadier : musette et grenades à manche
     S.box((-.2,.13,.1), (.05,.1,.08), 'canv', r=.02); [(S.cap((x,.12,.17), (x,.24,.185), .012, 'wood'), S.cyl((x,.24,.185), (x,.31,.19), .026, 'steel')) for x in (-.13,-.07,.07,.13)]
 def spade(S):  # sapeur : pelle et mines plates sur le dos
     S.cap((.1,.05,-.33), (.1,.6,-.33), .016, 'wood'); S.box((.1,.68,-.33), (.08,.11,.009), 'steel', r=.006); [S.cyl((-.05,.3,-.31-i*.05), (-.05,.3,-.35-i*.05), .13, 'green', rd=.012) for i in range(2)]
+def ghillie(S):
+    g = np.random.default_rng(8); S.cap((0,.1,-.05), (0,.48,-.06), .21, 'grass', r2=.19, k=.05, disp=lambda x, y, z: .02*noise(x, y, z, .07))
+    for _ in range(150): a, y = g.uniform(.7,5.58), g.uniform(-.22,.55); p = A((np.sin(a)*.2,y,np.cos(a)*.2-.05)); S.cap(p, p+A((np.sin(a)*.05,g.uniform(-.13,-.03),np.cos(a)*.05)), .011, ['grass','canv','green','leath'][g.integers(4)], r2=.004)
+def tanks(S):  # lance-flammes : réservoirs dorsaux
+    [(S.cyl((x,.08,-.24), (x,.52,-.24), .088, 'red' if x > 0 else 'green', rd=.05), S.tor((x,.18,-.24), .09, .008, 'steel'), S.tor((x,.42,-.24), .09, .008, 'steel'), S.cyl((x,.52,-.24), (x,.58,-.24), .02, 'brass')) for x in (-.095,.095)]; S.cap((-.095,.57,-.24), (.095,.57,-.24), .014, 'brass'); S.ell((0,.3,-.33), (.05,.05,.05), 'tin'); S.tube([(.1,.1,-.3),(.24,.0,-.2),(.27,-.02,.02),(.24,.12,.2)], .017, 'rub'); [S.tube([(x*.1,.1,.15),(x*.105,.4,.14),(x*.105,.52,.0),(x*.1,.4,-.14)], .014, 'leath') for x in (-1,1)]
+def staff(S):  # officier : baudrier, jumelles, sabretache
+    S.tube([(-.16,.48,.06),(-.05,.34,.16),(.1,.18,.16),(.18,.08,.08)], .014, 'leath'); [S.cyl((x,.3,.15), (x,.3,.24), .028, 'dark', r2=.036) for x in (-.04,.04)]; S.tube([(-.05,.32,.16),(-.09,.45,.12),(-.06,.54,-.03),(.06,.54,-.03),(.09,.45,.12),(.05,.32,.16)], .006, 'leath'); S.box((-.22,-.03,.0), (.02,.1,.08), 'leath', r=.015); [S.box((x*.17,.505,0), (.055,.012,.04), 'brass', r=.006, rot=(0,0,-x*.3)) for x in (-1,1)]; S.cap((-.21,.05,.05), (-.27,-.5,-.12), .014, 'tin')
+def cross(S):
+    T = A((0,.93,0)); H = T+A((0,.62,.035)); S.ell(tuple(H+A((0,.12,0))), (.2,.045,.2), 'white', paint=True)
+    for s in (1, -1): S.ell((s*.31,1.33,.03), (.045,.12,.12), 'white', paint=True); S.box((s*.31,1.33,.03), (.028,.12,.01), "red", paint=True); S.box((s*.31,1.33,.03), (.01,.12,.028), "red", paint=True)
+    [S.box((0,H[1]+.12,H[2]+.12), e, 'red', paint=True) for e in ((.035,.012,.05),(.012,.035,.05))]; S.box((0,1.17,-.31), (.14,.13,.04), 'white', paint=True); [S.box((0,1.17,-.31), e, 'red', paint=True) for e in ((.09,.028,.05),(.028,.09,.05))]
 HB = 15; HLEGS = [((x*.14,1.12,.5),(x*.14,.62,.53),(x*.14,.21,.5)) for x in (1,-1)]+[((x*.15,1.12,-.58),(x*.15,.63,-.74),(x*.15,.21,-.68)) for x in (1,-1)]
 SEAT = dict(pel=(0,1.76,-.08), feet=[((.37,.95,.12),-.1,(.6,.2,1)),((-.37,.95,.12),-.1,(-.6,.2,1))])
-RBIND = dict(SEAT, lean=.05, hp=0, wp=(0,2.95,0), wd=(0,0,1), right=(A((.5,1.85,.14)), np.eye(3)), left=(A((-.5,1.85,.14)), np.eye(3)))
+RBIND = dict(SEAT, lean=.05, hp=0, wp=(0,2.95,0), wd=(0,0,1), right=(A((.66,2.14,.08)), np.eye(3)), left=(A((-.66,2.14,.08)), np.eye(3)))
 def cav(name, fac, sabre, sd):
     P = dict(PAL if fac == 'b' else RED); P['horse'] = (['#7d4c2b','#4a3024','#8f6a48'][sd%3],.5)
-    S = Sculpt((-.72,-.03,-1.75), (.72,3.3,1.85), .0125); S.bone = HB; H = 'horse'; e, c = S.ell, S.cap
+    S = Sculpt((-.8,-.03,-1.75), (.8,3.3,1.85), .0125); S.bone = HB; H = 'horse'; e, c = S.ell, S.cap
     e((0,1.24,-.02), (.29,.31,.62), H); e((0,1.28,.46), (.25,.31,.33), H, k=.12); e((0,1.31,-.53), (.285,.29,.36), H, k=.12); [e((x*.13,1.16,.56), (.13,.2,.17), H, k=.06) for x in (-1,1)]; [e((x*.16,1.22,-.58), (.14,.24,.24), H, k=.07) for x in (-1,1)]
     S.bone = HB+1; c((0,1.4,.58), (0,1.86,1.02), .19, H, r2=.115, k=.14); S.bone = HB+2; c((0,1.84,.98), (0,1.95,1.08), .12, H, r2=.11, k=.06); c((0,1.94,1.1), (0,1.7,1.46), .105, H, r2=.062, k=.05); e((0,1.82,1.16), (.066,.1,.11), H, k=.05); e((0,1.66,1.48), (.058,.052,.066), 'mane' , k=.04)
     for x in (-1, 1):
@@ -164,22 +186,27 @@ def deck(S):
             S.box((x*.85,y,0), (.36,.035,2.65), 'plank', r=.012); [S.box((x*.85,y+.045,z), (.35,.015,.05), 'wood', r=.006) for z in np.arange(-2.5,2.6,.25)]
             for q in (-.33,.33): S.box((x*.85+q,y-.12,0), (.03,.035,2.6), 'green', r=.01); S.box((x*.85+q,y-.03,0), (.04,.03,2.62), 'green', r=.01); [S.cap((x*.85+q,y-.12,z), (x*.85+q,y-.03,z+.2), .016, 'green') for z in np.arange(-2.5,2.4,.4)]
         [S.cyl((-1.2,y-.07,z), (1.2,y-.07,z), .035, 'steel') for z in (-2.2,-.8,.8,2.2)]
+def tracks(S, C, loop, pod, X0, n, zs, ends, tops, hw=.235, rr=.2):
+    """Train chenillé : maillons le long de `loop`, caisson, galets (os 2..), barbotins."""
+    pts = A(loop); seg = np.roll(pts, -1, 0)-pts; L = np.linalg.norm(seg, axis=1); cum = np.r_[0, np.cumsum(L)]; q0 = hw/.235; yr = min(p[1] for p in loop)+rr+.03
+    for s in (1, -1):
+        X = s*X0
+        for a, b in zip(pts, np.roll(pts, -1, 0)): S.cap((X,*a[::-1]), (X,*b[::-1]), .03, 'track'); m = (a+b)/2; S.box((X,m[1],m[0]), (hw,.03,np.linalg.norm(b-a)/2+.012), 'track', r=.02, rot=(-np.arctan2((b-a)[1], (b-a)[0]),0,0))
+        for i in range(n):  # patins : nervures en relief sur une bande continue, robustes à la décimation
+            d = i/n*cum[-1]; j = min(np.searchsorted(cum, d, 'right')-1, len(L)-1); u = seg[j]/L[j]; p = pts[j]+u*(d-cum[j]); an = np.arctan2(-u[1], u[0])
+            with S.at((X,p[1],p[0]), an): S.box((0,-.03,0), (hw+.012,.034,.036), 'track', r=.012)
+        S.ext(pod, *sorted((s*(X0-.22*q0),s*(X0+.04))), C)
+        for i, z in enumerate(zs):
+            S.bone = 2+i; S.cyl((X-.15*q0,yr,z), (X+.15*q0,yr,z), rr, 'rub', rd=.02); S.cyl((X-.165*q0,yr,z), (X+.165*q0,yr,z), rr*.75, C, rd=.015); S.cyl((X-.19*q0,yr,z), (X+.19*q0,yr,z), .055, 'steel'); [S.ell((X+s*.165*q0,yr+np.cos(a)*rr*.5,z+np.sin(a)*rr*.5), (.013,)*3, 'steel') for a in np.arange(6)*1.047]
+            S.bone = 0
+            if i < len(zs)-1 and i%2 == 0: m = (zs[i+1]+z)/2; S.box((X+s*.12*q0,yr+.21,m), (.025,.03,.3), C, r=.02); [S.box((X+s*.12*q0,yr+.21+.045*q,m), (.02,.014,.24-.05*q), 'steel', r=.008) for q in (1,2,3)]
+        for e, (z, y, r) in enumerate(ends):
+            S.bone = 2+len(zs)+e; S.cyl((X-.1,y,z), (X+.1,y,z), r, C, hole=0); [S.box((X,y+np.cos(a)*r,z+np.sin(a)*r), (.03,.04,.022), 'steel', r=.008, rot=(a,0,0)) for a in np.arange(14)*.4488]; [S.cyl((X+s*.05,y+np.cos(a)*r*.6,z+np.sin(a)*r*.6), (X+s*.2,y+np.cos(a)*r*.6,z+np.sin(a)*r*.6), .045, None, sub=True) for a in np.arange(6)*1.047]; S.cyl((X-.16*q0,y,z), (X+.16*q0,y,z), .09, 'steel'); S.bone = 0
+        [S.cyl((X-.13,ends[0][1]+.2,z), (X+.13,ends[0][1]+.2,z), .07, C) for z in tops]
 def tank(name, fac, bridge=False):
     S = Sculpt((-1.5,-.03,-2.75), (1.5,2.75,2.95), .0145); C = 'camo'; R2 = fac == 'r'
-    loop = [(-2.05,.62),(-1.65,.06),(1.45,.06),(2.2,.62),(2.12,1.02),(1.8,1.14),(-1.75,1.1),(-2.08,.92)]
+    tracks(S, C, [(-2.05,.62),(-1.65,.06),(1.45,.06),(2.2,.62),(2.12,1.02),(1.8,1.14),(-1.75,1.1),(-2.08,.92)], [(-1.75,.56),(-1.5,.42),(1.5,.42),(1.9,.66),(1.75,.95),(-1.7,.95)], 1.02, 44, [-1.45+i*.48 for i in range(7)], ((1.93,.76,.27),(-1.78,.72,.28)), (-.9,0,.9))
     for s in (1, -1):
-        X = s*1.02; pts = A(loop); seg = np.roll(pts, -1, 0)-pts; L = np.linalg.norm(seg, axis=1); cum = np.r_[0, np.cumsum(L)]; n = 62
-        for i in range(n):
-            d = i/n*cum[-1]; j = min(np.searchsorted(cum, d, 'right')-1, 7); u = seg[j]/L[j]; p = pts[j]+u*(d-cum[j]); an = np.arctan2(-u[1], u[0])
-            with S.at((X,p[1],p[0]), an): S.box((0,0,0), (.235,.026,.066), 'track', r=.012); S.box((0,-.032,.0), (.225,.022,.016), 'track', r=.008); S.box((0,.045,0), (.03,.045,.022), 'track', r=.01); [S.box((q*.12,-.022,.03), (.04,.016,.022), 'track', r=.006) for q in (-1,1)]
-        S.ext([(-1.75,.56),(-1.5,.42),(1.5,.42),(1.9,.66),(1.75,.95),(-1.7,.95)], *sorted((s*.8,s*1.06)), C)
-        for i in range(7):
-            z = -1.45+i*.48; S.bone = 2+i; S.cyl((X-.15,.29,z), (X+.15,.29,z), .2, 'rub', rd=.02); S.cyl((X-.165,.29,z), (X+.165,.29,z), .15, C, rd=.015); S.cyl((X-.19,.29,z), (X+.19,.29,z), .055, 'steel'); [S.ell((X+s*.165,.29+np.cos(a)*.1,z+np.sin(a)*.1), (.013,)*3, 'steel') for a in np.arange(6)*1.047]
-            S.bone = 0
-            if i < 6 and i%2 == 0: S.box((X+s*.12,.5,z+.24), (.025,.03,.3), C, r=.02); [S.box((X+s*.12,.5+.045*q,z+.24), (.02,.014,.24-.05*q), 'steel', r=.008) for q in (1,2,3)]
-        for e, (z, y, r) in enumerate(((1.93,.76,.27),(-1.78,.72,.28))):
-            S.bone = 9+e; S.cyl((X-.1,y,z), (X+.1,y,z), r, C, hole=0); [S.box((X,y+np.cos(a)*r,z+np.sin(a)*r), (.03,.04,.022), 'steel', r=.008, rot=(a,0,0)) for a in np.arange(14)*.4488]; [S.cyl((X+s*.05,y+np.cos(a)*r*.6,z+np.sin(a)*r*.6), (X+s*.2,y+np.cos(a)*r*.6,z+np.sin(a)*r*.6), .045, None, sub=True) for a in np.arange(6)*1.047]; S.cyl((X-.16,y,z), (X+.16,y,z), .09, 'steel'); S.bone = 0
-        [S.cyl((X-.13,.96,z), (X+.13,.96,z), .07, C) for z in (-.9,0,.9)]
         S.box((s*1.04,1.21,-.05), (.29,.03,1.9), C, r=.01); S.box((s*1.04,1.12,2.0), (.29,.03,.24), C, r=.01, rot=(.6,0,0)); S.box((s*1.04,1.13,-2.05), (.29,.03,.2), C, r=.01, rot=(-.6,0,0)); S.box((s*1.325,1.17,-.05), (.012,.05,1.88), C, r=.008); rivets(S, (s*1.34,1.17,-1.8), (s*1.34,1.17,1.7), 15)
     S.ext([(-1.95,.55),(-1.7,.36),(1.6,.36),(2.05,.68),(1.85,.95),(.95,1.4),(.85,1.55),(-.95,1.55),(-1.95,1.28)], -.8, .8, C, r=.03)
     S.box((0,1.17,1.5), (.5,.3,.03), C, r=.02, rot=(-1.1,0,0)); rivets(S, (-.72,1.02,1.79), (.72,1.02,1.79), 9); rivets(S, (-.72,1.36,1.1), (.72,1.36,1.1), 9); [rivets(S, (s*.81,1.5,-.9), (s*.81,1.5,.8), 11) for s in (1,-1)]; [rivets(S, (s*.81,1.26,-1.85), (s*.81,1.26,1.1), 16) for s in (1,-1)]
@@ -192,7 +219,7 @@ def tank(name, fac, bridge=False):
     S.tube([(-.6,1.0,1.93),(-.45,.84,2.02),(0,.78,2.05),(.45,.84,2.02),(.6,1.0,1.93)], .022, 'rope'); [S.tor((x,.62,2.06), .07, .022, 'steel', (1,0,0)) for x in (-.55,.55)]; S.cyl((.95,1.38,1.62), (.95,1.38,1.8), .1, 'green', rd=.02); S.cyl((.95,1.38,1.79), (.95,1.38,1.812), .082, 'lamp'); S.cap((.95,1.22,1.7), (.95,1.3,1.7), .02, 'steel')
     if bridge: deck(S)
     else: turret(S, C, R2)
-    S.bake(name, PAL if fac == 'b' else RED, wash=(.05,.12), mud=1.0, chips=1, tris=(9000, 2200, 500), size=2048)
+    S.bake(name, PAL if fac == 'b' else RED, wash=(.05,.12), mud=1.0, chips=1, tris=(14000, 2600, 520), size=2048)
 def truck(name):
     S = Sculpt((-1.2,-.03,-2.95), (1.2,2.95,2.95), .0165); G = 'green'
     [S.box((x*.4,.72,-.1), (.05,.09,2.5), 'dark', r=.02) for x in (-1,1)]
@@ -239,10 +266,8 @@ def acar(name):
         for r, q in ((.16,'white'),(.13,'mark')): [S.cyl((s*.3,.3,-.12), (s*.75,.3,-.12), r, q, paint=True) for s in (1,-1)]
         S.cyl((0,.6,-.05), (0,.72,-.05), .2, 'mark', paint=True)
     S.bake(name, PAL, wash=(.045,.11), mud=.9, chips=1, tris=(8000, 2000, 450), size=2048)
-
-
-FOOT = {'sabre':'sabre', 'rifle':'rifle', 'smg':'smg', 'lmg':'lmg', 'sniper':'sniper', 'grenadier':'rifle', 'sapper':'rifle'}
+FOOT = {'sabre':('sabre',), 'rifle':('rifle',), 'smg':('smg',), 'lmg':('lmg',), 'sniper':('sniper',ghillie,'hood',None,False), 'grenadier':('nade',satchel), 'sapper':('rifle',spade), 'flamer':('flame',tanks,None,None,False), 'officer':('smg',staff,'cap',None,False), 'medic':('case',None,None,cross), 'crew':(None,None,None,None,False)}
 JOBS = {'bridger_b':(tank,'b',True), 'bridger_r':(tank,'r',True), 'tank_b':(tank,'b'), 'tank_r':(tank,'r'), 'truck':(truck,), 'acar':(acar,)}
 for f in 'br':
     JOBS[f'cav_sabre_{f}'], JOBS[f'cav_rifle_{f}'] = (cav,f,True,0 if f == 'b' else 1), (cav,f,False,2 if f == 'b' else 0)
-    for i, (n, w) in enumerate(FOOT.items()): JOBS[f'{n}_{f}'] = (man, f, w, i, {'grenadier':satchel, 'sapper':spade}.get(n))
+    for i, (n, (w, *o)) in enumerate(FOOT.items()): JOBS[f'{n}_{f}'] = (man, f, w, i, *o)

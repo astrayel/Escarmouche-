@@ -14,8 +14,11 @@ func _fill() -> void:
 	var v := _tab("VIDEO"); var pr := HBoxContainer.new()
 	for i in 4: pr.add_child(App.button(["Q_LOW", "Q_MED", "Q_HIGH", "Q_ULTRA"][i], func(): App.opt.merge(App.PRESETS[i], true); App.apply(); _fill()))
 	v.add_child(App.row("PRESET", pr)); v.add_child(App.check("FULLSCREEN", o.full, func(x): _put("full", x))); v.add_child(App.check("VSYNC", o.vsync, func(x): _put("vsync", x)))
-	var fps := [0, 30, 60, 120, 144]; v.add_child(App.row("FPS_CAP", App.choice(fps.map(func(f): return "∞" if f == 0 else str(f)), maxi(0, fps.find(o.fps)), func(i): _put("fps", fps[i]), 200)))
-	v.add_child(App.row("SCALE", App.slider(.5, 1., .05, o.scale, func(x): _put("scale", x), "%d %%", 100.))); v.add_child(App.row("MSAA", sel.call("msaa", ["Q_OFF", "×2", "×4", "×8"]))); v.add_child(App.row("SHADOWS", sel.call("shadows", q)))
+	var fps := [0, 30, 60, 90, 120, 144, 165, 240]; v.add_child(App.row("FPS_CAP", App.choice(fps.map(func(f): return "∞" if f == 0 else str(f)), maxi(0, fps.find(o.fps)), func(i): _put("fps", fps[i]), 200)))
+	v.add_child(App.row("UPSCALE", App.choice(["NATIVE", "FSR 1", "FSR 2.2"], o.upscale, func(x): _put("upscale", x); _fill(), 200)))
+	if o.upscale: v.add_child(App.row("SCALE", App.slider(.5, 1., .01, o.scale, func(x): _put("scale", x), "%d %%", 100.))); var tg := [60, 90, 120, 144, 165, 240]; var tc := App.choice(tg, maxi(0, tg.find(o.target)), func(i): _put("target", tg[i]), 200); v.add_child(App.check("ADAPT", o.adapt, func(x): _put("adapt", x))); v.add_child(App.row("TARGET", tc))
+	if o.upscale != 2: v.add_child(App.row("MSAA", sel.call("msaa", ["Q_OFF", "×2", "×4", "×8"])))
+	v.add_child(App.row("SHADOWS", sel.call("shadows", q)))
 	v.add_child(App.row("GRASS", sel.call("grass", q))); v.add_child(App.row("DETAIL", sel.call("detail", ["Q_LOW", "Q_MED", "Q_HIGH"]))); v.add_child(App.row("PARTICLES", sel.call("particles", ["Q_LOW", "Q_MED", "Q_HIGH", "Q_ULTRA"])))
 	v.add_child(App.check("SSAO", o.ssao, func(x): _put("ssao", x))); v.add_child(App.check("TILT", o.dof, func(x): _put("dof", x))); v.add_child(App.row("UI_SCALE", App.slider(.8, 1.5, .05, o.ui, func(x): App.opt.ui = x, "%d %%", 100.))); v.add_child(App.text("RELOAD_NOTE", 13, App.DIM))
 	v = _tab("AUDIO"); for k in ["master", "music", "sfx"]: v.add_child(App.row("VOL_" + k.to_upper(), App.slider(0., 1., .01, o[k], func(x): _put(k, x), "%d %%", 100.)))
@@ -23,13 +26,14 @@ func _fill() -> void:
 	v = _tab("GAMEPLAY"); v.add_child(App.row("LANGUAGE", App.choice(["Français", "English"], 0 if o.lang == "fr" else 1, func(i): _put("lang", ["fr", "en"][i]), 200)))
 	var n := LineEdit.new(); n.text = o.name; n.max_length = 24; n.custom_minimum_size.x = 260; n.text_changed.connect(func(t): App.opt.name = t if t.strip_edges() else "?"); v.add_child(App.row("PLAYER_NAME", n))
 	v.add_child(App.check("EDGE_SCROLL", o.edge, func(x): _put("edge", x))); v.add_child(App.row("SCROLL_SPEED", App.slider(.3, 2.5, .1, o.scroll, func(x): _put("scroll", x), "%d %%", 100.))); v.add_child(App.row("SHAKE", App.slider(0., 1., .05, o.shake, func(x): _put("shake", x), "%d %%", 100.)))
-	v = _tab("KEYS"); var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 14); v.add_child(g)
+	v = _tab("KEYS"); v.add_child(App.text("KEYS_NOTE", 14, App.DIM)); var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 14); v.add_child(g)
 	for a: String in App.KEYS:
 		var l := App.text(tr("K_CARD") % (int(a.trim_prefix("c")) + 1) + " · " + tr("O_" + Game.CARD[int(a.trim_prefix("c"))]) if a.trim_prefix("c").is_valid_int() else "K_" + a.to_upper(), 14); l.custom_minimum_size.x = 215; l.clip_text = true; g.add_child(l); var b := App.button(App.label(a), func(): pass, 120); b.pressed.connect(func(): waiting = a; wait_btn = b; b.text = "…"); g.add_child(b)
 	v.add_child(App.button("KEYS_RESET", func(): App.opt.keys = {}; _fill())); tabs.current_tab = maxi(cur, 0)
 func _input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed: return
 	if waiting:
+		if e.physical_keycode >= KEY_0 and e.physical_keycode <= KEY_9: return  # réservées aux groupes
 		if e.keycode != KEY_ESCAPE:
 			for a in App.KEYS:
 				if a != waiting and App.key(a) == e.physical_keycode: App.opt.keys[a] = App.key(waiting)

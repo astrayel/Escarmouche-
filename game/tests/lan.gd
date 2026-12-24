@@ -16,7 +16,7 @@ func _ready() -> void:
 			if n[0] in ["lost", "refused"]: print("ECHEC ", n); get_tree().quit(1); return
 		if not host and not sent and JSON.parse_string(c.lobby()).get("starts", 0) > 0: sent = true; c.mine(1, 1, 0, true)
 		await get_tree().process_frame
-	main.game(); var g: Game = main.screen; var w := Time.get_ticks_msec(); var last := 0; if host: c.set_speed(4.)
+	main.game(); var g: Game = main.screen; c.cmd(JSON.stringify({"Ready": {"on": true}})); var w := Time.get_ticks_msec(); var last := 0; if host: c.set_speed(4.)
 	while int(g.hud.tick) < goal and Time.get_ticks_msec() - w < 80000 and main.screen == g:
 		await get_tree().process_frame; var t := int(g.hud.tick)
 		if t > last + 200: last = t; var all: PackedInt64Array = c.gather(Game.ANY, 2, 0); g.sel = all; g._order(Game.O.AMOVE, Vector3(randf() * 160, 0, randf() * 160)); c.cmd(JSON.stringify({"Air": {"x": 80, "y": 80, "dir": 0}}))

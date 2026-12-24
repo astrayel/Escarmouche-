@@ -2,14 +2,15 @@ class_name World3
 extends Node3D
 ## Rendu du champ de bataille : relief, eau, herbe, lumière, brouillard de guerre, traces persistantes, caméra.
 const CH := 32
+const FAR := 175.  # recul maximal de la caméra
 var core: Object
 var size := Vector2i.ZERO
 var cam := Camera3D.new()
 var focus := Vector3(96, 0, 96); var yaw := 0.; var dist := 46.
-var _yaw := 0.; var _dist := 46.; var _focus := Vector3.ZERO; var shake := 0.
+var _yaw := 0.; var _dist := 46.; var _focus := Vector3.ZERO; var shake := 0.; var _ground := 0.; var tilt := 0.  # inclinaison choisie, en degrés
 var env := Environment.new(); var sun := DirectionalLight3D.new(); var lens := CanvasLayer.new()
 var land := Node3D.new(); var vp := SubViewport.new(); var pen := Stamps.new(); var ground_mat: ShaderMaterial
-var t_h: ImageTexture; var t_f: ImageTexture; var t_g: ImageTexture; var fog_now: Image; var _fog_t := 0.; var hover := 0; var planes := []; var _late := 0
+var t_h: ImageTexture; var t_f: ImageTexture; var t_g: ImageTexture; var _fog_t := 0.; var _land_t := 0.; var _reach := 0.; var lawn: ShaderMaterial; var hover := 0; var planes := []; var _late := 0
 
 ## Dessine les empreintes accumulées dans la texture de traces (rouge : ornières, vert : brûlé, bleu : pas).
 class Stamps extends Node2D:
@@ -30,21 +31,19 @@ class Stamps extends Node2D:
 func _init(c: Object) -> void: core = c
 
 func _ready() -> void:
-	add_child(land); add_child(cam); cam.fov = 34; cam.near = .5; cam.far = 900; lens.layer = -1; var r := ColorRect.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.mouse_filter = Control.MOUSE_FILTER_IGNORE; r.material = Assets.smat("tilt"); lens.add_child(r); add_child(lens)
+	add_child(land); add_child(cam); cam.fov = 34; cam.near = .5; cam.far = 1200; lens.layer = -1; var r := ColorRect.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.mouse_filter = Control.MOUSE_FILTER_IGNORE; r.material = Assets.smat("tilt"); lens.add_child(r); add_child(lens)
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
 	env.background_mode = Environment.BG_COLOR; env.background_color = Color("2b211a"); env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_sky_contribution = 1.; env.ambient_light_energy = .75
 	var sky := Sky.new(); var sm := ProceduralSkyMaterial.new(); sm.sky_top_color = Color("7f9bc0"); sm.sky_horizon_color = Color("e0cdb0"); sm.ground_bottom_color = Color("5a4630"); sm.ground_horizon_color = Color("b59a78"); sm.sun_angle_max = 20.; sky.sky_material = sm; sky.radiance_size = Sky.RADIANCE_SIZE_128; env.sky = sky; env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 1.0; env.tonemap_white = 6.; env.glow_enabled = true; env.glow_intensity = .5; env.glow_bloom = .02; env.glow_hdr_threshold = 1.3; env.ssao_radius = 1.4; env.ssao_intensity = 2.4; env.ssao_power = 1.4; env.adjustment_enabled = true; env.adjustment_saturation = 1.0; env.adjustment_contrast = 1.04
-	sun.light_color = Color("ffdcae"); sun.light_energy = 1.9; sun.rotation_degrees = Vector3(-42, 128, 0); sun.shadow_enabled = true; sun.light_angular_distance = .6; sun.shadow_blur = 1.2; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS; sun.directional_shadow_blend_splits = true; sun.shadow_bias = .05; sun.shadow_normal_bias = 1.2; add_child(sun)
+	sun.light_color = Color("ffdcae"); sun.light_energy = 1.9; sun.rotation_degrees = Vector3(-42, 128, 0); sun.shadow_enabled = true; sun.light_angular_distance = .6; sun.shadow_blur = 1.2; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS; sun.directional_shadow_fade_start = 1.; sun.shadow_bias = .05; sun.shadow_normal_bias = 1.2; add_child(sun)
 	vp.disable_3d = true; vp.transparent_bg = true; vp.render_target_update_mode = SubViewport.UPDATE_DISABLED; vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE; vp.add_child(pen); add_child(vp)
-	var ims: Array[Image] = []
-	for n in ["grass", "dry", "mud", "road", "field", "cobble", "rock"]: ims.append(Assets.tex(n).get_image())
-	var arr := Texture2DArray.new(); arr.create_from_images(ims); ground_mat = Assets.smat("terrain", {"layers": arr})
+	ground_mat = Assets.smat("terrain", {"layers": Assets.soils(""), "reliefs": Assets.soils("_n")})
 	apply_options(); App.options_changed.connect(apply_options)
 	Assets.batches(core, self, [.7, 1., 1.6][App.opt.detail]); _yaw = yaw; _dist = dist
 
 func apply_options() -> void:
-	var o: Dictionary = App.opt; env.ssao_enabled = o.ssao; sun.directional_shadow_max_distance = [70., 120., 200.][clampi(o.shadows - 1, 0, 2)]; sun.shadow_enabled = o.shadows > 0
+	var o: Dictionary = App.opt; env.ssao_enabled = o.ssao; _reach = 0.; sun.shadow_enabled = o.shadows > 0
 	lens.visible = o.dof; core.fx_quality([.35, .7, 1., 1.5][o.particles])
 
 static func gset(n: StringName, v: Variant) -> void: RenderingServer.global_shader_parameter_set(n, v)
@@ -54,18 +53,18 @@ func rebuild(marks := PackedByteArray()) -> void:
 	core.stage(); size = core.size(); for c in land.get_children(): c.queue_free()
 	var w := float(size.x); var h := float(size.y); gset("g_size", Vector2(w, h)); t_h = null; _heights()
 	t_g = ImageTexture.create_from_image(core.ground_image()); gset("g_ground", t_g)
-	var fi := Image.create(4, 4, false, Image.FORMAT_R8); fi.fill(Color.WHITE); t_f = ImageTexture.create_from_image(fi); gset("g_fog", t_f); fog_now = null; refresh_fog()
+	var fi := Image.create(4, 4, false, Image.FORMAT_R8); fi.fill(Color.WHITE); t_f = ImageTexture.create_from_image(fi); gset("g_fog", t_f); refresh_fog(1.)
 	pen.k = minf(5., 2048. / maxf(w, h)); vp.size = Vector2i(size.x * pen.k, size.y * pen.k); pen.list.clear(); pen.img = null
 	if marks: var im := Image.new(); if im.load_webp_from_buffer(marks) == OK: pen.img = ImageTexture.create_from_image(im)
 	vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE; _print(); _late = 3
 	var pm := PlaneMesh.new(); pm.size = Vector2(CH, CH); pm.subdivide_width = CH - 1; pm.subdivide_depth = CH - 1
-	for y in ceili(h / CH): for x in ceili(w / CH): _part(pm, ground_mat, Vector3((x + .5) * CH, 0, (y + .5) * CH)).custom_aabb = AABB(Vector3(-CH / 2., -5, -CH / 2.), Vector3(CH, 17, CH))
+	for y in ceili(h / CH): for x in ceili(w / CH): _part(pm, ground_mat, Vector3((x + .5) * CH, 0, (y + .5) * CH)).custom_aabb = AABB(Vector3(-CH / 2., -5, -CH / 2.), Vector3(CH, 40, CH))
 	var wm := PlaneMesh.new(); wm.size = Vector2(w, h); _part(wm, Assets.smat("water", {"waves": Assets.tex("water_n")}), Vector3(w / 2, -1.1, h / 2)).cast_shadow = 0
 	var em := Assets.smat("edge")
 	for i in 4:
 		var l := w if i % 2 == 0 else h; var q := PlaneMesh.new(); q.orientation = PlaneMesh.FACE_Z; q.size = Vector2(l, 1); q.subdivide_width = int(l) - 1
-		var p := _part(q, em, [Vector3(w / 2, 0, h), Vector3(w, 0, h / 2), Vector3(w / 2, 0, 0), Vector3(0, 0, h / 2)][i]); p.rotation.y = [0, PI / 2, PI, -PI / 2][i]; p.custom_aabb = AABB(Vector3(-l / 2, -6, -1), Vector3(l, 20, 2)); p.cast_shadow = 0
-	var tm := PlaneMesh.new(); tm.size = Vector2(3000, 3000); var tb := StandardMaterial3D.new(); tb.albedo_color = Color("3a2a1e"); tb.roughness = .75; _part(tm, tb, Vector3(w / 2, -4.5, h / 2)).cast_shadow = 0
+		var p := _part(q, em, [Vector3(w / 2, 0, h), Vector3(w, 0, h / 2), Vector3(w / 2, 0, 0), Vector3(0, 0, h / 2)][i]); p.rotation.y = [0, PI / 2, PI, -PI / 2][i]; p.custom_aabb = AABB(Vector3(-l / 2, -6, -1), Vector3(l, 42, 2)); p.cast_shadow = 0
+	var tm := PlaneMesh.new(); tm.size = Vector2(5000, 5000); var tb := StandardMaterial3D.new(); tb.albedo_color = Color("3a2a1e"); tb.roughness = .75; _part(tm, tb, Vector3(w / 2, -4.5, h / 2)).cast_shadow = 0
 	_grass()
 	focus = Vector3(w / 2, 0, h / 2)
 
@@ -73,14 +72,14 @@ func _part(m: Mesh, mat: Material, p: Vector3) -> MeshInstance3D: var i := MeshI
 
 func _grass() -> void:
 	var q: float = [0., .45, 1., 1.8][App.opt.grass]; if q == 0.: return
-	var r := RandomNumberGenerator.new(); r.seed = 5; var g := 16.; var ms := []; var mat := Assets.smat("grass")
+	var r := RandomNumberGenerator.new(); r.seed = 5; var g := 16.; var ms := []; var far: float = [70., 90., 130.][App.opt.detail]; lawn = Assets.smat("grass", {"reach": far})
 	for k in 6:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.mesh = Assets.mesh("grass%d" % (k % 3))[0][0]; mm.instance_count = int(330 * q)
 		for i in mm.instance_count: mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(.7, 1.25)), Vector3(r.randf() * g - g / 2, 0, r.randf() * g - g / 2))); mm.set_instance_color(i, Color(1, 1, 1, r.randf()))
 		ms.append(mm)
 	for y in ceili(size.y / g): for x in ceili(size.x / g): for k in 2:
-		var i := MultiMeshInstance3D.new(); i.multimesh = ms[(x * 7 + y * 3 + k * 3) % 6]; i.material_override = mat; i.position = Vector3((x + .5) * g, 0, (y + .5) * g); i.rotation.y = ((x * 5 + y) % 4) * PI / 2; i.cast_shadow = 0
-		i.custom_aabb = AABB(Vector3(-g / 2, -4, -g / 2), Vector3(g, 16, g)); i.visibility_range_end = [70., 90., 130.][App.opt.detail]; i.visibility_range_end_margin = 10; land.add_child(i)
+		var i := MultiMeshInstance3D.new(); i.multimesh = ms[(x * 7 + y * 3 + k * 3) % 6]; i.material_override = lawn; i.position = Vector3((x + .5) * g, 0, (y + .5) * g); i.rotation.y = ((x * 5 + y) % 4) * PI / 2; i.cast_shadow = 0
+		i.custom_aabb = AABB(Vector3(-g / 2, -4, -g / 2), Vector3(g, 38, g)); i.visibility_range_end = far + g; land.add_child(i)
 
 func _heights() -> void:
 	var im: Image = core.height_image()
@@ -89,11 +88,12 @@ func _heights() -> void:
 	else: t_h.update(im)
 
 func refresh_ground() -> void: t_g.update(core.ground_image())
-func refresh_fog() -> void:
-	var f: Image = core.fog_image(); if f == null: return
-	f.convert(Image.FORMAT_RF)
-	if fog_now == null or fog_now.get_size() != f.get_size(): fog_now = f; t_f = ImageTexture.create_from_image(f); gset("g_fog", t_f)
-	else: fog_now.blend_rect(f, Rect2i(Vector2i.ZERO, f.get_size()), Vector2i.ZERO); fog_now = f; t_f.update(f)
+func refresh_fog(k := .3) -> void:
+	var f: Image = core.fog_image(k); if f == null: return
+	if t_f.get_size() != Vector2(f.get_size()): t_f = ImageTexture.create_from_image(f); gset("g_fog", t_f)
+	else: t_f.update(f)
+## Cercle de déploiement tracé au sol ; rayon nul : effacé.
+func zone(c: Vector3, r: float) -> void: ground_mat.set_shader_parameter("zone", Vector4(c.x, c.z, r, 0))
 
 func _print() -> void: pen.queue_redraw(); vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 func marks_bytes() -> PackedByteArray: return PackedByteArray() if DisplayServer.get_name() == "headless" else vp.get_texture().get_image().save_webp_to_buffer(false)
@@ -101,9 +101,10 @@ func stamp(x: float, z: float, a: float, hx: float, hz: float, c: Color, soft :=
 
 ## Avance le rendu d'une image ; `evs` : événements de la simulation.
 func frame(dt: float, evs: Array) -> void:
-	_heights(); _fog_t += dt
+	_fog_t += dt; _land_t -= dt
+	if _land_t < 0.: _land_t = .12; _heights()
 	if _late > 0: _late -= 1; gset("g_marks", vp.get_texture())
-	if _fog_t > .25: _fog_t = 0.; refresh_fog()
+	if _fog_t > .07: _fog_t = 0.; refresh_fog()
 	for e: PackedFloat32Array in evs:
 		match int(e[0]):
 			1:
@@ -114,18 +115,23 @@ func frame(dt: float, evs: Array) -> void:
 	_fly(dt); var t: PackedFloat32Array = core.trails()
 	for i in range(0, t.size(), 5):
 		var k := int(t[i]); var x := t[i + 1]; var z := t[i + 3]; var a := t[i + 4]; var s := Vector2(cos(a), -sin(a))
-		if k >= 9:
-			var g := .82 if k in [9, 12] else .72; var hw := .24 if k in [9, 12] else .14
-			for q in [-g, g]: stamp(x + s.x * q, z + s.y * q, a, hw, .15, Color(.17 if k in [9, 12] else .10, 0, 0, 1), false); stamp(x + s.x * q, z + s.y * q, a, hw * 1.5, .42, Color(.05, 0, .03, 1))
-		else: var o := .13 * (1 if randf() > .5 else -1); stamp(x + s.x * o, z + s.y * o, a, .11 if k < 7 else .2, .2, Color(0, 0, .10 if k < 7 else .16, 1))
+		if k >= 2:
+			var g := .82 if k == 3 else .72; var hw := .24 if k == 3 else .14
+			for q in [-g, g]: stamp(x + s.x * q, z + s.y * q, a, hw, .15, Color(.17 if k == 3 else .10, 0, 0, 1), false); stamp(x + s.x * q, z + s.y * q, a, hw * 1.5, .42, Color(.05, 0, .03, 1))
+		else: var o := .13 * (1 if randf() > .5 else -1); stamp(x + s.x * o, z + s.y * o, a, .11 if k < 1 else .2, .2, Color(0, 0, .10 if k < 1 else .16, 1))
 	if pen.list: _print()
 	var f := 1. - exp(-dt * 11.); _dist = lerpf(_dist, dist, f); _yaw = lerp_angle(_yaw, yaw, f); focus = Vector3(clampf(focus.x, 0, size.x), 0, clampf(focus.z, 0, size.y)); _focus = _focus.lerp(focus, 1. - exp(-dt * 16.))
-	var g := Vector3(_focus.x, maxf(0., core.ground_y(_focus.x, _focus.z)), _focus.z); var pitch := deg_to_rad(lerpf(33., 62., smoothstep(12., 95., _dist)))
+	var g := Vector3(_focus.x, maxf(0., core.ground_y(_focus.x, _focus.z)), _focus.z); g.y = lerpf(_ground, g.y, 1. - exp(-dt * 6.)); _ground = g.y; var pitch := deg_to_rad(lerpf(33., 62., smoothstep(12., 95., _dist)) + tilt)
 	var d := Vector3(sin(_yaw) * cos(pitch), sin(pitch), cos(_yaw) * cos(pitch)); shake = maxf(0., shake - dt * 2.2); var j := Vector3(randf() - .5, randf() - .5, randf() - .5) * shake * shake * .6
 	cam.look_at_from_position(g + d * _dist + j, g + j * .5)
+	cam.position.y = maxf(cam.position.y, core.ground_y(cam.position.x, cam.position.z) + 3.); _shade(pitch)
 	core.render(dt, cam.global_position, cam.get_frustum(), cam.global_basis.x, cam.global_basis.y, hover)
 
-func snap_cam(p: Vector3) -> void: focus = p; _focus = p; _dist = dist; _yaw = yaw
+## Cascades d'ombre calées sur la bande de terrain réellement vue : ni coupure au loin, ni résolution perdue devant la caméra.
+func _shade(pitch: float) -> void:
+	var half := deg_to_rad(cam.fov / 2.); var s := _dist * sin(pitch); var near := s / sin(minf(pitch + half, PI / 2)); var far := s / sin(maxf(pitch - half, .16)) * 1.12 + 14.; far = pow(1.12, ceilf(log(far) / log(1.12)))
+	if far != _reach: _reach = far; sun.directional_shadow_max_distance = far; sun.directional_shadow_split_1 = clampf((near * .8 + far) / 2. / far, .2, .8)
+func snap_cam(p: Vector3) -> void: _ground = maxf(0., core.ground_y(p.x, p.z)); focus = p; _focus = p; _dist = dist; _yaw = yaw
 
 ## Avion et bombes : purement visuels, calés sur les impacts calculés par la simulation (9 bombes, 5 m et 3 ticks d'écart).
 func _strike(e: PackedFloat32Array) -> void:

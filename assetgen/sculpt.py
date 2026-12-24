@@ -126,42 +126,48 @@ class Sculpt:
         """Enveloppe grossière (fusionne les pièces disjointes) pour les niveaux lointains."""
         m = [-(-k//f)*f for k in s.n]; o = np.zeros(m, bool); o[:s.n[0],:s.n[1],:s.n[2]] = s.D < 0; o = np.pad(o.reshape(m[0]//f, f, m[1]//f, f, m[2]//f, f).any((1,3,5)).astype('f4'), 1); v, F, _, _ = marching_cubes(gaussian_filter(o, .55), .45); return ((v-1+.5)*s.h*f-s.h*.5+s.lo).astype('f4'), F[:,::-1].astype('i4')
 def skin(p, bone, joints):
-    """Deux os par sommet ; fondu autour de chaque articulation (parent, enfant, position, direction, rayon)."""
+    """Deux os par sommet ; fondu autour de chaque articulation (parent, enfant, position, _, rayon)."""
     b0, b1, w = bone.astype(int).copy(), bone.astype(int).copy(), np.ones(len(p))
     for a, b, j, d, r in joints:
-        v = p-np.array(j); k = ((bone == a)|(bone == b))&((v*v).sum(1) < (2.4*r)**2); t = np.clip(v[k]@np.array(d)/(2*r)+.5, 0, 1); b0[k], b1[k], w[k] = a, b, 1-t*t*(3-2*t)
+        near = ((p-np.array(j))**2).sum(1) < (2.1*r)**2; A, B = near&(bone == a), near&(bone == b)
+        if not A.any() or not B.any(): continue
+        # poids 1/2 au contact des deux pièces, puis décroissance : un flanc du torse ne suit plus le bras
+        for m, o, s in ((A, B, 1), (B, A, 0)): t = .5*np.exp(-(cKDTree(p[o]).query(p[m])[0]/(r*.75))**2); b0[m], b1[m], w[m] = a, b, 1-t if s else t
     return b0, b1, w
 def export(name, p, n, c, rough, mask, F, bone=None, joints=(), tris=(4000, 900, 220), size=1024, coarse=None):
-    """Niveaux de détail : le premier reçoit albédo+masque et normale objet+rugosité cuites, les suivants des couleurs par sommet."""
+    """Niveaux de détail : chacun reçoit son atlas (albédo+masque, normale objet+rugosité) cuit depuis le volume dense. `tris` : le premier niveau est exact, les suivants sont enrichis de 70 %."""
     bone = np.zeros(len(p), 'u1') if bone is None else bone; tree = cKDTree(p); b0, b1, w = skin(p, bone, joints); lods = []; srgb = np.clip(c, 0, 1)**(1/2.2); prev = (p.astype('f4'), F.astype('i4'))
     for l, nt in enumerate(tris):
-        q, f = reduce(prev, nt)
+        nt = nt if l == 0 else int(nt*1.7); sz = lod_size(size, l); q, f = reduce(prev, nt)
         if l and coarse and len(f) > nt*1.35: q, f = reduce(coarse(2+l), nt)
         prev = (q, f); g = q[f]; ar = np.linalg.norm(np.cross(g[:,1]-g[:,0], g[:,2]-g[:,0]), axis=1); f = f[ar > 1e-10]
-        if l == 0 and size: vm, f, uv = atlas(q, f, size); q = q[vm]
-        else: uv = np.zeros((len(q), 2))
+        vm, f, uv = atlas(q, f, sz); q = q[vm]
         k = tree.query(q)[1]; nn = n[tree.query(q, 6)[1]].mean(1); nn /= np.linalg.norm(nn, axis=1, keepdims=True)+1e-9
         if l:  # pièces minces : le plus proche échantillon peut être sur l'autre face, la géométrie tranche
             g = q[f]; t = np.cross(g[:,1]-g[:,0], g[:,2]-g[:,0]); gn = np.zeros_like(nn)
             for i in range(3): np.add.at(gn, f[:,i], t)
             gn /= np.linalg.norm(gn, axis=1, keepdims=True)+1e-12; nn = np.where(((gn*nn).sum(1) < .3)[:,None], gn, nn)
         lods.append((q, nn, uv, np.concatenate([srgb[k], mask[k,None]], 1), np.stack([b0[k], b1[k], np.rint(w[k]*255)], 1), f))
-        if l == 0 and size: bake_tex(name, q, uv, f, tree, srgb, mask, n, rough, size)
+        bake_tex(name, str(l or ''), q, uv, f, tree, srgb, mask, n, rough, sz)
     write(name, lods, size); print(name, [len(l[5]) for l in lods], flush=True)
+def lod_size(s, l): return s if l == 0 else min(s//2, 256 if s <= 1024 else 512) >> (l-1)
 def reduce(m, n): return fast_simplification.simplify(*m, target_count=n, agg=5) if len(m[1]) > n else m
 def atlas(q, f, size):
     a = xatlas.Atlas(); a.add_mesh(q, f.astype('u4')); po = xatlas.PackOptions(); po.resolution, po.padding, po.bilinear = size, 3, True; a.generate(pack_options=po); vm, idx, uv = a[0]; return vm, idx.astype('i4'), uv
-def bake_tex(name, q, uv, f, tree, srgb, mask, n, rough, S):
-    P = np.zeros((S, S, 3), 'f4'); hit = np.zeros((S, S), bool); T = uv*S-.5
+def bake_tex(name, sfx, q, uv, f, tree, srgb, mask, n, rough, S):
+    P = np.zeros((S, S, 3), 'f4'); Q = P.copy(); hit = np.zeros((S, S), bool); T = uv*S-.5
     for t in f:
         a, b, c = T[t]; x0, y0 = np.maximum(np.floor(np.minimum(np.minimum(a, b), c)).astype(int), 0); x1, y1 = np.minimum(np.ceil(np.maximum(np.maximum(a, b), c)).astype(int)+1, S); d = (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
         if abs(d) < 1e-9 or x1 <= x0 or y1 <= y0: continue
         X, Y = np.meshgrid(np.arange(x0, x1), np.arange(y0, y1)); u = ((X-a[0])*(c[1]-a[1])-(Y-a[1])*(c[0]-a[0]))/d; v = ((b[0]-a[0])*(Y-a[1])-(b[1]-a[1])*(X-a[0]))/d; m = (u >= -.02)&(v >= -.02)&(u+v <= 1.02)
-        P[Y[m],X[m]] = q[t[0]]+u[m,None]*(q[t[1]]-q[t[0]])+v[m,None]*(q[t[2]]-q[t[0]]); hit[Y[m],X[m]] = True
-    dd, k = tree.query(P[hit], 3); w = 1/(dd+1e-5); w /= w.sum(1, keepdims=True); mixv = lambda a: (a[k]*(w[...,None] if a.ndim > 1 else w)).sum(1); N = mixv(n); N /= np.linalg.norm(N, axis=1, keepdims=True)+1e-9
+        e = np.cross(q[t[1]]-q[t[0]], q[t[2]]-q[t[0]]); Q[Y[m],X[m]] = e/(np.linalg.norm(e)+1e-12); P[Y[m],X[m]] = q[t[0]]+u[m,None]*(q[t[1]]-q[t[0]])+v[m,None]*(q[t[2]]-q[t[0]]); hit[Y[m],X[m]] = True
+    if sfx:  # maillage simplifié : seuls comptent les échantillons du côté visible, cherchés un peu au-dessus de la face
+        dd, k = tree.query(P[hit]+Q[hit]*.03*int(sfx), 12); w = 1/(dd+1e-3)**2*np.clip((n[k]*Q[hit][:,None]).sum(2), .01, 1)**2
+    else: dd, k = tree.query(P[hit], 3); w = 1/(dd+1e-5)
+    w /= w.sum(1, keepdims=True); mixv = lambda a: (a[k]*(w[...,None] if a.ndim > 1 else w)).sum(1); N = mixv(n); N /= np.linalg.norm(N, axis=1, keepdims=True)+1e-9
     ix = distance_transform_edt(~hit, return_distances=False, return_indices=True)
     for suf, v in (('a', np.concatenate([mixv(srgb), mixv(mask)[:,None]], 1)), ('n', np.concatenate([N*.5+.5, mixv(rough)[:,None]], 1))):
-        im = np.zeros((S, S, 4)); im[hit] = v; Image.fromarray((np.clip(im[tuple(ix)], 0, 1)*255+.5).astype('u1')).save(f'{OUT}/{name}_{suf}.png')
+        im = np.zeros((S, S, 4)); im[hit] = v; Image.fromarray((np.clip(im[tuple(ix)], 0, 1)*255+.5).astype('u1')).save(f'{OUT}/{name}_{suf}{sfx}.png')
 def write(name, lods, tex):
     """Format .msh : 'MSH1', nb LOD, texturé ; par LOD nv, ni, pos, nrm, uv, couleur rgba8, os rgba8 (os0, os1, poids), indices."""
     with open(f'{OUT}/{name}.msh', 'wb') as o:

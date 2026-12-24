@@ -1,10 +1,12 @@
 class_name Menu
 extends Node
 ## Menu principal, escarmouche, salon LAN, sauvegardes, replays ; une bataille d'IA tourne en fond.
-var main: Node; var core: Object; var msg := ""; var bg: Object = ClassDB.instantiate("Core"); var w: World3; var ui := Control.new(); var page: Control; var on_lobby := Callable(); var t_find := 0.; var find_list: VBoxContainer; var chat_log: RichTextLabel; var maps := []; var bg_ok := false; var sig := ""; var hold_name := ""
+var main: Node; var core: Object; var msg := ""; var bg: Object = ClassDB.instantiate("Core"); var w: World3; var ui := Control.new(); var page: Control; var on_lobby := Callable(); var t_find := 0.; var find_list: VBoxContainer; var chat_log: RichTextLabel; var maps := []; var bg_ok := false; var sig := ""; var hold_name := ""; var rnd := 2
+## Réglages du générateur : [clé, min, max, pas, libellés éventuels].
+const GEN := [["biome", 0, 2, 1, ["BIOME_0", "BIOME_1", "BIOME_2"]], ["rivers", 0, 2, 1], ["hills", 0, 1, .05], ["mountains", 0, 1, .05], ["forest", 0, 1, .05], ["villages", 1, 9, 1], ["industry", 0, 4, 1], ["ruins", 0, 1, .05], ["trenches", 0, 1, 1]]
 func _init(m: Node, s: String) -> void: main = m; core = m.core; msg = s
 func _ready() -> void:
-	var cl := CanvasLayer.new(); add_child(cl); ui.theme = App.theme; ui.set_anchors_preset(Control.PRESET_FULL_RECT); cl.add_child(ui); Snd.quiet(); Snd.music("menu"); maps = range(1, 7).map(func(i): return "res://maps/%02d.rtsmap" % i); _again(); home()
+	var cl := CanvasLayer.new(); add_child(cl); ui.theme = App.theme; ui.set_anchors_preset(Control.PRESET_FULL_RECT); cl.add_child(ui); Snd.quiet(); Snd.music("menu"); maps = range(1, 13).map(func(i): return "res://maps/%02d.rtsmap" % i); _again(); home()
 func _process(dt: float) -> void:
 	if bg_ok: bg.advance(dt); w.yaw += dt * .025; w.frame(dt, bg.events())
 	if bg_ok and Engine.get_process_frames() % 600 == 0 and JSON.parse_string(bg.hud()).winner != 255: bg_ok = false; w.queue_free(); bg.quit(); _again()
@@ -66,24 +68,29 @@ func _fill_lobby(left: VBoxContainer, right: VBoxContainer) -> void:
 			if host: _ed({"slot": i, key: x})
 			else: s[key] = x; core.mine(int(s.team), int(s.color), int(s.army), s.ready)
 		var cb := OptionButton.new(); for c in 8: var im := Image.create(28, 18, false, Image.FORMAT_RGB8); im.fill(colors[c]); cb.add_icon_item(ImageTexture.create_from_image(im), "")
-		cb.selected = int(s.color); cb.item_selected.connect(func(x): put.call("color", x)); cb.disabled = not can; r.add_child(cb); var tm := App.choice(range(4).map(func(x): return tr("TEAM") + " %d" % (x + 1)), int(s.team), func(x): put.call("team", x)); tm.disabled = not can; r.add_child(tm)
-		if l.mode == 0: var a := App.choice(["ARMY_0", "ARMY_1", "ARMY_2", "ARMY_3"], int(s.army), func(x): put.call("army", x)); a.disabled = not can; a.tooltip_text = "ARMY_TIP"; r.add_child(a)
+		cb.selected = int(s.color); cb.item_selected.connect(func(x): put.call("color", x)); cb.disabled = not can; r.add_child(cb); var tm := App.choice(range(8).map(func(x): return tr("TEAM") + " %d" % (x + 1)), int(s.team), func(x): put.call("team", x)); tm.disabled = not can; r.add_child(tm)
+		if l.mode == 0: var a := App.choice(range(5).map(func(x): return "ARMY_%d" % x), int(s.army), func(x): put.call("army", x)); a.disabled = not can; a.tooltip_text = "ARMY_TIP"; r.add_child(a)
 		if k == 2: var a := App.choice(["LEVEL_1", "LEVEL_2", "LEVEL_3"], int(s.level) - 1, func(x): put.call("level", x + 1)); a.disabled = not host; r.add_child(a)
 		if k == 3 and host and not mineq: r.add_child(App.button("KICK", func(): core.kick(i)))
 		if mineq and not host: r.add_child(App.button("READY" if not s.ready else "NOT_READY", func(): core.mine(int(s.team), int(s.color), int(s.army), not s.ready)))
+	if host and l.starts > 2:
+		var hb := HBoxContainer.new(); left.add_child(hb); var each := func(f: Callable) -> void:
+			for i in int(l.starts): core.edit_lobby(JSON.stringify(f.call(i).merged({"slot": i})))
+			_ed({})
+		hb.add_child(App.button("FILL_AI", func(): each.call(func(i): return {"kind": 2} if l.slots[i].kind != "Human" else {}))); hb.add_child(App.button("TWO_TEAMS", func(): each.call(func(i): return {"team": 0 if i < (int(l.starts) + 1) / 2 else 1}))); hb.add_child(App.button("ALL_FREE", func(): each.call(func(i): return {"team": i})))
 	left.add_child(HSeparator.new()); var md := App.choice(["MODE_0", "MODE_1"], int(l.mode), func(x): _ed({"mode": x}), 260); left.add_child(App.row("MODE", md)); left.add_child(App.text("MODE_D%d" % l.mode, 14, App.DIM)); var ds := [md]
 	if l.mode == 0: var sl := [60, 100, 200, 300, 500]; var c := App.choice(sl, maxi(0, sl.find(int(l.size))), func(x): _ed({"size": sl[x]}), 260); left.add_child(App.row("ARMY_SIZE", c)); ds.append(c)
 	else: var c := App.choice(["RICH_0", "RICH_1", "RICH_2"], [300, 600, 1500].find(int(l.res[0])), func(x): _ed({"rich": x}), 260); left.add_child(App.row("RESOURCES", c)); ds.append(c)
-	var ml := [0, 20, 40, 60]; var c2 := App.choice(ml.map(func(x): return "∞" if x == 0 else "%d min" % x), maxi(0, ml.find(int(l.minutes))), func(x): _ed({"minutes": ml[x]}), 260); left.add_child(App.row("TIME_LIMIT", c2)); var fg := App.check("FOG", l.fog, func(x): _ed({"fog": x})); left.add_child(fg)
-	for d in ds + [c2, fg]: d.disabled = not host
-	var pv: Image = core.preview(PackedByteArray()); var tx := TextureRect.new(); tx.custom_minimum_size = Vector2(370, 370); tx.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; tx.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; if pv: tx.texture = ImageTexture.create_from_image(pv)
-	right.add_child(tx); if not host: right.add_child(App.text(l.map, 18)); return
+	var ml := [0, 20, 40, 60]; var c2 := App.choice(ml.map(func(x): return "∞" if x == 0 else "%d min" % x), maxi(0, ml.find(int(l.minutes))), func(x): _ed({"minutes": ml[x]}), 260); left.add_child(App.row("TIME_LIMIT", c2)); var fg := App.check("FOG", l.fog, func(x): _ed({"fog": x})); var dp := App.check("DEPLOY_ON", l.deploy, func(x): _ed({"deploy": x})); dp.tooltip_text = "DEPLOY_TIP"; var sh := App.choice(range(4).map(func(x): return "SHARE_%d" % x), int(l.share), func(x): _ed({"share": x}))
+	for d in ds + [c2, fg, dp, sh]: d.disabled = not host
+	var pv: Image = core.preview(PackedByteArray()); var tx := TextureRect.new(); tx.custom_minimum_size = Vector2(370, 290); tx.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; tx.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; if pv: tx.texture = ImageTexture.create_from_image(pv)
+	right.add_child(tx); right.add_child(fg); right.add_child(dp); right.add_child(App.row("SHARE", sh)); if not host: right.add_child(App.text(l.map, 18)); return
 	var lst := _map_list(); var nm := lst.map(_map_name); var idx := 0
 	for i in nm.size():
 		if nm[i].begins_with(l.map + "  ("): idx = i
 	if hold_name == l.map: nm.append(l.map); idx = nm.size() - 1
 	right.add_child(App.choice(nm, idx, func(i): if i < lst.size(): hold_name = ""; _use(FileAccess.get_file_as_bytes(lst[i]))))
-	right.add_child(App.button("RANDOM_MAP", func(): hold_name = tr("RANDOM_NAME") + " %d" % (randi() % 1000); _use(ClassDB.class_call_static("Core", "gen_map", JSON.stringify({"name": hold_name, "players": maxi(2, int(l.starts)), "size": [160, 192, 256][randi() % 3], "seed": randi(), "rivers": randi() % 3, "hills": randf(), "forest": randf() * .8, "villages": randi_range(1, 6), "ruins": randf() * .4, "trenches": randi() % 2})))))
+	var rh := HBoxContainer.new(); right.add_child(rh); rh.add_child(App.choice(range(2, 9).map(func(x): return "%d " % x + tr("MAP_PLAYERS").to_lower()), rnd - 2, func(x): rnd = x + 2)); var rb := App.button("RANDOM_MAP", func(): hold_name = tr("RANDOM_NAME") + " %d" % (randi() % 1000); _use(ClassDB.class_call_static("Core", "gen_map", JSON.stringify({"name": hold_name, "players": rnd, "size": [[192, 256, 320], [320, 384, 448], [448, 512, 640], [640, 704, 768]][(rnd - 1) / 2][randi() % 3], "biome": randi() % 3, "mountains": maxf(0., randf_range(-.6, .8)), "industry": randi() % 3, "seed": randi(), "rivers": randi() % 3, "hills": randf(), "forest": randf() * .8, "villages": randi_range(1, 6), "ruins": randf() * .4, "trenches": randi() % 2})))); rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; rh.add_child(rb)
 	if l.port: right.add_child(App.text(tr("LAN_ADDR") + " " + ", ".join(Array(IP.get_local_addresses()).filter(func(a): return a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254"))) + " : %d" % l.port, 14, App.DIM))
 
 func _use(b: PackedByteArray) -> void:
@@ -123,9 +130,9 @@ func _open(p: String, save: bool) -> void:
 	if b and (core.load(b) if save else core.watch(b)): bg.quit(); main.game(core.saved_marks())
 	else: msg = "ERR_FILE"; home()
 func _editor() -> void:
-	var v := _page("EDITOR", 760); var par := {"name": tr("NEW_MAP"), "size": 192, "players": 2, "rivers": 1, "hills": .4, "forest": .4, "villages": 3, "ruins": .1, "trenches": 0, "seed": randi() % 100000}
-	v.add_child(App.text("ED_GEN", 18, App.GOLD)); var n := LineEdit.new(); n.text = par.name; n.max_length = 40; n.custom_minimum_size.x = 300; n.text_changed.connect(func(t): par.name = t); v.add_child(App.row("MAP_NAME", n)); var sz := [128, 160, 192, 256, 320]; v.add_child(App.row("MAP_SIZE", App.choice(sz.map(func(x): return "%d m" % x), 2, func(i): par.size = sz[i], 200))); v.add_child(App.row("MAP_PLAYERS", App.choice([2, 3, 4], 0, func(i): par.players = i + 2, 200)))
-	for r in [["rivers", 0, 2, 1], ["hills", 0, 1, .05], ["forest", 0, 1, .05], ["villages", 1, 9, 1], ["ruins", 0, 1, .05], ["trenches", 0, 1, 1]]: v.add_child(App.row("GEN_" + r[0].to_upper(), App.slider(r[1], r[2], r[3], par[r[0]], func(x): par[r[0]] = x, "%d" if r[3] == 1 else "%.2f")))
-	var h := HBoxContainer.new(); v.add_child(h); h.add_child(App.button("GENERATE", func(): _edit(ClassDB.class_call_static("Core", "gen_map", JSON.stringify(par))))); h.add_child(App.button("BLANK", func(): _edit(ClassDB.class_call_static("Core", "ed_blank", par.name, par.size)))); v.add_child(HSeparator.new()); v.add_child(App.text("ED_OPEN", 18, App.GOLD)); var l := _map_list(); var pick := [0]; var o := HBoxContainer.new(); v.add_child(o); var c := App.choice(l.map(_map_name), 0, func(i): pick[0] = i); c.size_flags_horizontal = Control.SIZE_EXPAND_FILL; o.add_child(c); o.add_child(App.button("OPEN", func(): _edit(FileAccess.get_file_as_bytes(l[pick[0]])))); v.add_child(App.button("BACK", home))
+	var v := _page("EDITOR", 760); var par := {"name": tr("NEW_MAP"), "size": 256, "players": 2, "biome": 0, "mountains": 0., "industry": 1, "rivers": 1, "hills": .4, "forest": .4, "villages": 3, "ruins": .1, "trenches": 0, "seed": randi() % 100000}
+	v.add_child(App.text("ED_GEN", 18, App.GOLD)); var n := LineEdit.new(); n.text = par.name; n.max_length = 40; n.custom_minimum_size.x = 300; n.text_changed.connect(func(t): par.name = t); v.add_child(App.row("MAP_NAME", n)); var sz := [128, 192, 256, 320, 384, 512, 640, 768]; v.add_child(App.row("MAP_SIZE", App.choice(sz.map(func(x): return "%d m" % x), 2, func(i): par.size = sz[i], 200))); v.add_child(App.row("MAP_PLAYERS", App.choice(range(2, 9), 0, func(i): par.players = i + 2, 200)))
+	for r in GEN: v.add_child(App.row("GEN_" + r[0].to_upper(), App.choice(r[4], 0, func(i): par[r[0]] = i, 200) if r.size() > 4 else App.slider(r[1], r[2], r[3], par[r[0]], func(x): par[r[0]] = x, "%d" if r[3] == 1 else "%.2f")))
+	var h := HBoxContainer.new(); v.add_child(h); h.add_child(App.button("GENERATE", func(): _edit(ClassDB.class_call_static("Core", "gen_map", JSON.stringify(par))))); h.add_child(App.button("BLANK", func(): _edit(ClassDB.class_call_static("Core", "ed_blank", par.name, par.size)))); v.add_child(HSeparator.new()); v.add_child(App.text("ED_OPEN", 18, App.GOLD)); var l := _map_list(); var pick := [0]; var o := HBoxContainer.new(); v.add_child(o); var c := App.choice(l.map(_map_name), 0, func(i): pick[0] = i); c.size_flags_horizontal = Control.SIZE_EXPAND_FILL; o.add_child(c); o.add_child(App.button("ED_LOAD", func(): _edit(FileAccess.get_file_as_bytes(l[pick[0]])))); v.add_child(App.button("BACK", home))
 func _edit(b: PackedByteArray) -> void: bg.quit(); main.editor(b)
 func _exit_tree() -> void: bg.quit()

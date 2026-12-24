@@ -2,21 +2,24 @@ extends Node
 ## Options, touches, traductions, thème et fichiers utilisateur.
 signal options_changed
 const FILE := "user://options.json"
-const DEF := {"lang": "", "name": "", "full": true, "vsync": true, "fps": 0, "msaa": 1, "scale": 1.0, "shadows": 2, "ssao": true, "dof": true, "grass": 2, "detail": 1, "particles": 2, "shake": .6, "ui": 1.0, "master": .9, "music": .55, "sfx": .85, "edge": true, "scroll": 1.0, "port": 47800, "addr": "", "keys": {}}
-const PRESETS := [{"msaa": 0, "scale": .75, "shadows": 1, "ssao": false, "dof": false, "grass": 1, "detail": 0, "particles": 0}, {"msaa": 0, "scale": 1., "shadows": 2, "ssao": false, "dof": false, "grass": 1, "detail": 1, "particles": 1}, {"msaa": 1, "scale": 1., "shadows": 2, "ssao": true, "dof": true, "grass": 2, "detail": 1, "particles": 2}, {"msaa": 2, "scale": 1., "shadows": 3, "ssao": true, "dof": true, "grass": 3, "detail": 2, "particles": 3}]
+const V := 2  # version des réglages d'image : une version antérieure est remplacée par les défauts
+const DEF := {"v": 0, "lang": "", "name": "", "full": true, "vsync": true, "fps": 0, "msaa": 0, "upscale": 2, "scale": .67, "adapt": true, "target": 144, "shadows": 2, "ssao": true, "dof": true, "grass": 2, "detail": 1, "particles": 2, "shake": .6, "ui": 1.0, "master": .9, "music": .55, "sfx": .85, "edge": true, "scroll": 1.0, "port": 47800, "addr": "", "keys": {}}
+const PRESETS := [{"upscale": 2, "msaa": 0, "scale": .5, "shadows": 1, "ssao": false, "dof": false, "grass": 1, "detail": 0, "particles": 0}, {"upscale": 2, "msaa": 0, "scale": .59, "shadows": 2, "ssao": false, "dof": false, "grass": 1, "detail": 1, "particles": 1}, {"upscale": 2, "msaa": 0, "scale": .67, "shadows": 2, "ssao": true, "dof": true, "grass": 2, "detail": 1, "particles": 2}, {"upscale": 2, "msaa": 0, "scale": 1., "shadows": 3, "ssao": true, "dof": true, "grass": 3, "detail": 2, "particles": 3}]
 ## Codes physiques (position QWERTY) ; l'interface affiche la lettre réelle du clavier.
-const KEYS := {"c0": KEY_Q, "c1": KEY_W, "c2": KEY_E, "c3": KEY_R, "c4": KEY_A, "c5": KEY_S, "c6": KEY_D, "c7": KEY_F, "c8": KEY_Z, "c9": KEY_X, "c10": KEY_C, "c11": KEY_V, "build": KEY_B, "squad": KEY_G, "idle": KEY_F1, "army": KEY_F2, "event": KEY_SPACE, "home": KEY_H, "pause": KEY_P, "score": KEY_TAB, "chat": KEY_ENTER, "save": KEY_F5, "hide": KEY_F10, "shot": KEY_F12, "left": KEY_LEFT, "right": KEY_RIGHT, "up": KEY_UP, "down": KEY_DOWN, "rot_l": KEY_COMMA, "rot_r": KEY_PERIOD}
+const KEYS := {"c0": KEY_Q, "c1": KEY_W, "c2": KEY_E, "c3": KEY_R, "c4": KEY_A, "c5": KEY_S, "c6": KEY_D, "c7": KEY_F, "c8": KEY_Z, "c9": KEY_X, "c10": KEY_C, "c11": KEY_V, "build": KEY_B, "squad": KEY_G, "wheel": KEY_T, "idle": KEY_F1, "army": KEY_F2, "event": KEY_SPACE, "home": KEY_H, "pause": KEY_P, "score": KEY_TAB, "chat": KEY_ENTER, "save": KEY_F5, "hide": KEY_F10, "shot": KEY_F12, "left": KEY_LEFT, "right": KEY_RIGHT, "up": KEY_UP, "down": KEY_DOWN, "rot_l": KEY_COMMA, "rot_r": KEY_PERIOD, "north": KEY_N, "zoom_in": KEY_PAGEUP, "zoom_out": KEY_PAGEDOWN, "ready": KEY_F4}
 const INK := Color("efe3c8"); const DIM := Color("b3a383"); const GOLD := Color("e0a94a"); const DARK := Color("1d1712"); const PANEL := Color("2a211aee")
 var opt := DEF.duplicate(true)
 var theme := Theme.new()
 
 func _ready() -> void:
+	_migrate()
 	var o: Variant = JSON.parse_string(FileAccess.get_file_as_string(FILE)) if FileAccess.file_exists(FILE) else null
 	if o is Dictionary:
+		if o.get("v", 0) < V: for k in PRESETS[0]: o.erase(k)
 		for k in DEF:
 			if k in o and (typeof(o[k]) == typeof(DEF[k]) or (o[k] is float and DEF[k] is int)): opt[k] = int(o[k]) if DEF[k] is int else o[k]
-	for r in [["msaa", 3], ["shadows", 3], ["grass", 3], ["detail", 2], ["particles", 3]]: opt[r[0]] = clampi(opt[r[0]], 0, r[1])
-	if opt.lang == "": opt.lang = "fr" if OS.get_locale_language() == "fr" else "en"
+	for r in [["msaa", 3], ["upscale", 2], ["shadows", 3], ["grass", 3], ["detail", 2], ["particles", 3]]: opt[r[0]] = clampi(opt[r[0]], 0, r[1])
+	opt.v = V; if opt.lang == "": opt.lang = "fr" if OS.get_locale_language() == "fr" else "en"
 	if opt.name == "": opt.name = "Commandant" if opt.lang == "fr" else "Commander"
 	var ts := [Translation.new(), Translation.new()]; ts[0].locale = "fr"; ts[1].locale = "en"
 	for l in FileAccess.get_file_as_string("res://lang.txt").split("\n"):
@@ -26,16 +29,33 @@ func _ready() -> void:
 	for d in ["maps", "saves", "replays", "sons", "captures"]: DirAccess.make_dir_recursive_absolute("user://" + d)
 	_theme(); apply()
 
+## Reprend réglages, cartes et sauvegardes de l'ancien dossier utilisateur « diorama-de-guerre ».
+func _migrate() -> void:
+	var old := OS.get_user_data_dir().get_base_dir().path_join("diorama-de-guerre"); if FileAccess.file_exists(FILE) or not DirAccess.dir_exists_absolute(old): return
+	for d in ["", "maps", "replays", "saves", "sons", "captures"]:
+		DirAccess.make_dir_recursive_absolute("user://" + d)
+		for f in DirAccess.get_files_at(old.path_join(d)): DirAccess.copy_absolute(old.path_join(d).path_join(f), ("user://" + d).path_join(f))
 func apply() -> void:
 	TranslationServer.set_locale(opt.lang); var w := get_window()
 	if DisplayServer.get_name() != "headless" and not OS.has_feature("editor_hint") and not ("--fenetre" in OS.get_cmdline_user_args()):
 		var m := Window.MODE_FULLSCREEN if opt.full else Window.MODE_WINDOWED
 		if w.mode != m and not (m == Window.MODE_WINDOWED and w.mode == Window.MODE_MAXIMIZED): w.mode = m
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if opt.vsync else DisplayServer.VSYNC_DISABLED); Engine.max_fps = opt.fps
-	w.msaa_3d = opt.msaa as Viewport.MSAA; w.scaling_3d_scale = opt.scale; w.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if opt.scale < 1. else Viewport.SCALING_3D_MODE_BILINEAR; w.content_scale_factor = opt.ui
+	w.msaa_3d = (0 if opt.upscale == 2 else opt.msaa) as Viewport.MSAA; _scale(opt.scale if opt.upscale else 1.); w.scaling_3d_mode = [Viewport.SCALING_3D_MODE_BILINEAR, Viewport.SCALING_3D_MODE_FSR, Viewport.SCALING_3D_MODE_FSR2][opt.upscale]; w.content_scale_factor = opt.ui; RenderingServer.viewport_set_measure_render_time(w.get_viewport_rid(), true)
 	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096, 8192][opt.shadows], true)
 	for b in [["Master", "master"], ["Music", "music"], ["Sfx", "sfx"]]: var i := AudioServer.get_bus_index(b[0]); if i >= 0: AudioServer.set_bus_volume_db(i, linear_to_db(maxf(opt[b[1]], .0001)))
 	options_changed.emit()
+
+## Résolution de rendu adaptative : par paliers espacés, car chaque changement recrée les tampons et l'historique temporel.
+const STEPS := [.5, .59, .67, .77, .88, 1.]
+var gpu := 0.; var _over := 0.; var _under := 0.
+func _scale(s: float) -> void: get_window().scaling_3d_scale = s; _over = 0.; _under = 0.
+func _process(dt: float) -> void:
+	var w := get_window(); gpu = lerpf(gpu, RenderingServer.viewport_get_measured_render_time_gpu(w.get_viewport_rid()), .1); if not (opt.adapt and opt.upscale) or gpu <= 0. or not w.has_focus(): return
+	var goal: float = 1000. / opt.target; var s := w.scaling_3d_scale; var lo := STEPS.filter(func(x): return x < s - .01); var hi := STEPS.filter(func(x): return x > s + .01 and x <= opt.scale + .01)
+	_over = _over + dt if gpu > goal * .97 and lo else 0.; _under = _under + dt if hi and gpu * pow(hi[0] / s, 1.6) < goal * .86 else 0.
+	if _over > 1.5: _scale(lo[-1])
+	elif _under > 6.: _scale(hi[0])
 
 func store() -> void: var f := FileAccess.open(FILE, FileAccess.WRITE); f.store_string(JSON.stringify(opt, "\t"))
 func key(a: String) -> int: return int(opt.keys.get(a, KEYS[a]))

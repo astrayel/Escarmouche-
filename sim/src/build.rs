@@ -9,26 +9,27 @@ pub enum Ek { Solid, Window, Door, Slab, Roof, Gable, Spire }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Elem { pub k: Ek, pub lx: i16, pub lz: i16, pub f: u8, pub side: u8, pub hp: i16, pub max: i16, pub st: u8 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub struct Building { pub id: u32, pub def: u8, /* 255 = civil, sinon index de rules.buildings */ pub shape: u8, /* 0 maison, 1 nef, 2 clocher */ pub x: i32, pub y: i32, pub rot: u8, pub len: u8, pub dep: u8, pub floors: u8, pub skin: u8, pub roof: u8, pub owner: u8, pub elems: Vec<Elem>, pub inside: Vec<u32>, pub queue: Vec<u8>, pub prog: i32, pub rally: Option<(i32, i32)>, pub done: i32, pub need: i32, pub down: bool }
+pub struct Building { pub id: u32, pub def: u8, /* 255 = civil, sinon index de rules.buildings */ pub shape: u8, /* 0 maison, 1 nef, 2 clocher, 3 halle d'usine, puis blocs d'un seul tenant : 4 casemate, 5 cheminée, 6 château d'eau, 7 moulin */ pub x: i32, pub y: i32, pub rot: u8, pub len: u8, pub dep: u8, pub floors: u8, pub skin: u8, pub roof: u8, pub owner: u8, pub elems: Vec<Elem>, pub inside: Vec<u32>, pub queue: Vec<u8>, pub prog: i32, pub rally: Option<(i32, i32)>, pub done: i32, pub need: i32, pub down: bool }
 fn wall_hp(skin: u8) -> i16 { match skin { 3 => 420, 4 => 340, 5 => 160, _ => 260 } }
 impl Building {
     pub fn new(id: u32, shape: u8, x: i32, y: i32, rot: u8, len: u8, floors: u8, skin: u8, roof: u8) -> Self {
-        let (len, dep, floors) = match shape { 2 => (2, 2, 4), 1 => (len.clamp(3, 7), 3, 2), _ => (len.clamp(2, 7), 3, floors.clamp(1, 3)) };
+        let (len, dep, floors) = match shape { 2 => (2, 2, floors.clamp(4, 7)), 1 => (len.clamp(3, 7), 3, 2), 3 => (len.clamp(4, 10), 5, floors.clamp(2, 3)), 4 => (2, 2, 1), 5 => (1, 1, 6), 6 => (2, 2, 4), 7 => (2, 2, 4), _ => (len.clamp(2, 7), 3, floors.clamp(1, 6)) };
         let mut e = vec![]; let hp = wall_hp(skin); let (l, d) = (len as i16, dep as i16);
         let mut add = |k, lx, lz, f, side, hp| e.push(Elem { k, lx, lz, f, side, hp, max: hp, st: 0 });
-        for f in 0..floors {
+        if shape > 3 { let (k, hp) = match shape { 4 => (Ek::Window, 1700), 5 => (Ek::Solid, 420), 6 => (Ek::Solid, 380), _ => (Ek::Window, 460) }; for (s, a, b) in [(0u8, 0, d), (1, l, 0), (2, 0, -d), (3, -l, 0)] { add(k, a * 100, b * 100, 0, s, hp); } }
+        for f in 0..if shape > 3 { 0 } else { floors } {
             for side in 0..4u8 {
                 let n = if side % 2 == 0 { l } else { d };
                 for i in 0..n {
                     let u = (2 * i + 1 - n) * 100; // cm
                     let (lx, lz) = match side { 0 => (u, d * 100), 1 => (l * 100, -u), 2 => (-u, -d * 100), _ => (-l * 100, u) };
-                    let k = if side == 0 && f == 0 && i == n / 2 { Ek::Door } else if side % 2 == 1 && i != n / 2 || shape == 2 && f != 3 || shape == 1 && f == 0 { Ek::Solid } else { Ek::Window };
+                    let k = if side == 0 && f == 0 && i == n / 2 { Ek::Door } else if side % 2 == 1 && i != n / 2 || shape == 2 && f % 2 == 0 && f + 1 != floors || shape == 1 && f == 0 { Ek::Solid } else { Ek::Window };
                     add(k, lx, lz, f, side, hp);
                 }
             }
-            if f > 0 { for i in 0..l { add(Ek::Slab, (2 * i + 1 - l) * 100, 0, f, 0, 160); } }
+            if f > 0 && shape != 3 { for i in 0..l { add(Ek::Slab, (2 * i + 1 - l) * 100, 0, f, 0, 160); } }
         }
-        if shape == 2 { add(Ek::Spire, 0, 0, floors, 0, 300); } else {
+        if shape > 3 {} else if shape == 2 { add(Ek::Spire, 0, 0, floors, 0, 300); } else {
             for i in 0..l { let u = (2 * i + 1 - l) * 100; add(Ek::Roof, u, 0, floors, 0, 130); add(Ek::Roof, -u, 0, floors, 2, 130); }
             add(Ek::Gable, l * 100, 0, floors, 1, hp); add(Ek::Gable, -l * 100, 0, floors, 3, hp);
         }
@@ -40,8 +41,15 @@ impl Building {
         let e = &self.elems[i]; let mut lz = e.lz as i32; if e.k == Ek::Roof { lz = if e.side == 0 { 150 } else { -150 }; }
         let (x, y) = self.to_world(cm(e.lx as i32), cm(lz)); (x, y, e.f as i32 * FLOOR_CM + if e.k == Ek::Slab { 0 } else { 130 })
     }
-    pub fn cap(&self) -> usize { self.len as usize * self.floors as usize * 2 }
-    pub fn height_cm(&self) -> i32 { self.floors as i32 * FLOOR_CM + if self.shape == 2 { 300 } else { 150 } }
+    pub fn cap(&self) -> usize { match self.shape { 4 => 8, 5 | 6 => 0, 7 => 6, _ => self.len as usize * self.floors as usize * 2 } }
+    /// Poste de tir utilisable : ouverture debout sur un plancher intact.
+    pub fn post_ok(&self, i: usize) -> bool { let Some(e) = self.elems.get(i) else { return false }; matches!(e.k, Ek::Window | Ek::Door) && e.st < 2 && !self.fell(i) }
+    /// Le plancher sous ce poste a disparu.
+    pub fn fell(&self, i: usize) -> bool { self.elems.get(i).is_some_and(|e| e.f > 0 && self.elems.iter().any(|s| s.k == Ek::Slab && s.f == e.f && s.st == 2 && (s.lx - e.lx).abs() <= 100)) }
+    pub fn post_dir(&self, i: usize) -> u16 { (self.elems[i].side + self.rot) as u16 % 4 * 16384 }
+    /// Position d'un homme posté à une ouverture.
+    pub fn post_pos(&self, i: usize) -> (i32, i32) { let e = &self.elems[i]; let (dx, dz) = [(0, -55), (-55, 0), (0, 55), (55, 0)][e.side as usize]; let (x, y) = self.to_world(cm(e.lx as i32 + dx), cm(e.lz as i32 + dz)); (x, y) }
+    pub fn height_cm(&self) -> i32 { self.floors as i32 * FLOOR_CM + match self.shape { 2 => 300, 4 => 0, _ => 150 } }
     pub fn integrity(&self) -> i32 { let (mut a, mut b) = (0i32, 0i32); for e in &self.elems { a += if e.st == 2 { 0 } else { e.hp as i32 }; b += e.max as i32; } a * 100 / b.max(1) }
     fn find(&self, side: u8, f: u8, lx: i16, lz: i16) -> Option<bool> { self.elems.iter().find(|e| e.f == f && e.side == side && e.lx == lx && e.lz == lz && matches!(e.k, Ek::Solid | Ek::Window | Ek::Door)).map(|e| e.st < 2) }
     /// Propage la perte d'appuis ; renvoie les éléments tombés.
