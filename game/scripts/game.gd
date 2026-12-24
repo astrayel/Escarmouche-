@@ -20,7 +20,7 @@ func _ready() -> void:
 	w.snap_cam(w.focus); for g in [ghost, flash]: g.visible = false; w.add_child(g)
 	var rm := PlaneMesh.new(); rm.size = Vector2(2, 2); flash.mesh = rm; flash.material_override = ShaderMaterial.new(); flash.material_override.shader = Shader.new(); flash.material_override.shader.code = "shader_type spatial; render_mode unshaded, depth_test_disabled, cull_disabled; uniform vec4 c : source_color; void fragment(){ float r = length(UV*2.0-1.0); ALBEDO = c.rgb; ALPHA = c.a * smoothstep(1.0,0.95,r) * smoothstep(0.72,0.8,r); }"
 	var gm := StandardMaterial3D.new(); gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; ghost.material_override = gm; ghost.mesh = BoxMesh.new()
-	_build_ui(); Snd.music("a" if randf() < .5 else "b"); playing = core.watching(); wait.visible = not playing
+	_build_ui(); Snd.music("jeu"); playing = core.watching(); wait.visible = not playing
 
 # ---------------------------------------------------------------- interface
 func _build_ui() -> void:
@@ -95,8 +95,9 @@ func _info() -> void:
 			var h := HBoxContainer.new(); info.add_child(h)
 			for i in b.queue.size(): h.add_child(_pic(int(b.queue[i]), "", b.prog if i == 0 else 0., 52, func(): core.cmd(JSON.stringify({"Cancel": {"b": bld}}))))
 		return
-	for k in det.get("kinds", []): info.add_child(_pic(int(k[0]), str(int(k[1])), k[2], 66, _keep.bind(int(k[0]))))
 	if det.get("kinds"):
+		var g := GridContainer.new(); g.columns = 10; g.size_flags_vertical = Control.SIZE_SHRINK_CENTER; info.add_child(g); for n in ["h_separation", "v_separation"]: g.add_theme_constant_override(n, 4)
+		for k in det.kinds: g.add_child(_pic(int(k[0]), str(int(k[1])), k[2], 66 if det.kinds.size() < 8 else 50, _keep.bind(int(k[0]))))
 		var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; info.add_child(v)
 		if det.kinds.size() == 1: v.add_child(App.text("U_" + Rules.units[int(det.kinds[0][0])].id, 18, App.GOLD, true))
 		for r in [["SUPP", det.supp, det.supp > 25], ["COVER", det.cover, det.cover > 10], ["INSIDE", det.inside, det.inside > 0], ["MINES", det.mines, det.mines > 0]]:
@@ -409,4 +410,4 @@ func _fill_score(g: GridContainer) -> void:
 func _end() -> void:
 	ended = true; Snd.want = 0.; var won: bool = hud.winner == hud.team; if veil: veil.queue_free(); veil = null
 	if not core.watching(): Snd.music("victoire" if won or not mine() else "defaite"); _replay("dernière partie")
-	var v := _window(("VICTORY" if won else "DEFEAT") if mine() and not core.watching() else "FINISHED", 760); var g := _grid(); _fill_score(g); v.add_child(g); v.add_child(App.button("CONTINUE", func(): _close(); Snd.music("a"))); v.add_child(App.button("QUIT_MENU", func(): Snd.quiet(); main.menu()))
+	var v := _window(("VICTORY" if won else "DEFEAT") if mine() and not core.watching() else "FINISHED", 760); var g := _grid(); _fill_score(g); v.add_child(g); v.add_child(App.button("CONTINUE", func(): _close(); Snd.music("jeu"))); v.add_child(App.button("QUIT_MENU", func(): Snd.quiet(); main.menu()))

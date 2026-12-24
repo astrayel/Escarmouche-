@@ -46,7 +46,11 @@ def collapse(s, d=3.2):
 def crack(s): g = rng(s); o = np.zeros(int(1.5*R)); [o.__setitem__(slice(i, i+len(q)), o[i:i+len(q)]+q*a) for i, q, a in ((int(t*R), filt(noise(g, .05), 500, 4200)*env(.05, .0007, 85), g.uniform(.3, 1)) for t in np.sort(g.uniform(0, .7, 16)))]; return norm(mix((o, 0, 1), (filt(noise(g, .6), 700, 5000)*np.sin(np.pi*T(.6)/.6)*.3, .55, 1), (thump(95, 38, .4, 9), .95, 1.5)), .75)
 def plane(): g = rng(5); d = 7.; t = T(d); u = (t-3.2)/1.0; dop = 1+.13*np.tanh(-u); p = 2*np.pi*np.cumsum(78*dop)/R; x = sum(np.sin(p*k*.5+g.uniform(0, 6))/k**.7 for k in range(1, 22)); return norm(filt(drive(x*.4, 1.5)*(1+.3*np.sin(p*.25))+filt(noise(g, d), 300, 1600)*.3, 60, 2800)*(1/(1+u*u*.35))*np.minimum(1, (d-t)*1.5)*np.minimum(1, t), .8)
 def whistle(): t = T(1.5); f = 1900-950*(t/1.5)**1.6; return norm((np.sin(2*np.pi*np.cumsum(f)/R)+.15*filt(noise(rng(3), 1.5), 900, 3000))*np.minimum(t*3, 1)*np.minimum((1.5-t)*12, 1), .35)
-def order(s): g = rng(s); t = T(.42); f = 2350+90*np.sign(np.sin(2*np.pi*31*t)); x = (np.sin(2*np.pi*np.cumsum(f)/R)+filt(noise(g, .42), 2000, 5000)*.3)*np.minimum(t/.015, 1)*np.minimum((.42-t)/.04, 1); return norm(tail(x, g, .8, 6, 4000, .15), .3)
+def step(g, a=1.): return mix((thump(120, 58, .1, 42), 0, a), (filt(noise(g, .09), 300, 1500)*env(.09, .004, 55), .008, .35*a))
+def order(s): g = rng(s); return norm(filt(mix((step(g), 0, .8), (step(g, g.uniform(.8, 1)), g.uniform(.12, .15), .7), (filt(noise(g, .12), 1200, 3800)*np.sin(np.pi*T(.12)/.12)**2, .03, .10)), None, 2600), .34)
+def attack(s): g = rng(s); r = [(filt(noise(g, .06), 500, 3200)*env(.06, .001, 60)+thump(210, 170, .06, 45)*.5, i*.055, .35+.13*i) for i in range(5)]; return norm(tail(mix(*r, (thump(110, 52, .2, 20), .275, 1.5)), g, .6, 7, 1800, .2), .36)
+def launch(s): g = rng(s); return norm(tail(drive(mix((thump(240, 70, .3, 14), 0, 1.4), (filt(noise(g, .25), 120, 1100)*env(.25, .002, 18), 0, .9), (np.sin(2*np.pi*430*T(.35))*np.exp(-T(.35)*16), .004, .18)), 1.6), g, 1.2, 4, 1200, .4), .8)
+def flame(s): g = rng(s); d = .55; return norm(filt(noise(g, d), 90, 1500+400*(s % 3))*np.sin(np.pi*np.minimum(T(d)/d, 1))**.7*(1+.5*np.sin(2*np.pi*g.uniform(22, 34)*T(d))), .55)
 def click(f, d=.05): return norm(np.sin(2*np.pi*f*T(d))*np.exp(-T(d)*85)+.4*filt(noise(rng(2), d), 2000)*np.exp(-T(d)*220), .35)
 def hammer(): g = rng(6); return norm(mix(*[(mix((filt(noise(g, .06), 500, 3500)*env(.06, .0006, 90), 0, 1), (np.sin(2*np.pi*930*T(.1))*np.exp(-T(.1)*55), 0, .4)), t, a) for t, a in ((0,1),(.34,.8),(.62,1),(1.0,.7))]), .5)
 def birds():
@@ -60,8 +64,8 @@ def rumble():
     for _ in range(16): q = filt(noise(g, 2.4), 30, 170)*env(2.4, .03, 2.1); i = int(g.uniform(0, d-2.5)*R); o[i:i+len(q)] += q*g.uniform(.2, .8)
     return norm(loop(o, 1.), .45)
 def fire(): g = rng(10); d = 5.; o = filt(noise(g, d), 90, 700)*.12*(1+.4*np.sin(2*np.pi*T(d)*.8)); [o.__setitem__(slice(i, i+len(q)), o[i:i+len(q)]+q) for i, q in ((int(g.uniform(0, d-.1)*R), filt(noise(g, .02), 1500)*env(.02, .0005, 260)*g.uniform(.1, .7)) for _ in range(110))]; return norm(loop(o), .4)
-SFX = {**{f'rifle{i}':(shot,i,15,3800) for i in range(3)}, **{f'smg{i}':(shot,10+i,30,3400,.28,.7,.25) for i in range(3)}, **{f'lmg{i}':(shot,20+i,24,3000,.32,1.1,.35) for i in range(3)}, 'sniper0':(shot,31,9,4600,.7,1.,.8), 'cannon0':(boom,40,1.6,105,1500,5.5,.1), 'cannon1':(boom,41,1.6,96,1400,5.,.1), 'boom_s0':(boom,50,1.7,120,1500,4.6,.6), 'boom_s1':(boom,51,1.7,105,1300,4.2,.6), 'boom_l0':(boom,60,3.4,82,900,2.1,.9), 'boom_l1':(boom,61,3.4,74,820,1.9,.9), 'throw0':(lambda: norm(filt(noise(rng(1), .22), 500, 2600)*np.sin(np.pi*T(.22)/.22)**2, .25),),
- **{f'sabre{i}':(clash,70+i) for i in range(3)}, 'ricochet0':(ricochet,80), 'ricochet1':(ricochet,81), 'collapse0':(collapse,90), 'collapse1':(collapse,91), 'tree0':(crack,95), 'hooves':(hooves,97), 'neigh0':(neigh,98), 'cry0':(voice,100,175,.34), 'cry1':(voice,101,140,.42,(560,980,2400)), 'cry2':(voice,102,205,.28,(720,1180,2600)), 'engine_track':(engine,110,31,3.,1.,.55), 'engine_wheel':(engine,111,46,3.,.5,0), 'plane':(plane,), 'whistle':(whistle,), 'order0':(order,120), 'order1':(order,121), 'click':(click,880), 'error':(lambda: norm(np.sign(np.sin(2*np.pi*155*T(.16)))*np.exp(-T(.16)*14), .2),), 'build':(hammer,), 'birds':(birds,), 'rumble':(rumble,), 'fire':(fire,)}
+SFX = {**{f'rifle{i}':(shot,i,15,3800) for i in range(3)}, **{f'smg{i}':(shot,10+i,30,3400,.28,.7,.25) for i in range(3)}, **{f'lmg{i}':(shot,20+i,24,3000,.32,1.1,.35) for i in range(3)}, 'sniper0':(shot,31,9,4600,.7,1.,.8), 'cannon0':(boom,40,1.6,105,1500,5.5,.1), 'cannon1':(boom,41,1.6,96,1400,5.,.1), 'boom_s0':(boom,50,1.7,120,1500,4.6,.6), 'boom_s1':(boom,51,1.7,105,1300,4.2,.6), 'boom_l0':(boom,60,3.4,82,900,2.1,.9), 'boom_l1':(boom,61,3.4,74,820,1.9,.9), **{f'hmg{i}':(shot,160+i,17,2300,.42,1.5,.45) for i in range(3)}, **{f'mortar{i}':(launch,170+i) for i in range(2)}, **{f'flame{i}':(flame,180+i) for i in range(3)}, 'throw0':(lambda: norm(filt(noise(rng(1), .22), 500, 2600)*np.sin(np.pi*T(.22)/.22)**2, .25),),
+ **{f'sabre{i}':(clash,70+i) for i in range(3)}, 'ricochet0':(ricochet,80), 'ricochet1':(ricochet,81), 'collapse0':(collapse,90), 'collapse1':(collapse,91), 'tree0':(crack,95), 'hooves':(hooves,97), 'neigh0':(neigh,98), 'cry0':(voice,100,175,.34), 'cry1':(voice,101,140,.42,(560,980,2400)), 'cry2':(voice,102,205,.28,(720,1180,2600)), 'engine_track':(engine,110,31,3.,1.,.55), 'engine_wheel':(engine,111,46,3.,.5,0), 'plane':(plane,), 'whistle':(whistle,), **{f'order{i}':(order,120+i) for i in range(3)}, **{f'attack{i}':(attack,130+i) for i in range(3)}, 'horn0':(lambda: m_call(),), 'click':(click,880), 'error':(lambda: norm(np.sign(np.sin(2*np.pi*155*T(.16)))*np.exp(-T(.16)*14), .2),), 'build':(hammer,), 'birds':(birds,), 'rumble':(rumble,), 'fire':(fire,)}
 # ---------------------------------------------------------------- musique
 hz = lambda n: 440*2**((n-69)/12)
 def hall(x, seed=1, d=2.8, w=.33): g = rng(seed); ir = np.stack([filt(noise(g, d), 180, 5200)*np.exp(-T(d)*2.5)*np.minimum(T(d)/.02, 1) for _ in (0, 1)], 1); ir /= np.sqrt((ir**2).sum(0)); return x+w*np.stack([fftconvolve(x[:,c], ir[:,c])[:len(x)] for c in (0, 1)], 1)
@@ -88,10 +92,16 @@ class Score:
         if lp: x[:4*R] += x[s.n:s.n+4*R]; x = x[:s.n]
         return drive(x/np.abs(x).max()*.95, 1.1)*.9
 CH = {'Dm':(50,53,57), 'Bb':(46,50,53), 'Gm':(43,46,50), 'A':(45,49,52), 'F':(41,45,48), 'C':(48,52,55), 'Am':(45,48,52), 'Eb':(51,55,58), 'D':(50,54,57), 'G':(43,47,50), 'Em':(52,55,59)}
-MEL = {'thème':[(62,0,1.5),(65,1.5,.5),(69,2,2),(67,4,1),(65,5,1),(64,6,2),(62,8,1.5),(65,9.5,.5),(70,10,2),(69,12,3),(67,15,1)], 'réponse':[(74,0,1.5),(72,1.5,.5),(70,2,1),(69,3,1),(67,4,2),(65,6,1),(67,7,1),(69,8,2),(64,10,2),(62,12,4)], 'marche':[(62,0,.75),(62,.75,.25),(65,1,.5),(69,1.5,.5),(74,2,1.5),(72,3.5,.5),(70,4,.75),(69,4.75,.25),(67,5,1),(69,6,2),(65,8,.75),(65,8.75,.25),(67,9,.5),(69,9.5,.5),(70,10,1),(67,11,1),(69,12,3)]}
+MEL = {'thème':[(62,0,1.5),(65,1.5,.5),(69,2,2),(67,4,1),(65,5,1),(64,6,2),(62,8,1.5),(65,9.5,.5),(70,10,2),(69,12,3),(67,15,1)], 'réponse':[(74,0,1.5),(72,1.5,.5),(70,2,1),(69,3,1),(67,4,2),(65,6,1),(67,7,1),(69,8,2),(64,10,2),(62,12,4)], 'marche':[(62,0,.75),(62,.75,.25),(65,1,.5),(69,1.5,.5),(74,2,1.5),(72,3.5,.5),(70,4,.75),(69,4.75,.25),(67,5,1),(69,6,2),(65,8,.75),(65,8.75,.25),(67,9,.5),(69,9.5,.5),(70,10,1),(67,11,1),(69,12,3)],
+ 'pastorale':[(69,0,1),(72,1,.5),(74,1.5,.5),(72,2,1),(69,3,1),(67,4,1.5),(65,5.5,.5),(67,6,2),(65,8,1),(69,9,.5),(70,9.5,.5),(69,10,1),(67,11,1),(64,12,1.5),(65,13.5,.5),(62,14,2)],
+ 'fanfare':[(67,0,.5),(67,.5,.25),(67,.75,.25),(70,1,1),(74,2,1.5),(72,3.5,.5),(70,4,.5),(72,4.5,.5),(74,5,1),(67,6,2),(70,8,.5),(70,8.5,.5),(72,9,1),(74,10,.75),(75,10.75,.25),(74,11,1),(72,12,1),(69,13,1),(67,14,2)],
+ 'nocturne':[(64,0,3),(62,3,1),(60,4,2),(57,6,2),(59,8,1),(60,9,1),(62,10,2),(59,12,1),(57,13,3)]}
 def bed(s, ch, t0, bars, ins=strings, v=.35, up=12, **k): [s.play(ins, n+u, t0+i*4, 4, v) for i, c in enumerate(ch[:bars]) for n in CH[c] for u in ((up,) if up else (0,))]
 def bass(s, ch, t0, v, pat): [s.play(pizz if pat else strings, CH[c][0]-12, t0+i*4+b, .5 if pat else 4, v) for i, c in enumerate(ch) for b in (pat or (0,))]
-def tune(s, m, ins, t0, v, tr=0): [s.play(ins, n+tr, t0+t, d*.96, v) for n, t, d in MEL[m]]
+def fit(n, c): return min((n+k for k in (0, -1, 1, -2, 2, -3) if any((n+k-x) % 12 == 0 for x in CH[c])), key=lambda q: abs(q-n))
+def tune(s, m, ins, t0, v, tr=0, ch=None):
+    """`ch` : grille ; les notes tenues sont ramenées à la note d'accord la plus proche."""
+    [s.play(ins, fit(n+tr, ch[int((t0+t)//4) % len(ch)]) if ch and d >= 1 else n+tr, t0+t, d*.96, v) for n, t, d in MEL[m]]
 def drums(s, t0, bars, v, full):
     for b in range(bars*4):
         t = t0+b; s.play(snare, 60, t, .2, v*(1 if b%2 else .7)); [s.play(snare, 60, t+q, .1, v*.42) for q in ((.5,.75) if b%4 == 3 else (.5,) if b%2 else (.25,.5,.75))]
@@ -101,16 +111,21 @@ def ost(s, ch, t0, v): [s.play(strings, CH[c][j]+o, t0+i*4+k*.5, .32, v*(1.25 if
 def m_menu():
     s = Score(76, 96, 1); ch = P1+P2+P1+P3+P2+P1
     bed(s, ch, 0, 24, v=.26); bass(s, ch, 0, .32, None); tune(s, 'thème', horn, 16, .55); tune(s, 'réponse', horn, 32-16+16, .5, -12); tune(s, 'thème', brass, 48, .5); tune(s, 'thème', strings, 48, .4, 12); tune(s, 'réponse', brass, 64, .55); tune(s, 'réponse', strings, 64, .4, 0); tune(s, 'thème', flute, 80, .4, 12); [s.play(timp, 38, t, 1, .4) for t in range(32, 80, 4)]; [s.play(cymb, 60, t, 3, .5) for t in (48, 64)]; drums(s, 48, 8, .28, True); return s.out()
-def stems(seed, bpm, prog, lead, m1, m2):
+def stems(seed, bpm, prog, lead, m1, m2, pat=(0, 2), tr=0, full=True):
     """Même grille harmonique : une version calme et une version de combat, fondues en jeu selon l'intensité."""
-    a = Score(bpm, 96, seed); bed(a, prog, 0, 24, v=.24); bass(a, prog, 0, .34, (0, 2)); tune(a, m1, lead, 16, .38, 12 if lead is flute else 0); tune(a, m2, horn, 40, .36, -12); tune(a, m1, lead, 64, .36, 12 if lead is flute else 0); [a.play(timp, 38, t, 1, .22) for t in range(0, 96, 8)]
-    b = Score(bpm, 96, seed+50); ost(b, prog, 0, .42); bass(b, prog, 0, .5, (0, 1, 2, 3)); drums(b, 0, 24, .5, True); bed(b, prog, 0, 24, horn, .26, 0); [tune(b, m, brass, t, .62) for m, t in ((m1, 16), (m2, 32), (m1, 64), (m2, 80))]; [b.play(brass, CH[prog[t//4]][0]+u, t, .7, .6) for t in range(0, 96, 16) for u in (0, 7, 12)]; [b.play(cymb, 60, t, 3, .6) for t in range(0, 96, 16)]
+    a = Score(bpm, 96, seed); bed(a, prog, 0, 24, v=.24); bass(a, prog, 0, .34, pat); up = 12 if lead is flute else 0; tune(a, m1, lead, 16, .38, up, prog); tune(a, m2, horn, 40, .36, tr-12, prog); tune(a, m1, lead, 64, .36, up, prog); [a.play(timp, 38, t, 1, .22) for t in range(0, 96, 8)]
+    b = Score(bpm, 96, seed+50); ost(b, prog, 0, .42); bass(b, prog, 0, .5, (0, 1, 2, 3)); drums(b, 0, 24, .5 if full else .32, full); bed(b, prog, 0, 24, horn, .26, 0); [tune(b, m, brass, t, .62, q, prog) for m, t, q in ((m1, 16, 0), (m2, 32, tr), (m1, 64, 0), (m2, 80, tr))]; [b.play(brass, CH[prog[t//4]][0]+u, t, .7, .6) for t in range(0, 96, 16) for u in (0, 7, 12)]; [b.play(cymb, 60, t, 3, .6) for t in range(0, 96, 16)]
     return a.out(), b.out(w=.22)
 def m_a(): return stems(3, 92, P1+P2+P3+P2+P1+P2, flute, 'thème', 'réponse')
 def m_b(): return stems(4, 104, P3+P1+P2+P1+P3+P2, horn, 'marche', 'thème')
+def m_c():  # 6/8 pastoral en ré mineur puis chevauchée : cordes pincées, flûte, cor
+    return stems(5, 84, ['Dm','F','C','Gm','Bb','F','Gm','A']*2+P2+P3, flute, 'pastorale', 'réponse', pat=(0, 1.5, 3))
+def m_d(): return stems(8, 116, ['Gm','Eb','Bb','F','Gm','Eb','C','D']*2+['Gm','F','Eb','D','Gm','Eb','D','Gm'], horn, 'fanfare', 'nocturne', pat=(0, 1, 2, 3), tr=-2)
+def m_e(): return stems(9, 72, ['Am','F','Dm','Em','Am','C','G','Em']*2+['F','G','Am','Em','F','Dm','Em','Am'], strings, 'nocturne', 'pastorale', tr=-5, full=False)
+def m_call(): s = Score(100, 5, 11); [s.play(horn, n+u, t, d, .7) for n, t, d in ((62,0,.4),(62,.5,.4),(69,1,1.4),(74,2.5,2.2)) for u in (0, -12)]; return s.out(False)
 def m_win(): s = Score(96, 20, 6); bed(s, ['D','G','A','D'], 0, 4, brass, .32, 0); bed(s, ['D','G','A','D'], 0, 4, v=.3); [s.play(brass, n, t, d, .6) for n, t, d in ((62,0,.75),(66,.75,.25),(69,1,1),(74,2,2),(71,4,1),(74,5,1),(79,6,2),(76,8,1),(73,9,1),(76,10,2),(78,12,4))]; drums(s, 0, 4, .4, True); s.play(cymb, 60, 12, 3, .8); return s.out(False)
 def m_lose(): s = Score(58, 16, 7); bed(s, ['Dm','Gm','A','Dm'], 0, 4, v=.34); bass(s, ['Dm','Gm','A','Dm'], 0, .4, None); [s.play(horn, n, t, d, .45) for n, t, d in ((62,0,2),(65,2,2),(62,4,1),(58,5,3),(57,8,2),(61,10,2),(62,12,4))]; [s.play(timp, 38, t, 1, .35) for t in (0,4,8,12)]; return s.out(False)
-MUS = {'menu':m_menu, 'a':m_a, 'b':m_b, 'victoire':m_win, 'defaite':m_lose}
+MUS = {'menu':m_menu, 'a':m_a, 'b':m_b, 'c':m_c, 'd':m_d, 'e':m_e, 'victoire':m_win, 'defaite':m_lose}
 def ogg(name, x, q): p = subprocess.run(['ffmpeg','-y','-loglevel','error','-f','f32le','-ar',str(R),'-ac',str(1 if x.ndim == 1 else 2),'-i','-','-c:a','libvorbis','-q:a',str(q),f'{OUT}/{name}.ogg'], input=x.astype('<f4').tobytes(), check=True); print(name, round(len(x)/R, 1), 's', flush=True)
 def go(n):
     if n in SFX: f, *a = SFX[n]; ogg(n, f(*a), 4)

@@ -1,8 +1,9 @@
 extends Node
 ## Mixage : sons 3D groupés, bruit de fond, musique calme/combat fondue selon l'intensité. Un fichier du même nom dans user://sons remplace le son d'origine.
 const DIR := "res://assets/audio/"
-const GUN := {1: ["rifle", 3], 2: ["smg", 3], 3: ["lmg", 3], 4: ["sniper", 1], 5: ["throw", 1], 6: ["cannon", 2], 0: ["sabre", 3]}
+const GUN := {1: ["rifle", 3], 2: ["smg", 3], 3: ["lmg", 3], 4: ["sniper", 1], 5: ["throw", 1], 6: ["cannon", 2], 7: ["mortar", 2], 8: ["flame", 3], 9: ["hmg", 3], 0: ["sabre", 3]}
 var bank := {}; var pool: Array[AudioStreamPlayer3D] = []; var flat: Array[AudioStreamPlayer] = []; var loops := {}; var last := {}; var mus: Array[AudioStreamPlayer] = []; var mood := 0.; var want := 0.; var track := ""; var next := 0
+const LIST := ["a", "b", "c", "d", "e"]; var left := 0.; var fade := 1.; var queue := []  # suite aléatoire en partie, sans répétition immédiate
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
@@ -37,18 +38,25 @@ func ui(n: String, db := -8.) -> void:
 		if not q.playing: q.stream = get_snd(n); q.volume_db = db; q.play(); return
 
 func music(n: String) -> void:
-	if n == track: return
-	track = n; for m in mus: m.stop()
+	if n == track or n == "jeu" and track in LIST: return
+	if n == "jeu":
+		if queue.is_empty(): queue = LIST.duplicate(); queue.shuffle(); if queue[-1] == last.get("piste", ""): queue.reverse()
+		n = queue.pop_back(); last.piste = n
+	track = n; fade = 1.; for m in mus: m.stop()
 	if n == "": return
-	if n in ["a", "b"]:
+	if n in LIST:
+		left = 0.
 		for i in 2: mus[i].stream = get_snd("musique_%s_%s" % [n, ["calme", "combat"][i]]); mus[i].volume_db = -60. if i else 0.
 		for m in mus: m.play()
+		left = mus[0].stream.get_length() * 2.
 	else: mus[0].stream = get_snd("musique_" + n); mus[0].volume_db = 0.; mus[0].play()
 func quiet() -> void: for l in loops.values(): l.volume_db = -80
 
 func _process(dt: float) -> void:
 	mood = move_toward(mood, want, dt * (.35 if want > mood else .06))
-	if track in ["a", "b"]: mus[0].volume_db = linear_to_db(maxf(.001, cos(mood * PI / 2))); mus[1].volume_db = linear_to_db(maxf(.001, sin(mood * PI / 2)))
+	if track not in LIST: return
+	left -= dt; fade = clampf(left / 5., 0., 1.); if left < -lerpf(14., 1., mood): track = ""; music("jeu"); return  # respiration entre deux pièces, plus courte au combat
+	mus[0].volume_db = linear_to_db(maxf(.001, cos(mood * PI / 2) * fade)); mus[1].volume_db = linear_to_db(maxf(.001, sin(mood * PI / 2) * fade))
 func _loop(n: String, v: float) -> void:
 	var p: AudioStreamPlayer = loops[n]; var c := db_to_linear(p.volume_db); c = lerpf(c, v, .08); p.volume_db = linear_to_db(maxf(c, .0001))
 	if c > .002 and not p.playing: p.play(randf() * 3.)
@@ -63,7 +71,7 @@ func battle(core: Object, cam: Vector3, evs: Array, hot: int) -> void:
 		var p := Vector3(e[2], e[3], e[4]) if e.size() > 4 else cam
 		match int(e[0]):
 			0:
-				var g: Array = GUN.get(int(e[1]), GUN[1]); at(g[0], g[1], p, 5. if int(e[1]) == 6 else -5., .035 if int(e[1]) != 6 else .02)
+				var g: Array = GUN.get(int(e[1]), GUN[1]); at(g[0], g[1], p, {6: 5., 7: 2., 5: 0., 4: 0., 9: -3.}.get(int(e[1]), -5.), .02 if int(e[1]) == 6 else (.3 if int(e[1]) == 8 else .035))
 				if e[8] < .5 and randf() < .06: at("ricochet", 2, Vector3(e[5], e[6], e[7]), -10., .3)
 			1: at("boom_l" if e[5] > 3.4 else "boom_s", 2, p, 9. if e[5] > 3.4 else 5., .04)
 			2: at("neigh" if e[1] >= 7. else "cry", 1 if e[1] >= 7. else 3, p, -7., .12) if e[1] < 9. else at("boom_s", 2, p, 4., .1)
@@ -71,6 +79,6 @@ func battle(core: Object, cam: Vector3, evs: Array, hot: int) -> void:
 			4, 6: at("collapse", 2, p, 9., .1)
 			5: at("tree", 1, p, -2., .1)
 			7: ui("plane", -3.); ui("whistle", -9.)
-			8: ui("order1" if e[1] else "error", -6.)
+			8: ui("attack1" if e[1] else "error", -6.)
 			9: ui("build", -6.)
-			10: ui("error", -9.)
+			10: ui("horn0" if e[1] == 5 else "error", -7.)
