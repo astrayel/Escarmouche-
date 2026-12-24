@@ -6,12 +6,13 @@ const V := 2  # version des réglages d'image : une version antérieure est remp
 const DEF := {"v": 0, "lang": "", "name": "", "full": true, "vsync": true, "fps": 0, "msaa": 0, "upscale": 2, "scale": .67, "adapt": true, "target": 144, "shadows": 2, "ssao": true, "dof": true, "grass": 2, "detail": 1, "particles": 2, "shake": .6, "ui": 1.0, "master": .9, "music": .55, "sfx": .85, "edge": true, "scroll": 1.0, "port": 47800, "addr": "", "keys": {}}
 const PRESETS := [{"upscale": 2, "msaa": 0, "scale": .5, "shadows": 1, "ssao": false, "dof": false, "grass": 1, "detail": 0, "particles": 0}, {"upscale": 2, "msaa": 0, "scale": .59, "shadows": 2, "ssao": false, "dof": false, "grass": 1, "detail": 1, "particles": 1}, {"upscale": 2, "msaa": 0, "scale": .67, "shadows": 2, "ssao": true, "dof": true, "grass": 2, "detail": 1, "particles": 2}, {"upscale": 2, "msaa": 0, "scale": 1., "shadows": 3, "ssao": true, "dof": true, "grass": 3, "detail": 2, "particles": 3}]
 ## Codes physiques (position QWERTY) ; l'interface affiche la lettre réelle du clavier.
-const KEYS := {"c0": KEY_Q, "c1": KEY_W, "c2": KEY_E, "c3": KEY_R, "c4": KEY_A, "c5": KEY_S, "c6": KEY_D, "c7": KEY_F, "c8": KEY_Z, "c9": KEY_X, "c10": KEY_C, "c11": KEY_V, "build": KEY_B, "squad": KEY_G, "wheel": KEY_T, "idle": KEY_F1, "army": KEY_F2, "event": KEY_SPACE, "home": KEY_H, "pause": KEY_P, "score": KEY_TAB, "chat": KEY_ENTER, "save": KEY_F5, "hide": KEY_F10, "shot": KEY_F12, "left": KEY_LEFT, "right": KEY_RIGHT, "up": KEY_UP, "down": KEY_DOWN, "rot_l": KEY_COMMA, "rot_r": KEY_PERIOD}
+const KEYS := {"c0": KEY_Q, "c1": KEY_W, "c2": KEY_E, "c3": KEY_R, "c4": KEY_A, "c5": KEY_S, "c6": KEY_D, "c7": KEY_F, "c8": KEY_Z, "c9": KEY_X, "c10": KEY_C, "c11": KEY_V, "build": KEY_B, "squad": KEY_G, "wheel": KEY_T, "idle": KEY_F1, "army": KEY_F2, "event": KEY_SPACE, "home": KEY_H, "pause": KEY_P, "score": KEY_TAB, "chat": KEY_ENTER, "save": KEY_F5, "hide": KEY_F10, "shot": KEY_F12, "left": KEY_LEFT, "right": KEY_RIGHT, "up": KEY_UP, "down": KEY_DOWN, "rot_l": KEY_COMMA, "rot_r": KEY_PERIOD, "north": KEY_N, "zoom_in": KEY_PAGEUP, "zoom_out": KEY_PAGEDOWN, "ready": KEY_F4}
 const INK := Color("efe3c8"); const DIM := Color("b3a383"); const GOLD := Color("e0a94a"); const DARK := Color("1d1712"); const PANEL := Color("2a211aee")
 var opt := DEF.duplicate(true)
 var theme := Theme.new()
 
 func _ready() -> void:
+	_migrate()
 	var o: Variant = JSON.parse_string(FileAccess.get_file_as_string(FILE)) if FileAccess.file_exists(FILE) else null
 	if o is Dictionary:
 		if o.get("v", 0) < V: for k in PRESETS[0]: o.erase(k)
@@ -28,6 +29,12 @@ func _ready() -> void:
 	for d in ["maps", "saves", "replays", "sons", "captures"]: DirAccess.make_dir_recursive_absolute("user://" + d)
 	_theme(); apply()
 
+## Reprend réglages, cartes et sauvegardes de l'ancien dossier utilisateur « diorama-de-guerre ».
+func _migrate() -> void:
+	var old := OS.get_user_data_dir().get_base_dir().path_join("diorama-de-guerre"); if FileAccess.file_exists(FILE) or not DirAccess.dir_exists_absolute(old): return
+	for d in ["", "maps", "replays", "saves", "sons", "captures"]:
+		DirAccess.make_dir_recursive_absolute("user://" + d)
+		for f in DirAccess.get_files_at(old.path_join(d)): DirAccess.copy_absolute(old.path_join(d).path_join(f), ("user://" + d).path_join(f))
 func apply() -> void:
 	TranslationServer.set_locale(opt.lang); var w := get_window()
 	if DisplayServer.get_name() != "headless" and not OS.has_feature("editor_hint") and not ("--fenetre" in OS.get_cmdline_user_args()):

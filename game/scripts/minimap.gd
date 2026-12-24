@@ -4,7 +4,7 @@ extends Control
 signal go(p: Vector3); signal act(p: Vector3)
 var w: World3; var bg: Texture2D; var fog := ShaderMaterial.new(); var blips := PackedFloat32Array(); var zones := []; var pings := []; var cols := []; var drag := false; var turn := []
 func _init(world: World3) -> void:
-	w = world; custom_minimum_size = Vector2(236, 236); clip_contents = true
+	w = world; custom_minimum_size = Vector2(280, 280); clip_contents = true
 	for i in 8: cols.append(w.core.color_of(i))
 	var im: Image = w.core.preview(PackedByteArray()); if im: bg = ImageTexture.create_from_image(im)
 	var f := ColorRect.new(); var s := Shader.new(); s.code = "shader_type canvas_item; global uniform sampler2D g_fog; void fragment(){ COLOR = vec4(0.05, 0.04, 0.03, 0.72 * (1.0 - texture(g_fog, UV).r)); }"; fog.shader = s; f.material = fog; f.set_anchors_preset(PRESET_FULL_RECT); f.mouse_filter = MOUSE_FILTER_IGNORE; f.show_behind_parent = true; add_child(f)
@@ -22,7 +22,12 @@ func _draw() -> void:
 	for z in zones:
 		var p := Vector2(z[1], z[2]) * k; var c: Color = Color("cfc4ac") if z[4] == 255 else cols[int(z[6])]; draw_circle(p, 6., Color(c, .85)); draw_arc(p, 6., 0, TAU, 20, Color.BLACK, 1.5, true)
 		if z[0] > 0: draw_circle(p, 2.4, Color.BLACK if z[0] == 2 else Color("6b4a22"))
-	for i in range(0, blips.size(), 4): var s := blips[i + 3] * 1.7 + .6; draw_rect(Rect2(Vector2(blips[i], blips[i + 1]) * k - Vector2(s, s) / 2, Vector2(s, s)), cols[int(blips[i + 2])])
+	var u := 1. / m.get_scale().x  # points de taille constante à l'écran ; les unités du joueur, cernées de noir puis éclaircies, passent au-dessus
+	for pass_ in 3:
+		for i in range(0, blips.size(), 4):
+			var own := blips[i + 3] < 0.; if own == (pass_ == 0): continue
+			var s := (absf(blips[i + 3]) * 1.9 + (2.4 if own else 1.2) + (2. if pass_ == 1 else 0.)) * u; var c: Color = cols[int(blips[i + 2])]
+			draw_rect(Rect2(Vector2(blips[i], blips[i + 1]) * k - Vector2(s, s) / 2, Vector2(s, s)), Color(.04, .04, .05) if pass_ == 1 else (c.lightened(.45) if own else c))
 	var v := get_viewport().get_visible_rect().size; var q := PackedVector2Array()
 	for c in [Vector2.ZERO, Vector2(v.x, 0), v, Vector2(0, v.y), Vector2.ZERO]: var o := w.cam.project_ray_origin(c); var d := w.cam.project_ray_normal(c); var g := o + d * (o.y / maxf(-d.y, .05)); q.append(Vector2(g.x, g.z) * k)
 	draw_polyline(q, Color(1, 1, 1, .85), 1.5, true)

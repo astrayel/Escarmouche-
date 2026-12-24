@@ -28,8 +28,16 @@ func menus() -> void:
 func begin(mode: int, map: int, size := 150) -> Game:
 	var c: Object = main.core; c.solo("Test"); c.use_map(FileAccess.get_file_as_bytes("res://maps/%02d.rtsmap" % map)); c.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 2, "mode": mode, "size": size, "rich": 2})); ok(c.start(5) == 0, "démarrage mode %d" % mode)
 	c.advance(.01); ok(c.begin(), "monde créé"); main.game(); ok(await until(func(): return tick() > 5), "simulation en marche"); var g: Game = main.screen; g._refresh(); g._deploying(); print("zone ", g.hud.zone, " ", g.hud.begun, " prêts ", g.hud.players.map(func(p): return p.ready)); ok(g.ready_btn.is_visible_in_tree() and g.hud.zone[2] > 0, "déploiement ouvert")
+	if mode == 0: await pose(g)
 	var a: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); g.sel = a; var h: Vector3 = g.core.home(); g._order(Game.O.MOVE, g.w.size.x / 2. * Vector3(1, 0, 1)); Bench.skip(g.core, g.w, tick() + 200); ok(g.core.centroid(a).distance_to(h) < g.hud.zone[2] + 5., "troupes retenues à %.0f m" % g.core.centroid(a).distance_to(h)); if mode == 0: await shot("deploiement")
 	g.ready_btn.pressed.emit(); ok(await until(func(): g._refresh(); return g.hud.begun, 10.), "combat lancé par PRÊT"); g.sel = PackedInt64Array(); g.w.snap_cam(g.core.centroid(a)); await wait(1); return g
+func pose(g: Game) -> void:
+	var u: PackedInt64Array = g.core.squad_of(PackedInt64Array([g.core.gather(Game.ANY, 3, 0)[0]])); var a: Vector3 = g.core.centroid(u); g.w.dist = 45.; g.w.snap_cam(a); await wait(3)
+	var p := Vector2.INF; var v := g.w.get_viewport().get_visible_rect().size  # premier point de l'écran où le jeu voit un soldat du joueur
+	for i in 900: var q := Vector2(i % 30, i / 30) / 30. * v; if g._pick(q).get("own", false) and g._pick(q).t == "unit": p = q; break
+	ok(p != Vector2.INF, "soldat sous le curseur"); g.mode = ""; click(p); g._left(_btn(p, true)); u = g.take; a = g.core.centroid(u); var from := g.ground(p); var z := Vector3(g.hud.zone[0], 0, g.hud.zone[1]); var to := from + (z - from).normalized() * 9. if from.distance_to(z) > 9. else from + Vector3(9, 0, 0)
+	g._carry(.2, at(g, to)); ok(g.grab, "escouade saisie : %d" % u.size()); g._zoom(_btn(p, true, MOUSE_BUTTON_WHEEL_UP)); g._left(_btn(at(g, to), false)); await wait(12); var d: Vector3 = g.core.centroid(u) - a; ok(Vector2(d.x, d.z).distance_to(Vector2(to.x - from.x, to.z - from.z)) < 4. and not g.grab, "pose libre : déplacée de %.1f m" % d.length())
+func _btn(p: Vector2, down: bool, b := MOUSE_BUTTON_LEFT) -> InputEventMouseButton: var e := InputEventMouseButton.new(); e.button_index = b; e.pressed = down; e.position = p; return e
 func armee() -> void:
 	var g := await begin(0, 1); await shot("depart"); var all: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); ok(all.size() > 100, "armée : %d unités" % all.size()); g._set_sel(PackedInt64Array([all[0]]), false); var one := g.sel.size(); g._set_sel(g.core.squad_of(g.sel), false); ok(g.sel.size() > one, "escouade complétée : %d" % g.sel.size())
 	var r := g.w.get_viewport().get_visible_rect(); click(r.size * .2, MOUSE_BUTTON_LEFT, r.size * .8); ok(g.sel.size() > 5, "cadre de sélection : %d" % g.sel.size()); await shot("selection")

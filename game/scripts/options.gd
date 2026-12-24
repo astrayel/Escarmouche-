@@ -26,13 +26,14 @@ func _fill() -> void:
 	v = _tab("GAMEPLAY"); v.add_child(App.row("LANGUAGE", App.choice(["Français", "English"], 0 if o.lang == "fr" else 1, func(i): _put("lang", ["fr", "en"][i]), 200)))
 	var n := LineEdit.new(); n.text = o.name; n.max_length = 24; n.custom_minimum_size.x = 260; n.text_changed.connect(func(t): App.opt.name = t if t.strip_edges() else "?"); v.add_child(App.row("PLAYER_NAME", n))
 	v.add_child(App.check("EDGE_SCROLL", o.edge, func(x): _put("edge", x))); v.add_child(App.row("SCROLL_SPEED", App.slider(.3, 2.5, .1, o.scroll, func(x): _put("scroll", x), "%d %%", 100.))); v.add_child(App.row("SHAKE", App.slider(0., 1., .05, o.shake, func(x): _put("shake", x), "%d %%", 100.)))
-	v = _tab("KEYS"); var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 14); v.add_child(g)
+	v = _tab("KEYS"); v.add_child(App.text("KEYS_NOTE", 14, App.DIM)); var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 14); v.add_child(g)
 	for a: String in App.KEYS:
 		var l := App.text(tr("K_CARD") % (int(a.trim_prefix("c")) + 1) + " · " + tr("O_" + Game.CARD[int(a.trim_prefix("c"))]) if a.trim_prefix("c").is_valid_int() else "K_" + a.to_upper(), 14); l.custom_minimum_size.x = 215; l.clip_text = true; g.add_child(l); var b := App.button(App.label(a), func(): pass, 120); b.pressed.connect(func(): waiting = a; wait_btn = b; b.text = "…"); g.add_child(b)
 	v.add_child(App.button("KEYS_RESET", func(): App.opt.keys = {}; _fill())); tabs.current_tab = maxi(cur, 0)
 func _input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed: return
 	if waiting:
+		if e.physical_keycode >= KEY_0 and e.physical_keycode <= KEY_9: return  # réservées aux groupes
 		if e.keycode != KEY_ESCAPE:
 			for a in App.KEYS:
 				if a != waiting and App.key(a) == e.physical_keycode: App.opt.keys[a] = App.key(waiting)

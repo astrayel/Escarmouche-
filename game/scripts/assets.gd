@@ -47,13 +47,12 @@ static func bones(t: String) -> ImageTexture:
 	return tables[t]
 
 static func material(n: String, lod: int) -> Material:
-	var key := "%s:%d" % [n, mini(lod, 1)]
+	var leaf := n.ends_with("_f"); var key := "%s:%d" % [n, 0 if leaf else lod]
 	if key in mats: return mats[key]
 	var m: ShaderMaterial
-	if n.ends_with("_f"): m = smat("leaf", {"tex": tex("leaf1" if n == "tree3_f" else "leaf0"), "sway": .03 if n == "tree3_f" else .06})
+	if leaf: m = smat("leaf", {"tex": tex("leaf1" if n == "tree3_f" else "leaf0"), "sway": .03 if n == "tree3_f" else .06})
 	else:
-		var baked: bool = lod == 0 and mesh(n)[1]; m = smat("model", {"baked": baked})
-		if baked: m.set_shader_parameter("tex_a", load(DIR + n + "_a.png")); m.set_shader_parameter("tex_n", load(DIR + n + "_n.png"))
+		var s := (str(lod) if lod else "") + ".png"; m = smat("model", {"tex_a": load(DIR + n + "_a" + s), "tex_n": load(DIR + n + "_n" + s)})
 		var r := rig(n)
 		if r: m.set_shader_parameter("bones", bones(r[0])); m.set_shader_parameter("nb", 1); m.set_shader_parameter("pivot", r[1]); m.set_shader_parameter("spin_bone", r[2])
 	mats[key] = m; return m
@@ -71,11 +70,11 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 	for n: String in names():
 		if n.begins_with("grass"): continue
 		var ms: Array = mesh(n)[0]; var unit := not rig(n).is_empty() or n.begins_with("mortar") or n.begins_with("hmg"); var d := []
-		if n.begins_with("tree"): d = [70., 600.]
+		if n.begins_with("tree"): d = [85., 190., 700.]
 		elif n in ["mine", "grenade", "bomb"]: d = [140., 140.]
-		elif unit: d = [58., 125., 420.] if rig(n).is_empty() or rig(n)[0] in ["foot", "horse"] else [110., 190., 420.]
-		else: d = [62., 600.]
-		_add(core, root, n, ms, d.map(func(v): return v * detail if v < 400. else v), func(l): return material(n, l), ms[0].get_aabb().size.length())
+		elif unit: d = [90., 200., 600.] if rig(n).is_empty() or rig(n)[0] in ["foot", "horse"] else [130., 260., 600.]
+		else: d = [95., 700.]
+		_add(core, root, n, ms, d.map(func(v): return v * detail if v < 500. else v), func(l): return material(n, l), ms[0].get_aabb().size.length())
 	var q := QuadMesh.new(); q.size = Vector2(2, 2)
 	var fl := PlaneMesh.new(); fl.size = Vector2(1.5, .95); fl.subdivide_width = 10; fl.orientation = PlaneMesh.FACE_Z; fl.center_offset = Vector3(.78, 2.95, 0)
 	var ch := BoxMesh.new(); ch.size = Vector3(.24, .16, .2); var dc := SphereMesh.new(); dc.radius = .11; dc.height = .19; dc.radial_segments = 6; dc.rings = 3

@@ -10,7 +10,7 @@ var main: Node; var core: Object; var w: World3; var marks: PackedByteArray
 var sel := PackedInt64Array(); var bld := 0; var groups := {}; var form := 0; var mode := ""; var ghost := MeshInstance3D.new(); var flash := MeshInstance3D.new(); var rot := 0
 var hud := {}; var det := {}; var t_hud := 0.; var t_det := 0.; var frozen := false; var ended := false; var alert := Vector3.INF; var last_alert := -99.; var last_click := [0., "", -1]; var last_group := [0., -1]
 var press := Vector2.INF; var rpress := Vector2.INF; var rground := Vector3.ZERO; var lground := Vector3.ZERO; var pan := false; var over := false; var speed := 1.; var playing := false
-var ui := Control.new(); var box := Control.new(); var mm: Minimap; var cards := []; var log_box := VBoxContainer.new(); var chat := LineEdit.new(); var info := HBoxContainer.new(); var top := HBoxContainer.new(); var lab := {}; var veil: Control; var score: Control; var wait := Label.new(); var info_sig := ""; var bar_build: Button; var wheel := Wheel.new(); var rpick := {}; var rtime := 0.; var ready_box: VBoxContainer; var ready_btn: Button; var ready_txt: Label; var held := PackedFloat32Array(); var t_held := 0.; var hints := false
+var ui := Control.new(); var box := Control.new(); var mm: Minimap; var cards := []; var log_box := VBoxContainer.new(); var chat := LineEdit.new(); var info := HBoxContainer.new(); var top := HBoxContainer.new(); var lab := {}; var veil: Control; var score: Control; var wait := Label.new(); var info_sig := ""; var bar_build: Button; var wheel := Wheel.new(); var rpick := {}; var rtime := 0.; var ready_box: VBoxContainer; var ready_btn: Button; var ready_txt: Label; var held := PackedFloat32Array(); var t_held := 0.; var hints := false; var take := PackedInt64Array(); var grab := false; var spin := 0.; var t_place := 0.  # pose libre : troupe visée, saisie en cours, rotation
 
 func _init(m: Node, k: PackedByteArray) -> void: main = m; core = m.core; marks = k
 func mine() -> bool: return hud.get("me", 255) < 8 and not core.watching()
@@ -161,15 +161,22 @@ func _process(dt: float) -> void:
 	if t_det < 0.: t_det = .2; _detail()
 	_scroll(dt); over = ui.get_viewport().gui_get_hovered_control() != null; var mp := w.get_viewport().get_mouse_position(); var pk := {}
 	if not over and press == Vector2.INF and not wheel.visible: pk = _pick(mp, not sel.is_empty())
+	if grab or take and press != Vector2.INF and press.distance_to(mp) > 7.: _carry(dt, mp)
 	_hint(mp, pk); if rpress != Vector2.INF and not wheel.visible and sel and mine() and rpress.distance_to(mp) < 10. and Time.get_ticks_msec() / 1000. - rtime > .26: _wheel(rpress, rground); rpress = Vector2.INF
 	t_held -= dt; if t_held < 0.: t_held = .1; held = core.garrisons()
 	w.hover = pk.get("id", 0) if pk.get("t", "") == "unit" else 0; _cursor(pk); _ghost(mp); box.queue_redraw()
 	var evs: Array = core.events(); w.frame(0. if frozen else dt, evs); Snd.battle(core, w._focus + Vector3.UP * w._dist * .5, evs, int(hud.get("hot", 0))); _react(evs)
 func _pick(p: Vector2, foe := false) -> Dictionary: return core.pick(w.cam.project_ray_origin(p), w.cam.project_ray_normal(p), foe)
+## Déploiement : la troupe saisie suit le curseur, la molette la fait pivoter.
+func _carry(dt: float, m: Vector2) -> void:
+	if not grab: grab = true; press = Vector2.INF; spin = 0.; t_place = 0.; _set_sel(take, false); core.grab(take, lground)
+	if hud.begun: _drop(); return
+	t_place -= dt; var g := ground(m); if t_place < 0. and ok(g): t_place = .1; core.place(g, spin)
+func _drop() -> void: grab = false; take = PackedInt64Array()
 ## Met en évidence ce qu'un clic ou le cadre en cours sélectionnerait.
 func _hint(m: Vector2, p: Dictionary) -> void:
 	var l := PackedInt64Array(); var alone := Input.is_key_pressed(KEY_ALT)
-	if mine() and mode in ["", "bmenu"]:
+	if mine() and mode in ["", "bmenu"] and not grab:
 		if press != Vector2.INF and press.distance_to(m) > 7.: l = core.gather(planes(Rect2(press, Vector2.ZERO).expand(m)), 0, 0)
 		elif p.get("t", "") == "unit" and p.own: l = PackedInt64Array([p.id])
 		if l and not alone: l = core.squad_of(l)
@@ -225,6 +232,7 @@ func _scroll(dt: float) -> void:
 		var m := win.get_mouse_position(); var s := win.get_visible_rect().size
 		if Rect2(Vector2(-2, -2), s + Vector2(4, 4)).has_point(m): v += Vector2(int(m.x > s.x - 4) - int(m.x < 4), int(m.y > s.y - 4) - int(m.y < 4))
 	w.yaw += (int(Input.is_physical_key_pressed(App.key("rot_l"))) - int(Input.is_physical_key_pressed(App.key("rot_r")))) * dt * 1.8
+	_dist((int(Input.is_physical_key_pressed(App.key("zoom_out"))) - int(Input.is_physical_key_pressed(App.key("zoom_in")))) * dt * 1.6)
 	if v: var d: Vector2 = v.normalized() * dt * (12. + w.dist * .95) * App.opt.scroll; w.focus += Vector3(d.x, 0, d.y).rotated(Vector3.UP, w.yaw)
 func ground(p: Vector2) -> Vector3: return core.hit_ground(w.cam.project_ray_origin(p), w.cam.project_ray_normal(p))
 func ok(p: Vector3) -> bool: return p.y > -100.
@@ -256,15 +264,24 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.pressed and not e.echo and sel and mine() and not wheel.visible: var m := w.get_viewport().get_mouse_position(); rpick = _pick(m, true); _wheel(m, ground(m))
 		elif not e.pressed and wheel.visible: _wheel_done()
 	elif e is InputEventKey and e.pressed: _key(e)
+func _dist(k: float) -> void: w.dist = clampf(w.dist * exp(k), 10., World3.FAR)
 func _zoom(e: InputEventMouseButton) -> void:
+	if grab: spin += PI / 12 * (1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1); t_place = 0.; return
 	if (mode.begins_with("build") or mode.begins_with("def")): rot += 1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1; return
 	if e.ctrl_pressed: w.yaw += PI / 12 * (1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1); return
-	var a := ground(e.position); w.dist = clampf(w.dist * (.87 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.15), 10., World3.FAR); if ok(a) and e.button_index == MOUSE_BUTTON_WHEEL_UP: w.focus = w.focus.lerp(Vector3(a.x, 0, a.z), .12)
+	var a := ground(e.position); _dist(-.14 if e.button_index == MOUSE_BUTTON_WHEEL_UP else .14); if ok(a) and e.button_index == MOUSE_BUTTON_WHEEL_UP: w.focus = w.focus.lerp(Vector3(a.x, 0, a.z), .12)
 func _left(e: InputEventMouseButton) -> void:
 	if wheel.visible:
 		if not e.pressed: _wheel_done()
 		return
-	if e.pressed: press = e.position; lground = ground(e.position); return
+	if e.pressed:
+		press = e.position; lground = ground(e.position); take = PackedInt64Array(); if hud.begun or not mine() or mode: return
+		var u := _pick(press); if u.t == "unit" and u.own: take = sel if u.id in sel else (PackedInt64Array([u.id]) if e.alt_pressed else core.squad_of(PackedInt64Array([u.id])))
+		return
+	if grab:
+		var g := ground(e.position); if ok(g): core.place(g, spin)
+		_drop(); return
+	take = PackedInt64Array()
 	if press == Vector2.INF: return
 	var from := press; press = Vector2.INF; var g := ground(e.position); var q := e.shift_pressed
 	if mode and mode != "bmenu":
@@ -369,6 +386,8 @@ func _key(e: InputEventKey) -> void:
 		"army": _set_sel(core.gather(ANY, 2, 0), false)
 		"event": if alert != Vector3.INF: w.focus = alert
 		"home": w.focus = core.home()
+		"north": w.yaw = 0.; w.tilt = 0.
+		"ready": if ready_btn.is_visible_in_tree(): ready_btn.pressed.emit()
 		"pause":
 			if core.watching(): frozen = not frozen
 			else: core.pause(not wait.visible)

@@ -3,7 +3,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sim::{map::MapData, world::*};
 use std::{collections::{HashMap, VecDeque}, io::{ErrorKind, Read, Write}, net::*, time::{Duration, Instant}};
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 pub const PORT: u16 = 47800;
 const MAX_FRAME: usize = 8 << 20;
 pub const SLOTS: usize = 8;

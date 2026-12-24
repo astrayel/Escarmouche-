@@ -33,6 +33,8 @@ fn arena() -> World { let mut s = setup(2, 0, 0, 0, 5); s.fog = false; World::ne
 #[test] fn deploiement_et_partage() {
     let mut s = setup(4, 0, 100, 0, 5); s.deploy = true; s.share = 3; for p in &mut s.players { p.team = p.start % 2; } let mut m = flat(); m.starts = vec![(2000, 3000), (10800, 3000), (2000, 9800), (10800, 9800)]; let mut w = World::new(s, m);
     let u = w.units.iter().find(|u| u.alive && u.owner == 0 && u.kind == k::RIFLE).unwrap().id; let r = w.zone_r(0); w.apply(0, Cmd::Order { units: vec![u], k: Ok_::AMove, x: 64 * M, y: 64 * M, id: 0, queue: false, form: 0, face: None }); for _ in 0..200 { w.step(&[]); }
+    let c = w.start_of(0); w.apply(0, Cmd::Place { units: vec![(u, c.0 + 5 * M, c.1, 777)] }); let q = w.get(u).unwrap(); assert!(dist(q.x, q.y, c.0 + 5 * M, c.1) < 2 * M && q.dir == 777, "pose libre"); w.apply(1, Cmd::Place { units: vec![(u, 0, 0, 0)] }); assert_eq!(w.get(u).unwrap().dir, 777, "unité d'un autre joueur");
+    w.apply(0, Cmd::Place { units: vec![(u, 64 * M, 64 * M, 0)] });
     let q = w.get(u).unwrap(); let a = w.start_of(0); assert!(w.begun == 0 && dist(q.x, q.y, a.0, a.1) <= r + M); assert_eq!(w.players.iter().map(|p| p.lost).sum::<u32>(), 0); for p in 0..4 { w.apply(p, Cmd::Ready { on: true }); } w.step(&[]); assert!(w.begun > 0);
     assert!(w.may(2, 0) && !w.may(1, 0)); w.apply(0, Cmd::GiveUnits { units: vec![u], to: 2 }); assert_eq!(w.get(u).unwrap().owner, 2); let f = w.funds(0); w.apply(0, Cmd::Give { to: 2, res: [100, 0] }); assert_eq!(f, w.funds(0)); assert_eq!(w.players[0].res[0], 5000);
 }
