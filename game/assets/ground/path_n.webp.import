@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://22nvc2mfwi7s"
-path.bptc="res://.godot/imported/cobble.png-b61cb9e8afc53f187f43ca604c3d3c05.bptc.ctex"
+uid="uid://bu52hxsx18qpw"
+path.bptc="res://.godot/imported/path_n.webp-f47f31e5570faa23b65089c442e3a770.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/cobble.png"
-dest_files=["res://.godot/imported/cobble.png-b61cb9e8afc53f187f43ca604c3d3c05.bptc.ctex"]
+source_file="res://assets/ground/path_n.webp"
+dest_files=["res://.godot/imported/path_n.webp-f47f31e5570faa23b65089c442e3a770.bptc.ctex"]
 
 [params]
 

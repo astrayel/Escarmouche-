@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b5hc6cmufaf6r"
-path.bptc="res://.godot/imported/rock.png-4414553b1441c7eab60f78bb4079c903.bptc.ctex"
+uid="uid://c4sproljdt7a8"
+path.bptc="res://.godot/imported/mud.webp-82d0f20041aa630f0e66f140758b7905.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/rock.png"
-dest_files=["res://.godot/imported/rock.png-4414553b1441c7eab60f78bb4079c903.bptc.ctex"]
+source_file="res://assets/ground/mud.webp"
+dest_files=["res://.godot/imported/mud.webp-82d0f20041aa630f0e66f140758b7905.bptc.ctex"]
 
 [params]
 

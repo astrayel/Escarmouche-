@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, depth_prepass_alpha, diffuse_lambert_wrap, specular_disabled;
+render_mode cull_disabled, diffuse_lambert_wrap, specular_disabled;
 #include "common.gdshaderinc"
 uniform sampler2D tex : source_color, filter_linear_mipmap;
 uniform float sway = 0.06;
@@ -16,5 +16,5 @@ void fragment() {
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }
 	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, 0.25));
 	vec3 lt = mix(t.rgb, vec3(dot(t.rgb, vec3(0.3333))), 0.45); vec3 c = inst.rgb * lt * 1.5 * (0.35 + 0.95 * shade); c = mix(c, vec3(0.20, 0.13, 0.06) * t.g, clamp(inst.a * 1.6, 0.0, 0.7));
-	ALBEDO = c * fog_at(wpos); ROUGHNESS = 0.8; BACKLIGHT = c * 0.35;
+	ALBEDO = c * fog_at(wpos); ROUGHNESS = 0.8; BACKLIGHT = ALBEDO * 0.35;
 }

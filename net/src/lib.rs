@@ -59,7 +59,7 @@ impl Session {
     pub fn start(&mut self, seed: u64) -> u8 {
         if self.map.is_none() { return 1; } let act: Vec<usize> = (0..self.lobby.slots.len()).filter(|&i| matches!(self.lobby.slots[i].kind, Kind::Ai | Kind::Human)).collect(); if act.len() < 2 || act.iter().all(|&i| self.lobby.slots[i].team == self.lobby.slots[act[0]].team) { return 2; } if act.iter().any(|&i| !self.lobby.slots[i].ready && i as u8 != self.me) { return 3; }
         let l = &self.lobby; let players = act.iter().map(|&i| { let s = &l.slots[i]; PSetup { name: if s.kind == Kind::Ai { format!("IA {}", i + 1) } else { s.name.clone() }, team: s.team, ai: if s.kind == Kind::Ai { s.level } else { 0 }, color: s.color, army: s.army, start: i as u8 } }).collect();
-        let st = Setup { mode: l.mode, players, size: l.size, fog: l.fog, res: l.res, seed, minutes: l.minutes, deploy: l.deploy && l.mode == 0, share: l.share }; self.cast(&Msg::Start(st.clone())); self.begin(st); 0
+        let st = Setup { mode: l.mode, players, size: l.size, fog: l.fog, res: l.res, seed, minutes: l.minutes, deploy: l.deploy, share: l.share }; self.cast(&Msg::Start(st.clone())); self.begin(st); 0
     }
     /// Démarre directement avec une configuration connue (sauvegarde, démonstration).
     pub fn begin(&mut self, st: Setup) { self.slot_of = st.players.iter().map(|p| p.start).collect(); self.setup = Some(st); self.ev.push(Ev::Start); }

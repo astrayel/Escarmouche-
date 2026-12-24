@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://re4opmr2ap6"
-path.bptc="res://.godot/imported/dry.png-b62f37688c7ede5d71b9c16c20d5eda0.bptc.ctex"
+uid="uid://uey0igflat6m"
+path.bptc="res://.godot/imported/field_n.webp-26f2c3ed2a3280d83cfb07dd3057036f.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/dry.png"
-dest_files=["res://.godot/imported/dry.png-b62f37688c7ede5d71b9c16c20d5eda0.bptc.ctex"]
+source_file="res://assets/ground/field_n.webp"
+dest_files=["res://.godot/imported/field_n.webp-26f2c3ed2a3280d83cfb07dd3057036f.bptc.ctex"]
 
 [params]
 

@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://do3shf15b6ilo"
-path.bptc="res://.godot/imported/grass.png-44de1b601ed5e0482c9aa195977ab90c.bptc.ctex"
+uid="uid://b8hbhxdhvwew4"
+path.bptc="res://.godot/imported/road_n.webp-41279bd63e9e9f9415c27abfbd93ec92.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/grass.png"
-dest_files=["res://.godot/imported/grass.png-44de1b601ed5e0482c9aa195977ab90c.bptc.ctex"]
+source_file="res://assets/ground/road_n.webp"
+dest_files=["res://.godot/imported/road_n.webp-41279bd63e9e9f9415c27abfbd93ec92.bptc.ctex"]
 
 [params]
 

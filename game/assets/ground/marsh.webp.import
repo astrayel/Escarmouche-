@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dcswfpyqqf0wq"
-path.bptc="res://.godot/imported/field.png-2b7e6edfac0ca8af3984c1432daa24d6.bptc.ctex"
+uid="uid://dersbd4gsvq0a"
+path.bptc="res://.godot/imported/marsh.webp-2e92ec6b9beb276a0576c042832dedd0.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/field.png"
-dest_files=["res://.godot/imported/field.png-2b7e6edfac0ca8af3984c1432daa24d6.bptc.ctex"]
+source_file="res://assets/ground/marsh.webp"
+dest_files=["res://.godot/imported/marsh.webp-2e92ec6b9beb276a0576c042832dedd0.bptc.ctex"]
 
 [params]
 

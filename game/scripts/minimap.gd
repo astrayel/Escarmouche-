@@ -2,20 +2,23 @@ class_name Minimap
 extends Control
 ## Carte réduite : relief, brouillard, unités, zones, cadre de la caméra, alertes.
 signal go(p: Vector3); signal act(p: Vector3)
-var w: World3; var bg: Texture2D; var fog := ShaderMaterial.new(); var blips := PackedFloat32Array(); var zones := []; var pings := []; var cols := []; var drag := false
+var w: World3; var bg: Texture2D; var fog := ShaderMaterial.new(); var blips := PackedFloat32Array(); var zones := []; var pings := []; var cols := []; var drag := false; var turn := []
 func _init(world: World3) -> void:
 	w = world; custom_minimum_size = Vector2(236, 236); clip_contents = true
 	for i in 8: cols.append(w.core.color_of(i))
 	var im: Image = w.core.preview(PackedByteArray()); if im: bg = ImageTexture.create_from_image(im)
 	var f := ColorRect.new(); var s := Shader.new(); s.code = "shader_type canvas_item; global uniform sampler2D g_fog; void fragment(){ COLOR = vec4(0.05, 0.04, 0.03, 0.72 * (1.0 - texture(g_fog, UV).r)); }"; fog.shader = s; f.material = fog; f.set_anchors_preset(PRESET_FULL_RECT); f.mouse_filter = MOUSE_FILTER_IGNORE; f.show_behind_parent = true; add_child(f)
-	var t := TextureRect.new(); t.texture = bg; t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; t.set_anchors_preset(PRESET_FULL_RECT); t.show_behind_parent = true; t.mouse_filter = MOUSE_FILTER_IGNORE; add_child(t); move_child(t, 0)
+	var t := TextureRect.new(); t.texture = bg; t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; t.set_anchors_preset(PRESET_FULL_RECT); t.show_behind_parent = true; t.mouse_filter = MOUSE_FILTER_IGNORE; add_child(t); move_child(t, 0); turn = [t, f]
 func ping(p: Vector3, c := Color("ff5a3c")) -> void: pings.append([p, 0., c])
 func _k() -> Vector2: return size / Vector2(w.size)
+## Carte orientée comme la caméra, réduite pour tenir dans le cadre.
+func _spin() -> Transform2D: var a := w._yaw; var s := 1. / (absf(cos(a)) + absf(sin(a))); return Transform2D(a, Vector2(s, s), 0., size / 2.) * Transform2D(0., -size / 2.)
 func _process(dt: float) -> void:
 	for p in pings: p[1] += dt
 	pings = pings.filter(func(p): return p[1] < 3.); queue_redraw()
 func _draw() -> void:
-	var k := _k()
+	var k := _k(); var m := _spin(); draw_set_transform_matrix(m)
+	for t: Control in turn: t.pivot_offset = size / 2.; t.rotation = m.get_rotation(); t.scale = m.get_scale()
 	for z in zones:
 		var p := Vector2(z[1], z[2]) * k; var c: Color = Color("cfc4ac") if z[4] == 255 else cols[int(z[6])]; draw_circle(p, 6., Color(c, .85)); draw_arc(p, 6., 0, TAU, 20, Color.BLACK, 1.5, true)
 		if z[0] > 0: draw_circle(p, 2.4, Color.BLACK if z[0] == 2 else Color("6b4a22"))
@@ -24,10 +27,10 @@ func _draw() -> void:
 	for c in [Vector2.ZERO, Vector2(v.x, 0), v, Vector2(0, v.y), Vector2.ZERO]: var o := w.cam.project_ray_origin(c); var d := w.cam.project_ray_normal(c); var g := o + d * (o.y / maxf(-d.y, .05)); q.append(Vector2(g.x, g.z) * k)
 	draw_polyline(q, Color(1, 1, 1, .85), 1.5, true)
 	for p in pings: draw_arc(Vector2(p[0].x, p[0].z) * k, 4 + fmod(p[1], 1.) * 16, 0, TAU, 24, Color(p[2], 1. - fmod(p[1], 1.)), 2., true)
-	draw_rect(Rect2(Vector2.ZERO, size), Color("6d573a"), false, 2.)
+	draw_set_transform_matrix(Transform2D()); draw_rect(Rect2(Vector2.ZERO, size), Color("6d573a"), false, 2.)
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouse:
-		var p := Vector3(e.position.x / _k().x, 0, e.position.y / _k().y)
+		var l: Vector2 = _spin().affine_inverse() * e.position / _k(); var p := Vector3(l.x, 0, l.y)
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT: act.emit(p)
 		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT: drag = e.pressed
 		if drag: go.emit(p)

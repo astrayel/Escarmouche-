@@ -29,5 +29,5 @@ void fragment() {
 	vec4 a = vc; float rough = 0.85;
 	if (baked) { a = texture(tex_a, UV); vec4 n = texture(tex_n, UV); NORMAL = normalize(nm * (n.xyz * 2.0 - 1.0)); rough = n.a; } else { a.rgb = pow(a.rgb, vec3(2.2)); }
 	vec3 c = team_tint(a.rgb, inst.rgb, a.a);
-	ALBEDO = burn(c, inst.a, wpos) * fog_at(wpos); ROUGHNESS = rough; METALLIC = metal * smoothstep(0.55, 0.3, rough); SPECULAR = 0.35;
+	ALBEDO = burn(c, inst.a, wpos); float fog = fog_at(wpos); ALBEDO *= fog; ROUGHNESS = rough; METALLIC = metal * smoothstep(0.55, 0.3, rough); SPECULAR = 0.35 * fog;
 }

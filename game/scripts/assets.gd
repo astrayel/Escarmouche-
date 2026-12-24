@@ -1,16 +1,22 @@
 class_name Assets
 ## Charge les modèles .msh, compile les matériaux et déclare les lots d'instances au pont Rust.
 const DIR := "res://assets/models/"
-const RIG := {"tank": ["tank", Vector3(0, 1.52, .12), 1], "bridger": ["tank", Vector3.ZERO, 1], "acar": ["acar", Vector3(0, 1.7, -.32), 1], "truck": ["truck", Vector3.ZERO, -1], "cav": ["horse", Vector3.ZERO, -1]}
-const FOOT := ["sabre", "rifle", "smg", "lmg", "sniper", "grenadier", "sapper"]
+const RIG := {"tank": ["tank", Vector3(0, 1.52, .12), 1], "ltank": ["ltank", Vector3(0, 1.27, .02), 1], "htank": ["htank", Vector3(0, 1.95, .55), 1], "gun": ["gun", Vector3.ZERO, -1], "atgun": ["atgun", Vector3.ZERO, -1], "sidecar": ["sidecar", Vector3.ZERO, -1], "cow": ["horse", Vector3.ZERO, -1], "sheep": ["horse", Vector3.ZERO, -1], "deer": ["horse", Vector3.ZERO, -1], "bridger": ["tank", Vector3.ZERO, 1], "acar": ["acar", Vector3(0, 1.7, -.32), 1], "truck": ["truck", Vector3.ZERO, -1], "cav": ["horse", Vector3.ZERO, -1]}
+const FOOT := ["sabre", "rifle", "smg", "lmg", "sniper", "grenadier", "sapper", "flamer", "officer", "medic", "crew"]
+const SOILS := ["grass", "dry", "mud", "road", "field", "cobble", "rock", "sand", "marsh", "path"]  # ordre des couches de terrain.gdshader
 const FMT := (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 static var meshes := {}      # nom -> [Array[ArrayMesh], texturé]
 static var mats := {}
 static var tables := {}
 static var info := {}
 
+## Matériaux et textures partagés.
 static func shader(n: String) -> Shader: return load("res://shaders/%s.gdshader" % n)
 static func tex(n: String) -> Texture2D: return load("res://assets/textures/%s.png" % n)
+static func soils(sfx: String) -> Texture2DArray:
+	var key := "sol" + sfx
+	if key not in mats: var l: Array[Image] = []; l.assign(SOILS.map(func(n): return load("res://assets/ground/%s%s.webp" % [n, sfx]).get_image())); var a := Texture2DArray.new(); a.create_from_images(l); mats[key] = a
+	return mats[key]
 static func smat(n: String, p := {}) -> ShaderMaterial:
 	var m := ShaderMaterial.new(); m.shader = shader(n)
 	for k in p: m.set_shader_parameter(k, p[k])
@@ -32,9 +38,7 @@ static func mesh(n: String) -> Array:
 	meshes[n] = [out, b.decode_u32(8) > 0]; return meshes[n]
 
 static func rig(n: String) -> Array:
-	for k in RIG:
-		if n.begins_with(k): return RIG[k]
-	return ["foot", Vector3.ZERO, -1] if n.get_slice("_", 0) in FOOT else []
+	var b := n.get_slice("_", 0); return RIG.get(b, ["foot", Vector3.ZERO, -1] if b in FOOT else [])
 
 static func bones(t: String) -> ImageTexture:
 	if t not in tables:
@@ -66,10 +70,10 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 	bones("foot"); core.set_tables(FileAccess.get_file_as_string(DIR + "anims.json"))  # texte brut : JSON.stringify changerait les entiers en flottants
 	for n: String in names():
 		if n.begins_with("grass"): continue
-		var ms: Array = mesh(n)[0]; var unit := not rig(n).is_empty(); var d := []
+		var ms: Array = mesh(n)[0]; var unit := not rig(n).is_empty() or n.begins_with("mortar") or n.begins_with("hmg"); var d := []
 		if n.begins_with("tree"): d = [70., 600.]
-		elif n in ["mine", "grenade", "bomb"]: d = [90., 90.]
-		elif unit: d = [58., 125., 420.] if rig(n)[0] in ["foot", "horse"] else [110., 190., 420.]
+		elif n in ["mine", "grenade", "bomb"]: d = [140., 140.]
+		elif unit: d = [58., 125., 420.] if rig(n).is_empty() or rig(n)[0] in ["foot", "horse"] else [110., 190., 420.]
 		else: d = [62., 600.]
 		_add(core, root, n, ms, d.map(func(v): return v * detail if v < 400. else v), func(l): return material(n, l), ms[0].get_aabb().size.length())
 	var q := QuadMesh.new(); q.size = Vector2(2, 2)
@@ -87,9 +91,13 @@ static func _add(core: Object, root: Node, n: String, ms: Array, d: Array, mat: 
 	var mms: Array[MultiMesh] = []
 	for l in ms.size():
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms[l]; mms.append(mm)
-		var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.custom_aabb = AABB(Vector3(-50, -50, -50), Vector3(600, 200, 600)); i.name = "%s_%d" % [n, l]
+		var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.custom_aabb = AABB(Vector3(-100, -50, -100), Vector3(1000, 250, 1000)); i.name = "%s_%d" % [n, l]
 		var m: ShaderMaterial = mat.call(l)
 		if overlay: m.render_priority = overlay
 		i.material_override = m; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if overlay or n in ["mine", "chunk_d", "chunk_b"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		root.add_child(i)
-	core.add_batch(n, mms, PackedFloat32Array(d.slice(0, ms.size())), radius)
+	var shade: MultiMesh = null
+	if ms.size() > 1 and not overlay:  # le modèle fin ne projette pas d'ombre : son niveau suivant s'en charge
+		var a: MultiMeshInstance3D = root.get_node("%s_0" % n); a.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; shade = MultiMesh.new(); shade.transform_format = MultiMesh.TRANSFORM_3D; shade.use_colors = true; shade.use_custom_data = true; shade.mesh = ms[1]
+		var i := MultiMeshInstance3D.new(); i.multimesh = shade; i.custom_aabb = a.custom_aabb; i.material_override = mat.call(1); i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; root.add_child(i)
+	core.add_batch(n, mms, PackedFloat32Array(d.slice(0, ms.size())), radius, shade)

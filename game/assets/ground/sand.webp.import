@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ba0h3l58g658a"
-path.bptc="res://.godot/imported/road.png-d477774f72907c6d431b3440dca2d9fc.bptc.ctex"
+uid="uid://b0hfybd7aviw0"
+path.bptc="res://.godot/imported/sand.webp-00f923f4693301eae5288901ec7b7501.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/road.png"
-dest_files=["res://.godot/imported/road.png-d477774f72907c6d431b3440dca2d9fc.bptc.ctex"]
+source_file="res://assets/ground/sand.webp"
+dest_files=["res://.godot/imported/sand.webp-00f923f4693301eae5288901ec7b7501.bptc.ctex"]
 
 [params]
 

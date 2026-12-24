@@ -144,6 +144,7 @@ impl World {
     }
     // ---------------------------------------------------------------- ordres
     pub fn apply(&mut self, p: u8, c: Cmd) {
+        if self.begun == 0 && matches!(c, Cmd::Produce { .. } | Cmd::Build { .. }) { return; }
         if p as usize >= self.players.len() || !self.players[p as usize].alive { return; }
         let pay = |s: &mut Self, c: [i32; 2]| { let ok = s.pay(p, c); if !ok { s.ev.push(Ev::Msg { p, k: 0 }); } ok };
         let lim = |x: i32, m: i32| x.clamp(M, m * M - M - 1);
