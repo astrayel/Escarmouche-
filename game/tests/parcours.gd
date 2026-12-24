@@ -36,6 +36,14 @@ func armee() -> void:
 	g._set_sel(all, false); var c0: Vector3 = g.core.centroid(all); var goal := Vector3(g.w.size.x / 2., 0, g.w.size.y / 2.); g.rpick = {"t": "none"}; g._wheel(r.size / 2., goal); ok(g.wheel.visible and g.wheel.items.size() > 8, "roue d'actions : %d entrées" % g.wheel.items.size()); g.wheel.t = 1.; await shot("roue"); g.wheel.hit = 1; g._wheel_done(); var t := tick(); Bench.skip(g.core, g.w, t + 100); ok(g.core.centroid(all).distance_to(c0) > 3., "l'armée avance de %.1f m" % g.core.centroid(all).distance_to(c0))
 	for k in [KEY_Z, KEY_X, KEY_C, KEY_E, KEY_R]: var e := InputEventKey.new(); e.physical_keycode = k; e.pressed = true; g._unhandled_input(e)
 	g._refresh(); Bench.skip(g.core, g.w, tick() + 20 * int(g.hud.air_in) + 40); g.mode = "air"; click(r.size * .5, MOUSE_BUTTON_LEFT, r.size * .6); t = tick(); Bench.skip(g.core, g.w, t + 900); g._refresh(); ok(g.hud.air_left < 3, "frappe aérienne lancée"); g.core.set_speed(1.); g.w.snap_cam(g.core.centroid(g.core.gather(Game.ANY, 2, 0))); await wait(3); await shot("bataille")
+	var foe := {}; var seen := 0; var hit := 0  # clic droit sur chaque ennemi visible, décalé de quelques pixels
+	for i in 40:
+		var b: PackedFloat32Array = g.core.blips(); for j in range(0, b.size(), 4):
+			if int(b[j + 2]) != 1 or b[j + 3] >= 2.: continue
+			g.w.dist = 40.; g.w.snap_cam(Vector3(b[j], 0, b[j + 1])); var at_: Vector2 = at(g, Vector3(b[j], 0, b[j + 1])) + Vector2(6, -8); var q := g._pick(at_, true); seen += 1; if q.get("foe", false): hit += 1; foe = q
+		if seen > 20: break
+		Bench.skip(g.core, g.w, tick() + 40)
+	ok(seen > 0 and hit >= seen * .9, "clic droit sur ennemi : %d/%d" % [hit, seen])
 	var t1 := tick(); g._save(); var f: String = App.files("user://saves", ".sauv").reduce(func(a, b): return b if a == "" or FileAccess.get_modified_time(b) >= FileAccess.get_modified_time(a) else a, ""); g._replay("test"); await wait(3); main.menu(); await wait(2)
 	var s := App.read(f); ok(s.size() > 1000, "sauvegarde %d Ko" % (s.size() / 1024)); ok(main.core.load(s), "rechargement"); main.game(main.core.saved_marks()); ok(await until(func(): return tick() > t1 + 10, 20.), "reprise au tick %d" % tick()); await wait(2); await shot("recharge"); DirAccess.remove_absolute(f)
 	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); Bench.skip(main.core, main.screen.w, 220); ok(tick() > 200, "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true
