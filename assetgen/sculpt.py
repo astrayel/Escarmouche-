@@ -124,7 +124,7 @@ class Sculpt:
         s.D = D1; mask = np.array([pal[m][3] if len(pal[m]) > 3 else 0. for m in s.mats])[M]; bone = s.B[tuple(q.T)]; export(name, p, n, c, rough, mask, F, bone, s.joints, tris, size, coarse=s.coarse)
     def coarse(s, f):
         """Enveloppe grossière (fusionne les pièces disjointes) pour les niveaux lointains."""
-        m = [-(-k//f)*f for k in s.n]; o = np.zeros(m, bool); o[:s.n[0],:s.n[1],:s.n[2]] = s.D < 0; o = np.pad(o.reshape(m[0]//f, f, m[1]//f, f, m[2]//f, f).any((1,3,5)).astype('f4'), 1); v, F, _, _ = marching_cubes(gaussian_filter(o, .55), .45); return ((v-1+.5)*s.h*f-s.h*.5+s.lo).astype('f4'), F.astype('i4')
+        m = [-(-k//f)*f for k in s.n]; o = np.zeros(m, bool); o[:s.n[0],:s.n[1],:s.n[2]] = s.D < 0; o = np.pad(o.reshape(m[0]//f, f, m[1]//f, f, m[2]//f, f).any((1,3,5)).astype('f4'), 1); v, F, _, _ = marching_cubes(gaussian_filter(o, .55), .45); return ((v-1+.5)*s.h*f-s.h*.5+s.lo).astype('f4'), F[:,::-1].astype('i4')
 def skin(p, bone, joints):
     """Deux os par sommet ; fondu autour de chaque articulation (parent, enfant, position, direction, rayon)."""
     b0, b1, w = bone.astype(int).copy(), bone.astype(int).copy(), np.ones(len(p))
@@ -141,6 +141,10 @@ def export(name, p, n, c, rough, mask, F, bone=None, joints=(), tris=(4000, 900,
         if l == 0 and size: vm, f, uv = atlas(q, f, size); q = q[vm]
         else: uv = np.zeros((len(q), 2))
         k = tree.query(q)[1]; nn = n[tree.query(q, 6)[1]].mean(1); nn /= np.linalg.norm(nn, axis=1, keepdims=True)+1e-9
+        if l:  # pièces minces : le plus proche échantillon peut être sur l'autre face, la géométrie tranche
+            g = q[f]; t = np.cross(g[:,1]-g[:,0], g[:,2]-g[:,0]); gn = np.zeros_like(nn)
+            for i in range(3): np.add.at(gn, f[:,i], t)
+            gn /= np.linalg.norm(gn, axis=1, keepdims=True)+1e-12; nn = np.where(((gn*nn).sum(1) < .3)[:,None], gn, nn)
         lods.append((q, nn, uv, np.concatenate([srgb[k], mask[k,None]], 1), np.stack([b0[k], b1[k], np.rint(w[k]*255)], 1), f))
         if l == 0 and size: bake_tex(name, q, uv, f, tree, srgb, mask, n, rough, size)
     write(name, lods, size); print(name, [len(l[5]) for l in lods], flush=True)

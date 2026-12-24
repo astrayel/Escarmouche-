@@ -72,7 +72,7 @@ def roof(name, mat, st):
     S = Sculpt((-1.5,-.75,-.4), (1.5,2.7,3.75), .024); g = np.random.default_rng(4); an = np.arctan2(RISE, 3); sl = np.hypot(3, RISE)+.45; C = blasts((-.3,1.0,1.7,.85),(.9,2.0,.3,.45)) if st else None; cut2 = None if C is None else (lambda x, y, z: C(x, y, z)+.4)
     with S.at((0,RISE,0), an):
         S.cut = cut2; [S.box((x,-.1,sl/2), (.05,.08,sl/2), 'beam', r=.01) for x in np.arange(-1.333,1.4,.6667)]; S.cut = C; S.box((0,0,sl/2), (1.4,.022,sl/2), 'beam', r=.006); S.cut = None; nr = 13
-        if mat == 'iron': S.cut = C; S.put(lambda x, y, z: np.maximum(np.abs(y-.06-.022*np.sin(x*31.416))-.014, np.abs(z-sl/2)-sl/2-.02)*.8, (-1.4,0,-.05), (1.4,.12,sl+.05), 'iron'); S.cut = None; [S.ell((x,.09,z), (.018,)*3, 'rust') for x in np.arange(-1.35,1.4,.2) for z in np.arange(.2,sl,.7)]
+        if mat == 'iron': S.cut = C; S.put(lambda x, y, z: np.maximum(np.maximum(y-.074-.022*np.sin(x*31.416), .005-y), np.abs(z-sl/2)-sl/2-.02)*.8, (-1.4,0,-.05), (1.4,.12,sl+.05), 'iron'); S.cut = None; [S.ell((x,.09,z), (.018,)*3, 'rust') for x in np.arange(-1.35,1.4,.2) for z in np.arange(.2,sl,.7)]
         else:
             ms = {'tile':['tile','tile','tile2','tile3'], 'slate':['slate','slate','slate2']}[mat]
             for r in range(nr):

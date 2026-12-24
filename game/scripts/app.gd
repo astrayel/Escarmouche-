@@ -42,7 +42,7 @@ func key(a: String) -> int: return int(opt.keys.get(a, KEYS[a]))
 func label(a: String) -> String: return key_name(key(a))
 func key_name(k: int) -> String:
 	if k == 0: return "—"
-	var l := DisplayServer.keyboard_get_label_from_physical(k) if DisplayServer.get_name() != "headless" else k; return OS.get_keycode_string(l if l else k)
+	var l := DisplayServer.keyboard_get_label_from_physical(k) if k > KEY_SPACE and k < 127 and DisplayServer.get_name() != "headless" else k; return OS.get_keycode_string(l if l else k)
 func action(e: InputEventKey) -> String:
 	for a in KEYS:
 		if key(a) == e.physical_keycode: return a

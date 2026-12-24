@@ -63,13 +63,13 @@ static func names() -> Array:
 
 ## Crée tous les MultiMesh sous `root`.
 static func batches(core: Object, root: Node, detail: float) -> void:
-	bones("foot"); core.set_tables(JSON.stringify(info))
+	bones("foot"); core.set_tables(FileAccess.get_file_as_string(DIR + "anims.json"))  # texte brut : JSON.stringify changerait les entiers en flottants
 	for n: String in names():
 		if n.begins_with("grass"): continue
 		var ms: Array = mesh(n)[0]; var unit := not rig(n).is_empty(); var d := []
 		if n.begins_with("tree"): d = [70., 600.]
 		elif n in ["mine", "grenade", "bomb"]: d = [90., 90.]
-		elif unit: d = [42., 95., 420.]
+		elif unit: d = [58., 125., 420.] if rig(n)[0] in ["foot", "horse"] else [110., 190., 420.]
 		else: d = [62., 600.]
 		_add(core, root, n, ms, d.map(func(v): return v * detail if v < 400. else v), func(l): return material(n, l), ms[0].get_aabb().size.length())
 	var q := QuadMesh.new(); q.size = Vector2(2, 2)

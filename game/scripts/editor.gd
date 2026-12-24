@@ -14,7 +14,7 @@ func _build() -> void:
 	for c: String in ["RELIEF", "SOIL", "NATURE", "BUILDINGS", "WORKS", "RULES", "ERASE"]:
 		b.add_child(App.text("ED_" + c, 15, App.GOLD)); var g := GridContainer.new(); g.columns = 2; b.add_child(g); var l: Array = range(9).map(func(i): return [G[i], i]) if c == "SOIL" else ([["ERASER", 5]] if c == "ERASE" else T[c])
 		for t in l: var q := App.button("ED_" + t[0], func(): tool = [c, t[1]]; _props(), 118); q.toggle_mode = true; q.button_group = bg; q.add_theme_font_size_override("font_size", 13); g.add_child(q); if c == "RELIEF" and t[1] == 0: q.set_pressed_no_signal(true)
-	v.add_child(HSeparator.new()); v.add_child(props); note = App.text("", 14, Color("ffb08a")); note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(note)
+	v.add_child(HSeparator.new()); v.add_child(props); note = App.text("", 14, Color.WHITE); note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(note)
 	for r in [["ED_UNDO", _undo], ["ED_CHECK", _check], ["SAVE", _save], ["ED_TEST", _test], ["QUIT_MENU", _quit]]: v.add_child(App.button(r[0], r[1]))
 	_props()
 func _props() -> void:
@@ -29,7 +29,7 @@ func _props() -> void:
 func _push() -> void: undo.append(core.ed_bytes()); dirty = true; if undo.size() > 40: undo.pop_front()
 func _undo() -> void:
 	if undo: core.ed_open(undo.pop_back()); w.refresh_ground(); _marks()
-func _check() -> void: var l: PackedStringArray = core.ed_check(); note.text = tr("CHK_OK") if l.is_empty() else "\n".join(Array(l).map(func(k): return "• " + tr(k)))
+func _check() -> void: var l: PackedStringArray = core.ed_check(); note.modulate = Color("9fe08a") if l.is_empty() else Color("ffb08a"); note.text = tr("CHK_OK") if l.is_empty() else "\n".join(Array(l).map(func(k): return "• " + tr(k)))
 func _path() -> String: return "user://maps/%s.rtsmap" % App.clean(name_ed.text)
 func _save() -> void: _check(); var f := FileAccess.open(_path(), FileAccess.WRITE); if f: f.store_buffer(core.ed_bytes()); f.close(); dirty = false; note.text += "\n" + tr("SAVED") + " : " + name_ed.text
 func _test() -> void:
@@ -61,7 +61,7 @@ func _paint(g: Vector3) -> void:
 		_:
 			var step := 2.1 if tool[1] in [10, 11, 12] else INF; if last != Vector3.INF and g.distance_to(last) < step: return
 			var a := rot; if last != Vector3.INF: a = atan2(g.x - last.x, g.z - last.z) - PI / 2
-			last = g; var h: bool = tool[0] == "BUILDINGS"; var ok: bool = core.ed_add(tool[1], g.x, g.z, a, (opt.len | opt.floors << 4) if h else (opt.spans if tool[1] == 40 else 3), (opt.skin | opt.roof << 4) if h else 0); note.text = "" if ok else tr("ED_BAD"); core.ed_refresh(); _marks()
+			last = g; var h: bool = tool[0] == "BUILDINGS"; var ok: bool = core.ed_add(tool[1], g.x, g.z, a, (opt.len | opt.floors << 4) if h else (opt.spans if tool[1] == 40 else 3), (opt.skin | opt.roof << 4) if h else 0); note.modulate = Color("ffb08a"); note.text = "" if ok else tr("ED_BAD"); core.ed_refresh(); _marks()
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_LEFT:

@@ -130,7 +130,7 @@ func snap_cam(p: Vector3) -> void: focus = p; _focus = p; _dist = dist; _yaw = y
 ## Avion et bombes : purement visuels, calés sur les impacts calculés par la simulation (9 bombes, 5 m et 3 ticks d'écart).
 func _strike(e: PackedFloat32Array) -> void:
 	var one := func(n: String) -> MultiMeshInstance3D:
-		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = Assets.mesh(n)[0][0]; mm.instance_count = 1; mm.set_instance_color(0, Color(.35, .33, .2, 0)); var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.material_override = Assets.material(n, 0); add_child(i); return i
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = Assets.mesh(n)[0][0]; mm.instance_count = 1; mm.set_instance_transform(0, Transform3D.IDENTITY); mm.set_instance_color(0, Color(.35, .33, .2, 0)); var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.material_override = Assets.material(n, 0); add_child(i); return i
 	planes.append({"n": one.call("plane"), "b": range(9).map(func(_i): return one.call("bomb")), "p": Vector3(e[2], e[3], e[4]), "a": e[5], "t": -e[6]})
 func _fly(dt: float) -> void:
 	for q in planes:

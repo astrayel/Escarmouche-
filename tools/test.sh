@@ -8,5 +8,5 @@ cargo build --release -p bridge && mkdir -p game/bin && cp target/release/libbri
 run() { XDG_DATA_HOME="$T/$1" timeout 150 godot --headless --path game -- --essai "$2" "$3" > "$T/$1.log" 2>&1; }
 for p in menus armee base editeur; do run $p res://tests/parcours.gd partie=$p & done; wait
 for p in hote client; do run $p res://tests/lan.gd role=$p & done; wait
-for l in "$T"/*.log; do echo "== $(basename "$l" .log)"; grep -E "^(ok|ECHEC|RESULTAT|tick)|SCRIPT ERROR" "$l"; grep -q "RESULTAT OK" "$l" && ! grep -q "SCRIPT ERROR" "$l" || bad=1; done
+for l in "$T"/*.log; do echo "== $(basename "$l" .log)"; grep -E "^(ok|ECHEC|RESULTAT|tick)|SCRIPT ERROR" "$l"; grep -q "RESULTAT OK" "$l" && ! grep -Eq "SCRIPT ERROR|commande :|tables d.animation" "$l" || bad=1; done
 exit $bad

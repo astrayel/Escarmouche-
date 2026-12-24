@@ -55,7 +55,8 @@ func say(t: String, c := App.INK) -> void:
 	var tw := l.create_tween(); tw.tween_interval(7.); tw.tween_property(l, "modulate:a", 0., 1.); tw.tween_callback(l.queue_free)
 
 func _refresh() -> void:
-	hud = JSON.parse_string(core.hud()); mm.zones = hud.zones; mm.blips = core.blips(); var s := int(hud.tick) / 20; var me := mine()
+	var h: Dictionary = JSON.parse_string(core.hud()); if h.is_empty(): return
+	hud = h; mm.zones = hud.zones; mm.blips = core.blips(); var s := int(hud.tick) / 20; var me := mine()
 	lab.time.text = "%d:%02d" % [s / 60, s % 60] + ("" if hud.minutes == 0 else " / %d" % hud.minutes); lab.pop.text = ("%d / %d" % [hud.pop, hud.popmax] if hud.mode == 1 else str(int(hud.pop))) if me else str(int(hud.players.reduce(func(a, p): return a + p.pop, 0)))
 	if hud.mode == 1: lab.supply.text = str(int(hud.res[0])); lab.fuel.text = str(int(hud.res[1]))
 	lab.air.text = "—" if not me else ("%d s" % hud.air_in if hud.air_in > 0 else (tr("READY") if hud.mode == 1 else "×%d" % maxi(0, hud.air_left))); var own: int = hud.zones.filter(func(z): return z[3] == hud.team and me).size(); lab.zone.text = "%d / %d" % [own, hud.zones.size()]

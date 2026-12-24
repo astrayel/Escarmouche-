@@ -9,7 +9,7 @@ static func make(host: Node) -> void:
 	var e := Environment.new(); e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("a5b4cc"); e.ambient_light_energy = .7; e.tonemap_mode = Environment.TONE_MAPPER_ACES; cam.environment = e
 	var mi := MultiMeshInstance3D.new(); vp.add_child(mi); Assets.bones("foot")
 	for u in Rules.units.size():
-		var n: String = ClassDB.class_call_static("Core", "model_of", u, 0); var ms: ArrayMesh = Assets.mesh(n)[0][0]; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms; mm.instance_count = 1; mm.set_instance_color(0, Color(.16, .34, .78, 0)); var fr := 0
+		var n: String = ClassDB.class_call_static("Core", "model_of", u, 0); var ms: ArrayMesh = Assets.mesh(n)[0][0]; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms; mm.instance_count = 1; mm.set_instance_transform(0, Transform3D.IDENTITY); mm.set_instance_color(0, Color(.16, .34, .78, 0)); var fr := 0
 		if u < 7 and u > 0: fr = int(Assets.info.foot.clips.aim[0])
 		elif u == 8: fr = int(Assets.info.horse.clips.ridle[0])
 		mm.set_instance_custom_data(0, Color(fr, fr, 0, 0)); mi.multimesh = mm; mi.material_override = Assets.material(n, 0)

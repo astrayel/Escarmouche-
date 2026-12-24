@@ -16,6 +16,7 @@ func _ready() -> void:
 	for u in OS.get_cmdline_user_args():
 		if u.begins_with("photos="): dir = u.trim_prefix("photos=")
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
+	if DisplayServer.get_name() == "headless": get_window().size = Vector2i(1280, 720)
 	await wait(1)
 	for p in ["menus", "armee", "base", "editeur"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
@@ -30,18 +31,18 @@ func begin(mode: int, map: int, size := 150) -> Game:
 func armee() -> void:
 	var g := await begin(0, 1); await shot("depart"); var all: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); ok(all.size() > 100, "armée : %d unités" % all.size()); g._set_sel(PackedInt64Array([all[0]]), false); var one := g.sel.size(); g._set_sel(g.core.squad_of(g.sel), false); ok(g.sel.size() > one, "escouade complétée : %d" % g.sel.size())
 	var r := g.w.get_viewport().get_visible_rect(); click(r.size * .2, MOUSE_BUTTON_LEFT, r.size * .8); ok(g.sel.size() > 5, "cadre de sélection : %d" % g.sel.size()); await shot("selection")
-	g._set_sel(all, false); var c0: Vector3 = g.core.centroid(all); var goal := Vector3(g.w.size.x / 2., 0, g.w.size.y / 2.); g._order(Game.O.AMOVE, goal); var t := tick(); await until(func(): return tick() > t + 60); ok(g.core.centroid(all).distance_to(c0) > 3., "l'armée avance de %.1f m" % g.core.centroid(all).distance_to(c0))
+	g._set_sel(all, false); var c0: Vector3 = g.core.centroid(all); var goal := Vector3(g.w.size.x / 2., 0, g.w.size.y / 2.); g._order(Game.O.AMOVE, goal); var t := tick(); Bench.skip(g.core, g.w, t + 60); ok(g.core.centroid(all).distance_to(c0) > 3., "l'armée avance de %.1f m" % g.core.centroid(all).distance_to(c0))
 	for k in [KEY_Z, KEY_X, KEY_C, KEY_E, KEY_R]: var e := InputEventKey.new(); e.physical_keycode = k; e.pressed = true; g._unhandled_input(e)
-	g.mode = "air"; click(r.size * .5, MOUSE_BUTTON_LEFT, r.size * .6); g.core.set_speed(6.); t = tick(); await until(func(): return tick() > t + 700); ok(g.hud.air_left < 3, "frappe aérienne lancée"); g.core.set_speed(1.); g.w.snap_cam(g.core.centroid(g.core.gather(Game.ANY, 2, 0))); await wait(3); await shot("bataille")
+	Bench.skip(g.core, g.w, 620); g.mode = "air"; click(r.size * .5, MOUSE_BUTTON_LEFT, r.size * .6); t = tick(); Bench.skip(g.core, g.w, t + 900); g._refresh(); ok(g.hud.air_left < 3, "frappe aérienne lancée"); g.core.set_speed(1.); g.w.snap_cam(g.core.centroid(g.core.gather(Game.ANY, 2, 0))); await wait(3); await shot("bataille")
 	var t1 := tick(); g._save(); var f: String = App.files("user://saves", ".sauv").reduce(func(a, b): return b if a == "" or FileAccess.get_modified_time(b) >= FileAccess.get_modified_time(a) else a, ""); g._replay("test"); await wait(3); main.menu(); await wait(2)
 	var s := App.read(f); ok(s.size() > 1000, "sauvegarde %d Ko" % (s.size() / 1024)); ok(main.core.load(s), "rechargement"); main.game(main.core.saved_marks()); ok(await until(func(): return tick() > t1 + 10, 20.), "reprise au tick %d" % tick()); await wait(2); await shot("recharge"); DirAccess.remove_absolute(f)
-	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); main.core.set_speed(8.); ok(await until(func(): return tick() > 200, 30.), "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true
+	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); Bench.skip(main.core, main.screen.w, 220); ok(tick() > 200, "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true
 func base() -> void:
 	var g := await begin(1, 2); g._detail(); g._refresh(); var hq: int = int(g.hud.own[0][0]); g.bld = hq; g._detail(); ok(g.cards[0].f == "make:0", "grille du QG : " + g.cards[0].f); g._card(1); ok(await until(func(): return JSON.parse_string(g.core.detail([], hq)).b.queue.size() > 0, 5.), "production lancée"); await shot("qg")
 	var h: Vector3 = g.core.home(); var put := Vector3.INF
 	for i in 400:
 		var p := h + Vector3(randf_range(-40, 40), 0, randf_range(-40, 40)); if put == Vector3.INF and g.core.can_place(1, p.x, p.z, 0): put = p
-	ok(put != Vector3.INF, "emplacement trouvé"); g.core.cmd(JSON.stringify({"Build": {"def": 1, "x": put.x, "y": put.z, "rot": 0}})); g.core.set_speed(8.); ok(await until(func(): return JSON.parse_string(g.core.hud()).own.size() > 1 and JSON.parse_string(g.core.hud()).own[1][2], 20.), "caserne construite")
+	ok(put != Vector3.INF, "emplacement trouvé"); g.core.cmd(JSON.stringify({"Build": {"def": 1, "x": put.x, "y": put.z, "rot": 0}})); Bench.skip(g.core, g.w, tick() + 600); g._refresh(); ok(g.hud.own.size() > 1 and g.hud.own[1][2], "caserne construite")
 	var a: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); var c: Vector3 = g.core.centroid(a); g.lground = c + Vector3(3, 0, 6); g.mode = "def:0"; for p in g._line(c + Vector3(15, 0, 6)): g.core.cmd(JSON.stringify({"Defense": {"k": 0, "x": p[0].x, "y": p[0].z, "rot": 0}}))
 	g.mode = "bmenu"; g.core.set_speed(1.); await wait(4); g.w.dist = 34.; g.w.snap_cam(put); await shot("base"); g._menu(); await wait(2); await shot("pause"); g._close(); g.core.cmd("\"Surrender\""); ok(await until(func(): return g.ended, 10.), "fin de partie"); await shot("fin"); done = true
 func editeur() -> void:

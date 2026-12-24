@@ -331,7 +331,7 @@ impl World {
     }
     fn crater(&mut self, x: i32, y: i32, r: i32) {
         let q = r * 3 / 2; let w1 = self.w + 1;
-        for vy in ((y - q) / M).max(0)..=((y + q) / M + 1).min(self.h) { for vx in ((x - q) / M).max(0)..=((x + q) / M + 1).min(self.w) { let l = dist(vx * M, vy * M, x, y); let i = (vy * w1 + vx) as usize; let dz = if l < r { -(((r - l) as i64 * 60 / M as i64) as i32) - 8 } else if l < q { 14 * (q - l) / (q - r) } else { 0 }; let o = self.map.height[i] as i32; self.height[i] = (self.height[i] as i32 + dz).clamp(o - 170, o + 40) as i16; if l < r { if let Some(c) = self.cell(vx * M, vy * M) { self.cover[c] = self.cover[c].max(38); } } } }
+        for vy in ((y - q) / M).max(0)..=((y + q) / M + 1).min(self.h) { for vx in ((x - q) / M).max(0)..=((x + q) / M + 1).min(self.w) { let l = dist(vx * M, vy * M, x, y); let i = (vy * w1 + vx) as usize; let dz = if l < r { -(((r - l) as i64 * 60 / M as i64) as i32) - 8 } else if l < q { 14 * (q - l) / (q - r) } else { 0 }; let o = self.map.height[i] as i32; self.height[i] = (self.height[i] as i32 + dz).clamp((o - 170).max(WATER + 12).min(o), o + 40) as i16; if l < r { if let Some(c) = self.cell(vx * M, vy * M) { self.cover[c] = self.cover[c].max(38); } } } }
         self.ev.push(Ev::Crater { x, y, r });
     }
     fn damage_elem(&mut self, b: u32, i: usize, v: i32, _p: u8) { let e = &mut self.buildings[b as usize - 1].elems[i]; if e.st == 2 || v <= 0 { return; } e.hp = (e.hp as i32 - v).max(0) as i16; let st = if e.hp == 0 { 2 } else if e.hp * 3 < e.max * 2 { 1 } else { 0 }; if st != e.st { e.st = st; self.ev.push(Ev::Elem { b, e: i as u16, dead: st == 2 }); } }
