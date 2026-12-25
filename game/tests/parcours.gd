@@ -4,7 +4,7 @@ var main: Node; var dir := ""; var fails := 0; var only := ""; var done := false
 func ok(c: bool, m: String) -> void: print(("ok    " if c else "ECHEC ") + m); fails += int(not c)
 func wait(n: int) -> void: for i in n: await get_tree().process_frame
 func shot(n: String) -> void:
-	if dir: await wait(2); await RenderingServer.frame_post_draw; get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, n])
+	if dir: RenderingServer.render_loop_enabled = true; await wait(2); await RenderingServer.frame_post_draw; RenderingServer.render_loop_enabled = false; get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, n])
 func until(f: Callable, s := 40.) -> bool:
 	var t := Time.get_ticks_msec(); while not f.call(): await get_tree().process_frame; if Time.get_ticks_msec() - t > s * (9000 if dir else 1000): return false
 	return true
@@ -14,7 +14,7 @@ func click(p: Vector2, b := MOUSE_BUTTON_LEFT, to := Vector2.INF) -> void:
 func at(g: Game, p: Vector3) -> Vector2: return g.w.cam.unproject_position(Vector3(p.x, g.core.ground_y(p.x, p.z), p.z))
 func _ready() -> void:
 	for u in OS.get_cmdline_user_args():
-		if u.begins_with("photos="): dir = u.trim_prefix("photos=")
+		if u.begins_with("photos="): dir = u.trim_prefix("photos="); RenderingServer.render_loop_enabled = false
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if DisplayServer.get_name() == "headless": get_window().size = Vector2i(1280, 720)
 	await wait(1)
@@ -57,10 +57,13 @@ func armee() -> void:
 	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); Bench.skip(main.core, main.screen.w, 220); ok(tick() > 200, "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true
 ## Ordres récents, sauvegarde automatique, entraînement.
 func recents() -> void:
-	var g := await begin(0, 1, 200); var k := func(n: int) -> PackedInt64Array: return PackedInt64Array(Array(g.core.gather(Game.ANY, 2, 0)).filter(func(i): return JSON.parse_string(g.core.detail(PackedInt64Array([i]), 0)).kinds[0][0] == n))
+	var g := await begin(0, 1, 200); var k := func(n: int) -> PackedInt64Array: return PackedInt64Array(Array(g.core.gather(Game.ANY, 2, 0)).filter(func(i): var d: Array = JSON.parse_string(g.core.detail(PackedInt64Array([i]), 0)).kinds; return d.size() > 0 and d[0][0] == n))
 	ok(k.call(23).size() > 0, "pièce antiaérienne présente"); var c: Vector3 = g.core.centroid(g.core.gather(Game.ANY, 2, 0)); var r := g.w.get_viewport().get_visible_rect().size
 	g._set_sel(k.call(1).slice(0, 24), false); await wait(12); ok(g.cards[14].f == "dig" and g.cards[15].f == "mute", "nouveaux ordres dans la grille"); g._card(15); Bench.skip(g.core, g.w, tick() + 10); g._detail(); await wait(14); g._detail(); ok(int(g.det.mute) == g.sel.size(), "tir retenu : %d" % g.det.mute); g._card(15)
-	g.w.dist = 30.; g.w.snap_cam(c); g._card(14); ok(g.mode == "dig", "mode tranchée"); click(r * .5, MOUSE_BUTTON_LEFT, r * Vector2(.5, .35)); Bench.skip(g.core, g.w, tick() + 900); g.core.set_speed(1.); g.w.snap_cam(g.core.centroid(g.sel)); await wait(4); await shot("tranchee")
+	var grid: Array = range(1600).map(func(i): return c + Vector3(i % 40 * 2 - 40, 0, i / 40 * 2 - 40)); var free := func(p: Vector3) -> bool: return range(9).all(func(i): return g.core.pick(p + Vector3(i % 3 * 6 - 6, 60, i / 3 * 6 - 6), Vector3.DOWN, false).t in ["ground", "unit"])
+	var spots := grid.filter(free); spots.sort_custom(func(a, b): return a.distance_to(c) < b.distance_to(c)); ok(spots.size() > 0, "terrain libre : %d points" % spots.size()); c = spots[0]
+	g.w.dist = 30.; g.w.snap_cam(c); await wait(2); g._card(14); ok(g.mode == "dig", "mode tranchée"); var h := grid.map(func(p): return g.core.ground_y(p.x, p.z)); click(r * .5, MOUSE_BUTTON_LEFT, r * Vector2(.5, .35)); Bench.skip(g.core, g.w, tick() + 900); g.core.set_speed(1.)
+	var dug := range(1600).filter(func(i): return g.core.ground_y(grid[i].x, grid[i].z) < h[i] - .5); ok(dug.size() > 3, "tranchée creusée : %d points" % dug.size()); g.w.refresh_ground(); g.w.dist = 18.; g.w.snap_cam(c); await wait(4); await shot("tranchee")
 	g._set_sel(k.call(5), false); await wait(14); g._detail(); ok(int(g.det.smk) > 0, "fumigènes : %d" % g.det.smk); g._card(13); g.w.snap_cam(g.core.centroid(g.sel)); await wait(2); click(r * Vector2(.5, .3)); Bench.skip(g.core, g.w, tick() + 260); g.core.set_speed(1.); g._detail(); await wait(4); ok(int(g.det.smk) < 40, "fumée lancée, reste %d" % g.det.smk); await shot("fumee")
 	var fl: PackedInt64Array = k.call(23); g.w.dist = 16.; g.w.snap_cam(g.core.centroid(PackedInt64Array([fl[0]]))); await wait(3); await shot("dca"); g._set_sel(fl, false); g._card(12); Bench.skip(g.core, g.w, tick() + 20); g._save(); g.t_auto = 1e4; g._autosave(.1); await wait(20); ok(App.files("user://saves", "1.sauv").any(func(f): return tr("AUTOSAVE") in f), "sauvegarde automatique")
 	var c2: Object = main.core; c2.quit(); main.tutorial(); await wait(3); g = main.screen; var t: Tuto = g.ui.get_children().filter(func(n): return n is Tuto)[0]; ok(t.i == 0, "entraînement ouvert"); await shot("tutoriel"); g.w.focus += Vector3(20, 0, 0); g.w.dist += 20.; await wait(2); ok(t.i == 1, "consigne validée"); g.core.cmd(JSON.stringify({"Ready": {"on": true}})); ok(await until(func(): return t.i >= 3, 15.), "consignes suivantes : %d" % t.i); done = true
