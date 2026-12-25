@@ -81,7 +81,7 @@ def main():
         for ph, t, p, *d in ps:
             B, R, piv, mv = horse(ph, t, *d); J = solve('rifle', sabre=bool(sb), **{k: v for k, v in p.items() if v is not None})['bones']; J = {b: (R@r, R@(o-piv)+piv+mv) for b, (r, o) in J.items()}; rows.append(rel({**J, **B}, {**solve('rifle', sabre=bool(sb), **RBIND)['bones'], **H0}, 31))
     save_tab('horse', rows, clips, 31, meta)
-    for n, wh in (('tank', [(.29, -1.45+i*.48) for i in range(7)]+[(.76,1.93),(.72,-1.78)]), ('truck', [(.5,z) for z in (1.75,-.95,-2.05)]), ('acar', [(.5,1.45),(.5,-1.3)]), ('ltank', [(.25,-1.0+i*.4) for i in range(6)]+[(.74,1.36),(.56,-1.4)]), ('htank', [(.31,-2.1+i*.5) for i in range(9)]+[(1.2,2.7),(1.12,-2.68)]), ('gun', [(.56,0)]), ('atgun', [(.42,0)]), ('sidecar', [(.34,.95),(.34,-.75),(.34,-.35)]+[(0,0)]*30)):
+    for n, wh in (('tank', [(.29, -1.45+i*.48) for i in range(7)]+[(.76,1.93),(.72,-1.78)]), ('truck', [(.5,z) for z in (1.75,-.95,-2.05)]), ('acar', [(.5,1.45),(.5,-1.3)]), ('ltank', [(.25,-1.0+i*.4) for i in range(6)]+[(.74,1.36),(.56,-1.4)]), ('htank', [(.31,-2.1+i*.5) for i in range(9)]+[(1.2,2.7),(1.12,-2.68)]), ('gun', [(.56,0)]), ('atgun', [(.42,0)]), ('flak', [(.36,-.1)]), ('sidecar', [(.34,.95),(.34,-.75),(.34,-.35)]+[(0,0)]*30)):
         rows = []
         for f in range(16): rows.append(rel({**{0:(np.eye(3),A((0,0,0.))), 1:(np.eye(3),A((0,0,0.)))}, **{2+i:(euler(f/16*2*np.pi*(y > 0)), A((0,y,z))) for i, (y, z) in enumerate(wh)}}, {i:(np.eye(3), A((0,*((0,0.) if i < 2 else wh[i-2])))) for i in range(2+len(wh))}, 2+len(wh)))
         save_tab(n, rows, {'roll':[0,16]}, 2+len(wh), meta)

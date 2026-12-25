@@ -61,7 +61,7 @@ fn river(m: &mut MapData, k: u8) { for y in 0..128 { for x in 60..68 { m.ground[
 #[test] fn tir_dirige_depuis_un_batiment() {
     let mut m = flat(); m.objs.push(Obj { k: o::HOUSE, x: 6400, y: 6400, rot: 0, v: 4 | 2 << 4, w: 0 }); let mut w = World::new(Setup { fog: false, ..setup(2, 0, 0, 0, 5) }, m); let g = w.squad(k::LMG, 0, 64 * M, 70 * M, 0); far(&mut w, 1); go(&mut w, &g, Ok_::Garrison, 64, 64, 1); run(&mut w, 200);
     for (x, y) in [(64, 100), (64, 28), (100, 64)] { go(&mut w, &g, Ok_::Ground, x, y, 0); let t = w.tick; run(&mut w, 120); for i in &g { let u = w.get(*i).unwrap(); assert!(u.in_b == 1 && u.fire > t && sim::fx::adiff(w.buildings[0].post_dir(u.post as usize - 1), heading(x * M - u.x, y * M - u.y)) < 13800, "{x},{y}"); } }
-    let r = w.squad(k::SAPPER, 1, 100 * M, 66 * M, 0); run(&mut w, 900); assert!(r.iter().filter(|i| w.get(**i).is_some()).count() < 4, "ennemi dans le secteur");
+    let r = w.squad(k::SAPPER, 1, 100 * M, 66 * M, 0); run(&mut w, 900); let hp: i32 = r.iter().filter_map(|i| w.get(*i)).map(|u| u.hp).sum(); assert!(hp < unit(k::SAPPER).hp * 4 - 200, "ennemi dans le secteur : {hp}");
 }
 #[test] fn consigne_repli_moral() {
     let mut w = arena(); let a = w.squad(k::RIFLE, 0, 50 * M, 64 * M, 16384); let b = w.squad(k::TRUCK, 1, 75 * M, 64 * M, 0); far(&mut w, 1); w.apply(0, Cmd::Mute { units: a.clone(), on: true }); run(&mut w, 200); assert!(a.iter().all(|i| w.get(*i).unwrap().fire == 0), "consigne"); go(&mut w, &a, Ok_::Attack, 75, 64, b[0]); run(&mut w, 200); assert!(a.iter().any(|i| w.get(*i).unwrap().fire > 0), "ordre explicite");

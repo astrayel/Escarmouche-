@@ -8,7 +8,7 @@ func _ready() -> void:
 		while JSON.parse_string(c.lobby()).slots[1].kind != "Human" or not JSON.parse_string(c.lobby()).slots[1].ready: c.advance(.02); await get_tree().process_frame
 		print("démarrage : ", c.start(7))
 	else:
-		await get_tree().create_timer(1.).timeout; c.search(true); await get_tree().create_timer(1.5).timeout; var f: Array = JSON.parse_string(c.search(true)); print("découverte UDP : ", f.size(), " partie(s)"); print("connexion : '", c.join("127.0.0.1:47811", "Client"), "'")
+		await get_tree().create_timer(1.).timeout; c.search(true); await get_tree().create_timer(1.5).timeout; var f: Array = JSON.parse_string(c.search(true)); print("découverte UDP : ", f.size(), " partie(s)"); print("connexion : '", c.join("127.0.0.1:47811", "Client", 0), "'")
 	var on := false; var sent := false
 	while not on:
 		for n in c.advance(.02):
