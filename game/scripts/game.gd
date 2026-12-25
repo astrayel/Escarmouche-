@@ -1,16 +1,19 @@
 class_name Game
 extends Node
 ## Partie en cours : sélection, ordres, interface, sauvegarde, fin de partie.
-enum O { IDLE, MOVE, AMOVE, ATTACK, ATTACKB, GROUND, HOLD, PATROL, GARRISON, BOARD, UNLOAD, MINE, BRIDGE, CHARGE }
-const CARD := ["amove", "stop", "hold", "patrol", "ground", "unload", "mine", "charge", "detonate", "bridge", "form", "air"]
-const ORD := {"amove": O.AMOVE, "move": O.MOVE, "patrol": O.PATROL, "ground": O.GROUND, "mine": O.MINE, "bridge": O.BRIDGE, "hold": O.HOLD, "charge": O.CHARGE, "garrison": O.GARRISON, "attack": O.ATTACK}  # ordres visant un point
+enum O { IDLE, MOVE, AMOVE, ATTACK, ATTACKB, GROUND, HOLD, PATROL, GARRISON, BOARD, UNLOAD, MINE, BRIDGE, CHARGE, RETREAT, SMOKE, DIG }
+const CARD := ["amove", "stop", "hold", "patrol", "ground", "unload", "mine", "charge", "detonate", "bridge", "form", "air", "retreat", "smoke", "dig", "mute"]
+const ORD := {"amove": O.AMOVE, "move": O.MOVE, "patrol": O.PATROL, "ground": O.GROUND, "mine": O.MINE, "bridge": O.BRIDGE, "hold": O.HOLD, "charge": O.CHARGE, "garrison": O.GARRISON, "attack": O.ATTACK, "retreat": O.RETREAT, "smoke": O.SMOKE, "dig": O.DIG}  # ordres visant un point
 const FORMS := ["box", "line", "column"]
 const ANY: Array[Plane] = []
+const SELF := [O.HOLD, O.RETREAT]  # ordres sans point visé
+const AUTO := 3  # sauvegardes automatiques conservées
+signal ordered(k: int)
 var main: Node; var core: Object; var w: World3; var marks: PackedByteArray
 var sel := PackedInt64Array(); var bld := 0; var groups := {}; var form := 0; var mode := ""; var ghost := MeshInstance3D.new(); var flash := MeshInstance3D.new(); var rot := 0
 var hud := {}; var det := {}; var t_hud := 0.; var t_det := 0.; var frozen := false; var ended := false; var alert := Vector3.INF; var last_alert := -99.; var last_click := [0., "", -1]; var last_group := [0., -1]
 var press := Vector2.INF; var rpress := Vector2.INF; var rground := Vector3.ZERO; var lground := Vector3.ZERO; var pan := false; var over := false; var speed := 1.; var playing := false
-var ui := Control.new(); var box := Control.new(); var mm: Minimap; var cards := []; var log_box := VBoxContainer.new(); var chat := LineEdit.new(); var info := HBoxContainer.new(); var top := HBoxContainer.new(); var lab := {}; var veil: Control; var score: Control; var wait := Label.new(); var info_sig := ""; var bar_build: Button; var wheel := Wheel.new(); var rpick := {}; var rtime := 0.; var ready_box: VBoxContainer; var ready_btn: Button; var ready_txt: Label; var held := PackedFloat32Array(); var t_held := 0.; var hints := false; var take := PackedInt64Array(); var grab := false; var spin := 0.; var t_place := 0.  # pose libre : troupe visée, saisie en cours, rotation
+var ui := Control.new(); var box := Control.new(); var mm: Minimap; var cards := []; var log_box := VBoxContainer.new(); var chat := LineEdit.new(); var info := HBoxContainer.new(); var top := HBoxContainer.new(); var lab := {}; var veil: Control; var score: Control; var wait := Label.new(); var info_sig := ""; var bar_build: Button; var wheel := Wheel.new(); var rpick := {}; var rtime := 0.; var ready_box: VBoxContainer; var ready_btn: Button; var ready_txt: Label; var held := PackedFloat32Array(); var t_held := 0.; var hints := false; var take := PackedInt64Array(); var grab := false; var spin := 0.; var t_place := 0.; var t_auto := 0.; var n_auto := 0; var task := -1; var last_rout := -99.  # pose libre : troupe visée, saisie en cours, rotation
 
 func _init(m: Node, k: PackedByteArray) -> void: main = m; core = m.core; marks = k
 func mine() -> bool: return hud.get("me", 255) < 8 and not core.watching()
@@ -38,7 +41,7 @@ func _build_ui() -> void:
 		bar_build = App.button("", func(): _build_menu()); bar_build.toggle_mode = true; bar_build.focus_mode = Control.FOCUS_NONE; v.add_child(bar_build)
 		if hud.players.filter(func(p): return p.team == hud.team).size() > 1: v.add_child(App.button("ALLIES", _allies))
 		v.add_child(g)
-		for i in 12:
+		for i in CARD.size():
 			var b := Button.new(); b.custom_minimum_size = Vector2(64, 60); b.focus_mode = Control.FOCUS_NONE; b.clip_contents = true; b.pressed.connect(func(): _card(i)); b.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT and bld: core.cmd(JSON.stringify({"Cancel": {"b": bld}})))
 			var gl := Glyph.new("", 30); gl.set_anchors_preset(Control.PRESET_FULL_RECT); gl.offset_top = 6; gl.offset_bottom = -12; var ic := TextureRect.new(); ic.set_anchors_preset(Control.PRESET_FULL_RECT); ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.tooltip_auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED; var l := App.text("", 12, App.GOLD, true); l.position = Vector2(5, 2); var c := App.text("", 11, App.INK); c.set_anchors_preset(Control.PRESET_BOTTOM_WIDE); c.offset_top = -17; c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -54,7 +57,7 @@ func _ready_ui() -> void:
 	var p := _panel(Control.PRESET_CENTER_TOP, 14); p.offset_top = 74; p.offset_bottom = 74; ready_box = VBoxContainer.new(); p.add_child(ready_box); var t := App.text("DEPLOY", 24, App.GOLD, true); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; ready_box.add_child(t); var d := App.text("DEPLOY_TIP", 15); d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; ready_box.add_child(d)
 	ready_txt = App.text("", 15, App.DIM); ready_txt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; ready_box.add_child(ready_txt); ready_btn = App.button("BE_READY", func(): core.cmd(JSON.stringify({"Ready": {"on": not hud.ready}}))); ready_btn.custom_minimum_size = Vector2(300, 52); ready_btn.add_theme_font_size_override("font_size", 24); ready_btn.focus_mode = Control.FOCUS_NONE; ready_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; ready_box.add_child(ready_btn)
 func _deploying() -> void:
-	var on: bool = not hud.begun and not core.watching(); ready_box.get_parent().visible = on; w.zone(Vector3(hud.zone[0], 0, hud.zone[1]), hud.zone[2] if on and mine() else 0.); if not on: return
+	var on: bool = not hud.begun and not core.watching(); ready_box.get_parent().visible = on; w.zone(Vector3(hud.zone[0], 0, hud.zone[1]), hud.zone[2] if on and mine() else 0., hud.edge); if not on: return
 	ready_btn.visible = mine(); ready_btn.text = "NOT_READY" if hud.ready else "BE_READY"; var l: Array = hud.players.filter(func(p): return p.ai == 0).map(func(p): return p.name + ("  ✓" if p.ready else "  …")); ready_txt.text = "   ".join(l) + ("" if hud.left <= 0 else "     " + tr("DEPLOY_LEFT") % hud.left)
 func _allies() -> void:
 	var v := _window("ALLIES", 720); v.add_child(App.text("ALLIES_TIP", 14, App.DIM))
@@ -100,8 +103,8 @@ func _info() -> void:
 		for k in det.kinds: g.add_child(_pic(int(k[0]), str(int(k[1])), k[2], 66 if det.kinds.size() < 8 else 50, _keep.bind(int(k[0]))))
 		var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; info.add_child(v)
 		if det.kinds.size() == 1: v.add_child(App.text("U_" + Rules.units[int(det.kinds[0][0])].id, 18, App.GOLD, true))
-		for r in [["SUPP", det.supp, det.supp > 25], ["COVER", det.cover, det.cover > 10], ["INSIDE", det.inside, det.inside > 0], ["MINES", det.mines, det.mines > 0]]:
-			if r[2]: v.add_child(App.text(tr(r[0]) + " %d" % r[1], 14, Color("ff9a6a") if r[0] == "SUPP" else App.DIM))
+		for r in [["SUPP", det.supp, det.supp > 25], ["COVER", det.cover, det.cover > 10], ["INSIDE", det.inside, det.inside > 0], ["MINES", det.mines, det.mines > 0], ["MORALE", det.mor, det.mor < 75], ["ROUTED", det.rout, det.rout > 0], ["MUTED", det.mute, det.mute > 0]]:
+			if r[2]: v.add_child(App.text(tr(r[0]) + " %d" % r[1], 14, Color("ff9a6a") if r[0] in ["SUPP", "MORALE", "ROUTED"] else App.DIM))
 		if det.cap > 0: v.add_child(App.text(tr("CARGO") + " %d / %d" % [det.cargo, det.cap], 14, App.DIM))
 	else: info.add_child(App.text("NO_SEL" if mine() else "SPECTATE", 16, App.DIM))
 func _pic(k: int, t: String, hp: float, s: int, f: Callable) -> Button:
@@ -115,21 +118,22 @@ func _keep(k: int) -> void:
 
 ## Contenu de la grille : [identifiant, glyphe, unité, coût, actif, infobulle]
 func _cards() -> void:
-	var l := []; var b: Variant = det.get("b"); var ks: Array = det.get("kinds", []).map(func(k): return int(k[0])); var cost := func(c: Array) -> String: return str(int(c[0])) + ("+%d" % c[1] if c[1] > 0 else "")
+	var l := []; var tail := []; var b: Variant = det.get("b"); var ks: Array = det.get("kinds", []).map(func(k): return int(k[0])); var cost := func(c: Array) -> String: return str(int(c[0])) + ("+%d" % c[1] if c[1] > 0 else "")
 	if mode.begins_with("bmenu"):
 		if hud.mode == 1: for i in Rules.builds.size(): l.append(["build:%d" % i, "b%d" % i, -1, cost.call(Rules.builds[i].cost), true, tr("B_" + Rules.builds[i].id) + "\n" + tr("BD_" + Rules.builds[i].id)])
 		for i in 2: l.append(["def:%d" % i, "d%d" % i, -1, "×%d" % hud.kit if hud.kit > 0 else cost.call(Rules.defs[i].cost), hud.kit > 0 or hud.mode == 1, tr("D_" + Rules.defs[i].id)])
 	elif b != null:
 		if b.own and b.def != 255 and b.done >= 1.:
 			for k in Rules.made_at(int(b.def)): l.append(["make:%d" % k, "", k, cost.call(Rules.units[k].cost), true, Rules.tip(k)])
-		while l.size() < 9: l.append(["", "", -1, "", false, ""])
-		l.append(["evict", "unload", -1, "", b.mine, tr("O_unload")]); l.append(["cancel", "cancel", -1, "", not b.queue.is_empty(), tr("O_cancel")])
+		tail = [["", "", -1, "", false, ""], ["", "", -1, "", false, ""], 		["evict", "unload", -1, "", b.mine, tr("O_unload")], ["cancel", "cancel", -1, "", not b.queue.is_empty(), tr("O_cancel")]]
 	else:
-		for i in 11: var k: String = CARD[i]; l.append([k, "form_" + FORMS[form] if k == "form" else k, -1, "%d" % hud.charges.size() if k == "detonate" and hud.charges else "", not sel.is_empty() and (k not in ["mine", "charge"] or 6 in ks) and (k != "detonate" or not hud.charges.is_empty()) and (k != "bridge" or 12 in ks) and (k != "unload" or det.cap > 0 or det.inside > 0), tr("O_" + k)])
+		for i in 11: var k: String = CARD[i]; l.append([k, "form_" + FORMS[form] if k == "form" else k, -1, "%d" % hud.charges.size() if k == "detonate" and hud.charges else "", not sel.is_empty() and (k not in ["mine", "charge"] or 6 in ks) and (k != "detonate" or not hud.charges.is_empty()) and (k != "bridge" or 12 in ks or 6 in ks) and (k != "unload" or det.cap > 0 or det.inside > 0), tr("O_" + k)])
+		tail = [["retreat", "retreat", -1, "", not sel.is_empty(), tr("O_retreat")], ["smoke", "smoke", -1, "×%d" % det.smk if det.get("smk", 0) > 0 else "", det.get("smk", 0) > 0, tr("O_smoke")], ["dig", "dig", -1, "", ks.any(func(k): return Rules.units[k]["class"] == "foot"), tr("O_dig")], ["mute", "mute", -1, "", not sel.is_empty(), tr("O_mute")]]
 	while l.size() < 11: l.append(["", "", -1, "", false, ""])
-	l.append(["air", "air", -1, cost.call(Rules.all.airstrike.cost) if hud.mode == 1 else "", hud.air_in <= 0 and (hud.mode == 1 or hud.air_left > 0), tr("O_air")])
-	for i in 12:
-		var c: Dictionary = cards[i]; var e: Array = l[i]; var on: bool = e[0] != "" and mode == e[0]; var s := str(e) + str(on) + App.label("c%d" % i); if s == c.s: continue
+	l.append(["air", "air", -1, cost.call(Rules.all.airstrike.cost) if hud.mode == 1 else "", hud.air_in <= 0 and (hud.mode == 1 or hud.air_left > 0), tr("O_air")]); l.append_array(tail)
+	while l.size() < cards.size(): l.append(["", "", -1, "", false, ""])
+	for i in cards.size():
+		var c: Dictionary = cards[i]; var e: Array = l[i]; var on: bool = e[0] != "" and (mode == e[0] or e[0] == "mute" and det.get("mute", 0) > 0); var s := str(e) + str(on) + App.label("c%d" % i); if s == c.s: continue
 		c.s = s; c.f = e[0] if e[4] else ""; c.g.set_kind(e[1]); c.g.col = App.GOLD if on else App.INK; c.g.queue_redraw(); c.i.texture = Icons.tex.get(e[2]); c.c.text = e[3]; c.k.text = App.label("c%d" % i) if e[0] else ""; c.b.disabled = not e[4]; c.b.modulate.a = 1. if e[4] else (.45 if e[0] else .2); c.b.tooltip_text = e[5]
 	if bar_build: bar_build.visible = hud.mode == 1 or hud.kit > 0; bar_build.text = tr("BUILD" if hud.mode == 1 else "OBSTACLES") + " (" + App.label("build") + ")"; bar_build.set_pressed_no_signal(mode.begins_with("bmenu") or mode.begins_with("build") or mode.begins_with("def"))
 func _build_menu() -> void: mode = "" if mode == "bmenu" else "bmenu"; if hud.mode != 1 and hud.kit <= 0: mode = ""
@@ -140,6 +144,8 @@ func _card(i: int) -> void:
 		"stop": core.cmd(JSON.stringify({"Stop": {"units": sel}}))
 		"hold": _order(O.HOLD, core.centroid(sel), 0, q)
 		"form": form = (form + 1) % 3
+		"retreat": _order(O.RETREAT, core.centroid(sel), 0, q)
+		"mute": core.cmd(JSON.stringify({"Mute": {"units": sel, "on": det.get("mute", 0) * 2 < sel.size()}})); t_det = .1
 		"detonate": core.cmd("\"Detonate\"")
 		"evict": core.cmd(JSON.stringify({"Eject": {"id": bld}}))
 		"cancel": core.cmd(JSON.stringify({"Cancel": {"b": bld}}))
@@ -156,7 +162,7 @@ func _card(i: int) -> void:
 func _process(dt: float) -> void:
 	for n: Array in core.advance(0. if frozen else dt): _net(n)
 	if not is_inside_tree(): return
-	t_hud -= dt; t_det -= dt
+	t_hud -= dt; t_det -= dt; _autosave(dt)
 	if t_hud < 0.: t_hud = .15; _refresh()
 	if t_det < 0.: t_det = .2; _detail()
 	_scroll(dt); over = ui.get_viewport().gui_get_hovered_control() != null; var mp := w.get_viewport().get_mouse_position(); var pk := {}
@@ -187,9 +193,10 @@ func _wheel(p: Vector2, g: Vector3) -> void:
 	var ks: Array = det.get("kinds", []).map(func(k): return int(k[0])); var q := rpick; var bat: bool = q.get("t", "") == "building"; var l := [["move", "move", true], ["amove", "amove", true], ["attack", "attack", q.get("foe", false)], ["ground", "ground", true], ["garrison", "garrison", bat and not q.get("foe", false) and q.get("cap", 0) > 0], ["hold", "hold", true], ["patrol", "patrol", true], ["stop", "stop", true]]
 	if 6 in ks: l.append_array([["mine", "mine", true], ["charge", "charge", true]])
 	if hud.charges: l.append(["detonate", "detonate", true])
-	if 12 in ks: l.append(["bridge", "bridge", true])
+	if 12 in ks or 6 in ks: l.append(["bridge", "bridge", true])
 	if det.get("inside", 0) > 0 or det.get("cap", 0) > 0: l.append(["unload", "unload", true])
-	l.append(["form", "form_" + FORMS[(form + 1) % 3], true]); wheel.open(l, p, g); Snd.ui("click", -14.)
+	if det.get("smk", 0) > 0: l.append(["smoke", "smoke", true])
+	l.append(["retreat", "retreat", true]); l.append(["form", "form_" + FORMS[(form + 1) % 3], true]); wheel.open(l, p, g); Snd.ui("click", -14.)
 func _wheel_done() -> void:
 	var k := wheel.close(); var p := wheel.spot; if k == "": return
 	match k:
@@ -200,7 +207,10 @@ func _wheel_done() -> void:
 		_: _order(ORD[k], p, 0, Input.is_key_pressed(KEY_SHIFT))
 func _net(n: Array) -> void:
 	match n[0]:
-		"go": playing = true; wait.hide()
+		"go": playing = true; wait.hide(); App.opt.back = "" if hosting() else str(core.token()); App.store()
+		"start": _resume()
+		"seek": wait.text = "SEEKING"; wait.show()
+		"back": say(tr("BACK_IN") % n[1], Color("a8dc8a")); wait.visible = not playing
 		"chat": say(n[1] + " : " + n[2], App.GOLD)
 		"left": say(tr("LEFT") % n[1], Color("ff9a6a"))
 		"pause": wait.text = "PAUSED"; wait.visible = n[1] != "" and veil == null
@@ -217,6 +227,8 @@ func _react(evs: Array) -> void:
 			8: say(tr(["ZONE_LOST", "ZONE_WON", "ZONE_NEUTRAL"][int(e[1])]), Color("ff9a6a") if e[1] == 0 else Color("a8dc8a")); mm.ping(Vector3(e[2], 0, e[4]), Color("ffd76a")); alert = Vector3(e[2], 0, e[4])
 			9: if e[1]: say(tr("BUILT"), Color("a8dc8a"))
 			10: say(tr("MSG_%d" % e[1]), Color("a8dc8a") if e[1] == 5 else Color("ffb08a"))
+			13: if e[1]: say(tr("PLANE_DOWN"), App.GOLD)
+			15: if t - last_rout > 8.: last_rout = t; alert = Vector3(e[2], 0, e[4]); mm.ping(alert); say(tr("ROUTING") % tr("U_" + Rules.units[int(e[1])].id), Color("ff9a6a"))
 			11: say(tr("DEFEATED") % hud.players[int(e[1])].name, Color("ff9a6a"))
 func _cursor(p: Dictionary) -> void:
 	var c := Input.CURSOR_ARROW
@@ -245,8 +257,8 @@ func planes(r: Rect2) -> Array[Plane]:
 
 func _order(k: int, p: Vector3, id := 0, q := false, face := -999.) -> void:
 	if sel.is_empty() or not mine(): return
-	core.order(sel, k, p, id, q, form if form or face < -100. else 1, face); if k == O.IDLE: return
-	Snd.ui(("attack" if k in [O.ATTACK, O.ATTACKB, O.AMOVE, O.GROUND] else "order") + str(randi() % 3), -13.); if ok(p) and k != O.HOLD: _flash(p, Color("ff5a3c") if k in [O.ATTACK, O.ATTACKB, O.AMOVE, O.GROUND] else Color("8aff6a"))
+	core.order(sel, k, p, id, q, form if form or face < -100. else 1, face); ordered.emit(k); if k == O.IDLE: return
+	Snd.ui(("attack" if k in [O.ATTACK, O.ATTACKB, O.AMOVE, O.GROUND] else "order") + str(randi() % 3), -13.); if ok(p) and k not in SELF: _flash(p, Color("ff5a3c") if k in [O.ATTACK, O.ATTACKB, O.AMOVE, O.GROUND] else Color("8aff6a"))
 func _flash(p: Vector3, c: Color) -> void:
 	flash.visible = true; flash.position = Vector3(p.x, core.ground_y(p.x, p.z) + .15, p.z); var m: ShaderMaterial = flash.material_override; m.set_shader_parameter("c", c); flash.scale = Vector3.ONE * 1.6; var t := create_tween().set_parallel(); t.tween_property(flash, "scale", Vector3.ONE * .4, .4); t.tween_method(func(a): m.set_shader_parameter("c", Color(c, a)), 1., 0., .45)
 
@@ -292,7 +304,7 @@ func _left(e: InputEventMouseButton) -> void:
 				var p := _pick(e.position, true)
 				if p.get("foe", false): _order(O.ATTACK if p.t == "unit" else O.ATTACKB, lground, p.id, q)
 				else: _order(O.AMOVE, lground, 0, q, face)
-			"patrol", "ground", "mine", "bridge": _order(ORD[mode], lground, 0, q, face if mode in ["patrol", "mine"] else -999.)
+			"patrol", "ground", "mine", "bridge", "smoke", "dig": _order(ORD[mode], lground, 0, q, face if mode in ["patrol", "mine", "dig"] else -999.)
 			"charge": var p := _pick(e.position); _order(O.CHARGE, lground, p.id if p.t == "building" else 0, q)
 			"air": core.cmd(JSON.stringify({"Air": {"x": lground.x, "y": lground.z, "dir": int(fposmod(face if face > -100. else w.yaw + PI, TAU) / TAU * 65536) & 65535}}))
 			"build": core.cmd(JSON.stringify({"Build": {"def": int(mode.get_slice(":", 1)), "x": lground.x, "y": lground.z, "rot": posmod(rot, 4)}}))
@@ -334,7 +346,7 @@ func _right(e: InputEventMouseButton) -> void:
 	elif p.t == "unit" and p.own and p.kind == 11: _order(O.BOARD, pos, p.id, q)
 	elif p.t == "building" and p.foe: _order(O.ATTACKB, pos, p.id, q)
 	elif p.t == "building" and p.get("cap", 0) > 0: _order(O.GARRISON, pos, p.id, q)
-	elif ok(pos): _order(O.AMOVE if e.ctrl_pressed else O.MOVE, pos, 0, q)
+	elif ok(pos): _order((O.GROUND if det.get("inside", 0) >= sel.size() else O.AMOVE) if e.ctrl_pressed else O.MOVE, pos, 0, q)
 ## Emplacements d'une ligne de défenses entre l'appui et le relâchement.
 func _line(g: Vector3) -> Array:
 	var d := g - lground; d.y = 0; if not ok(g) or d.length() < 1.5: return [[lground, w.yaw + rot * PI / 8]]
@@ -409,12 +421,25 @@ func _menu() -> void:
 	if _solo(): core.pause(true)
 	var v := _window("MENU"); v.add_child(App.button("RESUME", _close))
 	if not core.watching():
-		if _solo() or JSON.parse_string(core.lobby()).get("host", false): v.add_child(App.button("SAVE", func(): _save(); _close()))
+		if hosting(): v.add_child(App.button("SAVE", func(): _save(); _close()))
 		v.add_child(App.button("SAVE_REPLAY", func(): _replay(App.stamp()); _close()))
 	v.add_child(App.button("OPTIONS", func(): veil.hide(); var o := Options.new(); o.closed.connect(func(): o.queue_free(); veil.show()); ui.add_child(o)))
 	v.add_child(App.button("HELP", func(): veil.hide(); var o := Help.new(); o.closed.connect(func(): o.queue_free(); veil.show()); ui.add_child(o)))
 	if mine() and hud.alive and not ended: v.add_child(App.button("SURRENDER", func(): core.cmd("\"Surrender\""); _close()))
 	v.add_child(App.button("QUIT_MENU", func(): Snd.quiet(); if not core.watching(): _replay("dernière partie"); main.menu()))
+func hosting() -> bool: return JSON.parse_string(core.lobby()).get("host", false)
+## Nouvel état reçu de l'hôte (relève ou resynchronisation) : même vue, même sol.
+func _resume() -> void:
+	var v := [w.focus, w.dist, w.yaw]; var m := w.marks_bytes(); if not core.begin(): main.menu("ERR_START"); return
+	main.game(m); var g: World3 = main.screen.w; g.dist = v[1]; g.yaw = v[2]; g.snap_cam(v[0])
+## Sauvegarde automatique tournante, compressée hors du fil de rendu.
+func _autosave(dt: float) -> void:
+	if App.opt.auto == 0 or core.watching() or ended or not hud.get("begun", false) or frozen: return
+	t_auto += dt; if t_auto < App.opt.auto * 60. or not hosting(): return
+	t_auto = 0.; var b: PackedByteArray = core.save(w.marks_bytes()); var p := "user://saves/%s %d.sauv" % [tr("AUTOSAVE"), n_auto % AUTO + 1]; n_auto += 1; _written(); task = WorkerThreadPool.add_task(func(): App.write(p, b))
+func _written() -> void:
+	if task >= 0: WorkerThreadPool.wait_for_task_completion(task); task = -1
+func _exit_tree() -> void: _written()
 func _save() -> void:
 	if core.watching(): return
 	var n: String = hud.players[int(hud.me)].name if hud.me < 8 else ""; var p := "user://saves/%s %s.sauv" % [App.clean(n), App.stamp()]; say(tr("SAVED") if App.write(p, core.save(w.marks_bytes())) else tr("SAVE_FAIL"), App.GOLD)
@@ -428,6 +453,6 @@ func _fill_score(g: GridContainer) -> void:
 	for h in ["PLAYER", "TEAM", "S_ALIVE", "S_MADE", "S_LOST", "S_KILLS", "S_RAZED"]: g.add_child(App.text(h, 14, App.DIM))
 	for p in hud.players: var c: Color = core.color_of(int(p.color)).lightened(.35); for v in [p.name + ("" if p.alive else " ✝"), str(int(p.team) + 1), str(int(p.pop)), str(int(p.made)), str(int(p.lost)), str(int(p.kills)), str(int(p.razed))]: g.add_child(App.text(v, 17, c))
 func _end() -> void:
-	ended = true; Snd.want = 0.; var won: bool = hud.winner == hud.team; if veil: veil.queue_free(); veil = null
+	ended = true; App.opt.back = ""; App.store(); Snd.want = 0.; var won: bool = hud.winner == hud.team; if veil: veil.queue_free(); veil = null
 	if not core.watching(): Snd.music("victoire" if won or not mine() else "defaite"); _replay("dernière partie")
 	var v := _window(("VICTORY" if won else "DEFEAT") if mine() and not core.watching() else "FINISHED", 760); var g := _grid(); _fill_score(g); v.add_child(g); v.add_child(App.button("CONTINUE", func(): _close(); Snd.music("jeu"))); v.add_child(App.button("QUIT_MENU", func(): Snd.quiet(); main.menu()))

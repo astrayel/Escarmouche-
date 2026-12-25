@@ -13,7 +13,7 @@ func _process(dt: float) -> void:
 	for n: Array in core.advance(dt):
 		match n[0]:
 			"start":
-				bg.quit(); if core.begin(): main.game()
+				bg.quit(); if core.begin(): main.game(core.saved_marks())
 				else: main.menu("ERR_START")
 				return
 			"lobby", "map": if on_lobby.is_valid(): on_lobby.call()
@@ -35,7 +35,7 @@ func _page(title: String, wd := 0, left := false) -> VBoxContainer:
 func home() -> void:
 	core.quit(); var v := _page("GAME_TITLE", 330, true); v.add_child(App.text("SUBTITLE", 14, App.DIM))
 	if msg: var l := App.text(msg, 15, Color("ff8a5a")); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(l); msg = ""
-	for b in [["SKIRMISH", _skirmish], ["LAN", _lan], ["LOAD", _saves], ["REPLAYS", _replays], ["EDITOR", _editor], ["OPTIONS", _sub.bind(Options)], ["HELP", _sub.bind(Help)], ["QUIT", func(): get_tree().quit()]]: v.add_child(App.button(b[0], b[1]))
+	for b in [["TUTORIAL", main.tutorial], ["SKIRMISH", _skirmish], ["LAN", _lan], ["LOAD", _saves], ["REPLAYS", _replays], ["EDITOR", _editor], ["OPTIONS", _sub.bind(Options)], ["HELP", _sub.bind(Help)], ["QUIT", func(): get_tree().quit()]]: v.add_child(App.button(b[0], b[1]))
 	v.add_child(App.text("v" + ProjectSettings.get_setting("application/config/version"), 12, App.DIM))
 func _sub(c: Variant) -> void: page.queue_free(); page = c.new(); page.closed.connect(home); ui.add_child(page)
 
@@ -55,14 +55,14 @@ func _lobby() -> void:
 func _ed(d: Dictionary) -> void: core.edit_lobby(JSON.stringify(d)); if on_lobby.is_valid(): on_lobby.call()
 func _fill_lobby(left: VBoxContainer, right: VBoxContainer) -> void:
 	var txt: String = core.lobby(); if txt == sig: return
-	sig = txt; var l: Dictionary = JSON.parse_string(txt); var host: bool = l.get("host", false); var me := int(l.get("me", 0)); if not "slots" in l: return
+	sig = txt; var l: Dictionary = JSON.parse_string(txt); var host: bool = l.get("host", false); var edit: bool = host and not l.get("saved", false); var me := int(l.get("me", 0)); if not "slots" in l: return
 	for c in left.get_children() + right.get_children(): c.queue_free()
 	var kinds := {"Closed": 0, "Open": 1, "Ai": 2, "Human": 3}; var colors := range(8).map(func(i): return core.color_of(i))
 	for i in l.slots.size():
 		if i >= int(l.starts) and l.starts > 0: break
-		var s: Dictionary = l.slots[i]; var k: int = kinds[s.kind]; var r := HBoxContainer.new(); left.add_child(r); var mineq: bool = i == me; var can: bool = host or mineq; var n: Control
+		var s: Dictionary = l.slots[i]; var k: int = kinds[s.kind]; var r := HBoxContainer.new(); left.add_child(r); var mineq: bool = i == me; var can: bool = edit or mineq and not l.get("saved", false); var n: Control
 		if k == 3: n = App.text(s.name + ("  ✓" if s.ready else ""), 17, colors[int(s.color)].lightened(.4), true)
-		else: n = App.choice(["CLOSED", "OPEN", "AI"], k, func(x): _ed({"slot": i, "kind": x})); n.disabled = not host
+		else: n = App.choice(["CLOSED", "OPEN", "AI"], k, func(x): _ed({"slot": i, "kind": x})); n.disabled = not host; n.set_item_disabled(0, not edit); n.tooltip_text = s.name
 		n.custom_minimum_size.x = 150; r.add_child(n); if k < 2: continue
 		var put := func(key: String, x: int) -> void:
 			if host: _ed({"slot": i, key: x})
@@ -70,10 +70,10 @@ func _fill_lobby(left: VBoxContainer, right: VBoxContainer) -> void:
 		var cb := OptionButton.new(); for c in 8: var im := Image.create(28, 18, false, Image.FORMAT_RGB8); im.fill(colors[c]); cb.add_icon_item(ImageTexture.create_from_image(im), "")
 		cb.selected = int(s.color); cb.item_selected.connect(func(x): put.call("color", x)); cb.disabled = not can; r.add_child(cb); var tm := App.choice(range(8).map(func(x): return tr("TEAM") + " %d" % (x + 1)), int(s.team), func(x): put.call("team", x)); tm.disabled = not can; r.add_child(tm)
 		if l.mode == 0: var a := App.choice(range(5).map(func(x): return "ARMY_%d" % x), int(s.army), func(x): put.call("army", x)); a.disabled = not can; a.tooltip_text = "ARMY_TIP"; r.add_child(a)
-		if k == 2: var a := App.choice(["LEVEL_1", "LEVEL_2", "LEVEL_3"], int(s.level) - 1, func(x): put.call("level", x + 1)); a.disabled = not host; r.add_child(a)
+		if k == 2: var a := App.choice(["LEVEL_1", "LEVEL_2", "LEVEL_3"], int(s.level) - 1, func(x): put.call("level", x + 1)); a.disabled = not edit; r.add_child(a)
 		if k == 3 and host and not mineq: r.add_child(App.button("KICK", func(): core.kick(i)))
 		if mineq and not host: r.add_child(App.button("READY" if not s.ready else "NOT_READY", func(): core.mine(int(s.team), int(s.color), int(s.army), not s.ready)))
-	if host and l.starts > 2:
+	if edit and l.starts > 2:
 		var hb := HBoxContainer.new(); left.add_child(hb); var each := func(f: Callable) -> void:
 			for i in int(l.starts): core.edit_lobby(JSON.stringify(f.call(i).merged({"slot": i})))
 			_ed({})
@@ -82,36 +82,40 @@ func _fill_lobby(left: VBoxContainer, right: VBoxContainer) -> void:
 	if l.mode == 0: var sl := [60, 100, 200, 300, 500]; var c := App.choice(sl, maxi(0, sl.find(int(l.size))), func(x): _ed({"size": sl[x]}), 260); left.add_child(App.row("ARMY_SIZE", c)); ds.append(c)
 	else: var c := App.choice(["RICH_0", "RICH_1", "RICH_2"], [300, 600, 1500].find(int(l.res[0])), func(x): _ed({"rich": x}), 260); left.add_child(App.row("RESOURCES", c)); ds.append(c)
 	var ml := [0, 20, 40, 60]; var c2 := App.choice(ml.map(func(x): return "∞" if x == 0 else "%d min" % x), maxi(0, ml.find(int(l.minutes))), func(x): _ed({"minutes": ml[x]}), 260); left.add_child(App.row("TIME_LIMIT", c2)); var fg := App.check("FOG", l.fog, func(x): _ed({"fog": x})); var dp := App.check("DEPLOY_ON", l.deploy, func(x): _ed({"deploy": x})); dp.tooltip_text = "DEPLOY_TIP"; var sh := App.choice(range(4).map(func(x): return "SHARE_%d" % x), int(l.share), func(x): _ed({"share": x}))
-	for d in ds + [c2, fg, dp, sh]: d.disabled = not host
+	for d in ds + [c2, fg, dp, sh]: d.disabled = not edit
 	var pv: Image = core.preview(PackedByteArray()); var tx := TextureRect.new(); tx.custom_minimum_size = Vector2(370, 290); tx.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; tx.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; if pv: tx.texture = ImageTexture.create_from_image(pv)
 	right.add_child(tx); if l.credit: right.add_child(App.credit(l.credit))
-	right.add_child(fg); right.add_child(dp); right.add_child(App.row("SHARE", sh)); if not host: right.add_child(App.text(l.map, 18)); return
+	right.add_child(fg); right.add_child(dp); right.add_child(App.row("SHARE", sh)); if not edit: right.add_child(App.text(l.map, 18))
+	if not host: return
+	if l.port: right.add_child(App.text(tr("LAN_ADDR") + " " + ", ".join(Array(IP.get_local_addresses()).filter(func(a): return a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254"))) + " : %d" % l.port, 14, App.DIM))
+	if not edit: right.add_child(App.text("SAVED_TIP", 14, App.DIM)); return
 	var lst := _map_list(); var nm := lst.map(_map_name); var idx := 0
 	for i in nm.size():
 		if nm[i].begins_with(l.map + "  ("): idx = i
 	if hold_name == l.map: nm.append(l.map); idx = nm.size() - 1
 	right.add_child(App.choice(nm, idx, func(i): if i < lst.size(): hold_name = ""; _use(FileAccess.get_file_as_bytes(lst[i]))))
 	var rh := HBoxContainer.new(); right.add_child(rh); rh.add_child(App.choice(range(2, 9).map(func(x): return "%d " % x + tr("MAP_PLAYERS").to_lower()), rnd - 2, func(x): rnd = x + 2)); var rb := App.button("RANDOM_MAP", func(): hold_name = tr("RANDOM_NAME") + " %d" % (randi() % 1000); _use(ClassDB.class_call_static("Core", "gen_map", JSON.stringify({"name": hold_name, "players": rnd, "size": [[192, 256, 320], [320, 384, 448], [448, 512, 640], [640, 704, 768]][(rnd - 1) / 2][randi() % 3], "biome": randi() % 3, "mountains": maxf(0., randf_range(-.6, .8)), "industry": randi() % 3, "seed": randi(), "rivers": randi() % 3, "hills": randf(), "forest": randf() * .8, "villages": randi_range(1, 6), "ruins": randf() * .4, "trenches": randi() % 2})))); rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; rh.add_child(rb)
-	if l.port: right.add_child(App.text(tr("LAN_ADDR") + " " + ", ".join(Array(IP.get_local_addresses()).filter(func(a): return a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254"))) + " : %d" % l.port, 14, App.DIM))
 
 func _use(b: PackedByteArray) -> void:
 	core.use_map(b); if on_lobby.is_valid(): on_lobby.call()
 
 func _lan() -> void:
 	var v := _page("LAN", 720); var n := LineEdit.new(); n.text = App.opt.name; n.max_length = 24; n.custom_minimum_size.x = 300; n.text_changed.connect(func(t): App.opt.name = t if t.strip_edges() else "?"); v.add_child(App.row("PLAYER_NAME", n))
-	v.add_child(App.button("HOST", _host))
+	v.add_child(App.button("HOST", _host)); v.add_child(App.button("HOST_SAVE", _list.bind("HOST_SAVE", "user://saves", ".sauv", _host)))
 	v.add_child(HSeparator.new()); v.add_child(App.text("FOUND", 18, App.GOLD)); find_list = VBoxContainer.new(); find_list.custom_minimum_size.y = 170; v.add_child(find_list); var h := HBoxContainer.new(); var a := LineEdit.new(); a.placeholder_text = "192.168.1.10"; a.text = App.opt.addr; a.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(a); h.add_child(App.button("JOIN", func(): App.opt.addr = a.text; App.store(); _join(a.text.strip_edges()))); v.add_child(h); v.add_child(App.button("BACK", home)); t_find = 0.
-func _host() -> void:
+func _host(save := "") -> void:
 	App.store(); var e: String = core.host(App.opt.name, tr("GAME_OF") % App.opt.name, App.opt.port)
 	if e: msg = tr("ERR_HOST") + " " + e; home()
-	else: core.use_map(FileAccess.get_file_as_bytes(maps[0])); _lobby()
+	elif not save: core.use_map(FileAccess.get_file_as_bytes(maps[0])); _lobby()
+	elif core.load_lan(App.read(save)): _lobby()
+	else: msg = "ERR_FILE"; home()
 func _found() -> void:
 	var l: Array = JSON.parse_string(core.search(true)); for c in find_list.get_children(): c.queue_free()
 	if l.is_empty(): find_list.add_child(App.text("SEARCHING", 15, App.DIM))
-	for g in l: find_list.add_child(App.button("%s — %s — %d/%d" % [g.title, g.map, g.players, g.max], _join.bind(g.addr)))
+	for g in l: var b := App.button("%s — %s — %s" % [g.title, g.map, tr("COME_BACK" if App.opt.back else "RUNNING") if g.live else "%d/%d" % [g.players, g.max]], _join.bind(g.addr)); b.disabled = g.live and not App.opt.back; find_list.add_child(b)
 func _join(a: String) -> void:
 	if a == "": return
-	var e: String = core.join(a, App.opt.name); if e: msg = tr("ERR_JOIN") + " " + e; home(); return
+	var e: String = core.join(a, App.opt.name, int(App.opt.back)); if e: msg = tr("ERR_JOIN") + " " + e; home(); return
 	var v := _page("CONNECTING", 500); v.add_child(App.button("BACK", home)); on_lobby = func():
 		if JSON.parse_string(core.lobby()).get("starts", 0) > 0: _lobby()
 

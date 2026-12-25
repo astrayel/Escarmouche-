@@ -11,6 +11,9 @@ func swap(n: Node) -> void:
 	screen = n; add_child(n)
 func menu(msg := "") -> void: core.quit(); swap(Menu.new(self, msg))
 func game(marks := PackedByteArray()) -> void: swap(Game.new(self, marks))
+## Bataille guidée contre un ordinateur facile.
+func tutorial() -> void:
+	core.solo(App.opt.name); core.use_map(FileAccess.get_file_as_bytes("res://maps/01.rtsmap")); core.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 1, "mode": 0, "size": 60, "deploy": true})); core.start(1); core.advance(.01); core.begin(); game(); screen.ui.add_child(Tuto.new(screen))
 func editor(b: PackedByteArray) -> void: core.quit(); swap(Editor.new(self, b))
 func _notification(w: int) -> void:
 	if w == NOTIFICATION_WM_CLOSE_REQUEST: core.quit(); get_tree().quit()

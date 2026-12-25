@@ -6,7 +6,8 @@ global uniform sampler2D g_ground : filter_nearest, repeat_disable;
 uniform sampler2DArray layers : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray reliefs : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float grid = 0.0;
-uniform vec4 zone = vec4(0.0); // cercle de déploiement : x, z, rayon
+uniform vec4 zone = vec4(0.0); // zone de déploiement : x, z, rayon maximal
+uniform float edge[64]; // étendue par cap
 varying vec3 wpos;
 varying vec3 wn;
 // herbe, sec, boue, route, gué, fond, roche, champ, pavé, sable, marais, sentier -> couche ; échelle par couche
@@ -40,6 +41,6 @@ void fragment() {
 	float wet = max(smoothstep(-0.72, -1.05, wpos.y), damp * 0.9 * (1.0 - soil_)); col *= mix(1.0, 0.5, wet); r.xy *= 1.0 - damp;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wn + vec3(r.x, 0.0, r.y) * 0.9 + vec3(rut.x, 0.0, rut.y) * 0.9), 0.0)).xyz);
 	if (grid > 0.0) { vec2 e = abs(fract(wpos.xz / 4.0 - 0.5) - 0.5) * 4.0 / fwidth(wpos.xz); col = mix(vec3(0.9), col, clamp(min(e.x, e.y), 0.72, 1.0)); }
-	if (zone.z > 0.0) { float e = length(wpos.xz - zone.xy) - zone.z; float line = smoothstep(0.35 + fwidth(e), 0.35, abs(e)); col = mix(col * (e > 0.0 ? 0.55 : 1.0), vec3(0.95, 0.68, 0.22), line); }
+	if (zone.z > 0.0) { vec2 v = wpos.xz - zone.xy; float a = fract(atan(v.x, v.y) / TAU + 1.0) * 64.0; int i = int(a); float e = length(v) - mix(edge[i & 63], edge[(i + 1) & 63], fract(a)); float line = smoothstep(0.35 + fwidth(e), 0.35, abs(e)); col = mix(col * (e > 0.0 ? 0.55 : 1.0), vec3(0.95, 0.68, 0.22), line); }
 	float fog = fog_at(wpos); ALBEDO = col * fog; ROUGHNESS = mix(0.95, 0.22, wet * 0.85); SPECULAR = 0.3 * fog; AO = clamp(r.z * 1.15, 0.0, 1.0); AO_LIGHT_AFFECT = 0.45;
 }

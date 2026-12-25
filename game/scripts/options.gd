@@ -26,6 +26,7 @@ func _fill() -> void:
 	v = _tab("GAMEPLAY"); v.add_child(App.row("LANGUAGE", App.choice(["Français", "English"], 0 if o.lang == "fr" else 1, func(i): _put("lang", ["fr", "en"][i]), 200)))
 	var n := LineEdit.new(); n.text = o.name; n.max_length = 24; n.custom_minimum_size.x = 260; n.text_changed.connect(func(t): App.opt.name = t if t.strip_edges() else "?"); v.add_child(App.row("PLAYER_NAME", n))
 	v.add_child(App.check("EDGE_SCROLL", o.edge, func(x): _put("edge", x))); v.add_child(App.row("SCROLL_SPEED", App.slider(.3, 2.5, .1, o.scroll, func(x): _put("scroll", x), "%d %%", 100.))); v.add_child(App.row("SHAKE", App.slider(0., 1., .05, o.shake, func(x): _put("shake", x), "%d %%", 100.)))
+	var au := [0, 2, 3, 5, 10]; v.add_child(App.row("AUTOSAVE_EVERY", App.choice(au.map(func(x): return "Q_OFF" if x == 0 else "%d min" % x), maxi(0, au.find(o.auto)), func(i): _put("auto", au[i]), 200)))
 	v = _tab("KEYS"); v.add_child(App.text("KEYS_NOTE", 14, App.DIM)); var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 14); v.add_child(g)
 	for a: String in App.KEYS:
 		var l := App.text(tr("K_CARD") % (int(a.trim_prefix("c")) + 1) + " · " + tr("O_" + Game.CARD[int(a.trim_prefix("c"))]) if a.trim_prefix("c").is_valid_int() else "K_" + a.to_upper(), 14); l.custom_minimum_size.x = 215; l.clip_text = true; g.add_child(l); var b := App.button(App.label(a), func(): pass, 120); b.pressed.connect(func(): waiting = a; wait_btn = b; b.text = "…"); g.add_child(b)

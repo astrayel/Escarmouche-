@@ -4,13 +4,15 @@ RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèl
 
 ## Contenu
 
-- 23 types d'unités : infanterie (sabre, fusil, fusil automatique, mitrailleuse légère, lunette, grenades, lance-flammes, sapeurs), soutien (officier, infirmiers), pièces servies (mortier, mitrailleuse lourde, canons de campagne et antichar), cavalerie, chars léger, moyen et lourd, automitrailleuse, side-car, camion, poseur de pont ; frappes aériennes.
+- 24 types d'unités : infanterie (sabre, fusil, fusil automatique, mitrailleuse légère, lunette, grenades, lance-flammes, sapeurs), soutien (officier, infirmiers), pièces servies (mortier, mitrailleuse lourde, canons de campagne et antichar, antiaérien), cavalerie, chars léger, moyen et lourd, automitrailleuse, side-car, camion, poseur de pont ; frappes aériennes.
+- Vraie ligne de vue (relief, murs, bois, fumée), camouflage, tranchées, écrans fumigènes, moral et déroute, consigne de tir, repli ; tir dirigé depuis un bâtiment ; défense antiaérienne.
+- Rivières infranchissables pour les véhicules sans pont, gués à pied seulement ; ponts d'assaut récupérables, travées réparées par les sapeurs.
 - Déploiement dans une zone limitée avant le combat, avec pose libre des troupes au glisser-déposer, lancé quand tous les joueurs ont pressé PRÊT.
 - Garnisons tirant depuis les fenêtres, mines, charges posées sur les bâtiments et les ponts, mises à feu à distance.
 - Ordres au soldat, à l'escouade, au groupe ou à l'armée, par clic droit, grille ou roue d'actions ; formations, file d'ordres, garnisons, transport.
 - Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement), ponts par travées, arbres, murets ; cratères, brûlures, ornières et empreintes persistants.
 - Deux modes : armée fixe, ou ressources et production.
-- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à trois niveaux, 12 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines), générateur et éditeur de cartes, import de lieux réels, sauvegardes, replays, français et anglais.
+- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à trois niveaux, 12 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines), générateur et éditeur de cartes, import de lieux réels, entraînement guidé, sauvegardes manuelles et automatiques, replays, français et anglais.
 
 ## Architecture
 
@@ -45,7 +47,7 @@ python3 assetgen/icon.py   # icon.svg vers game/icon.png et game/icon.ico
 tools/test.sh
 ```
 
-Lance les tests Rust, le parcours complet de l'interface sans affichage et une partie LAN entre deux instances. Équilibrage par IA contre IA : `cargo run --release -p sim --bin arena <carte 0-11> <mode> <effectif> <niveaux> [graines]`.
+Lance les tests Rust, le parcours complet de l'interface sans affichage et une partie LAN entre deux instances. Équilibrage par IA contre IA : `cargo run --release -p sim --bin arena <carte 0-11> <mode> <effectif> <niveaux> [graines] [armées]`.
 
 ## Performances
 
@@ -53,7 +55,7 @@ Rendu Vulkan, FSR 2.2 par défaut (67 % de la résolution). La résolution adapt
 
 ## Réseau
 
-Ouvrir sur l'hôte TCP 47800 (partie) et UDP 47801 (découverte). La découverte exige le même domaine de diffusion ; sinon, saisir l'adresse IP. Le trafic n'est ni chiffré ni authentifié : à réserver à un LAN de confiance.
+Ouvrir sur l'hôte TCP 47800 (partie) et UDP 47801 (découverte). La découverte exige le même domaine de diffusion ; sinon, saisir l'adresse IP. Un joueur déconnecté revient par le même menu, grâce à un jeton local. Si l'hôte disparaît, un autre joueur prend la relève sur TCP 47810 à 47817 (port de l'hôte + 10 + place) : ouvrir aussi ces ports sur les postes. Une sauvegarde peut être rechargée à plusieurs. Le trafic n'est ni chiffré ni authentifié : à réserver à un LAN de confiance.
 
 ## Cartes de lieux réels
 

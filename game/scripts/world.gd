@@ -92,8 +92,9 @@ func refresh_fog(k := .3) -> void:
 	var f: Image = core.fog_image(k); if f == null: return
 	if t_f.get_size() != Vector2(f.get_size()): t_f = ImageTexture.create_from_image(f); gset("g_fog", t_f)
 	else: t_f.update(f)
-## Cercle de déploiement tracé au sol ; rayon nul : effacé.
-func zone(c: Vector3, r: float) -> void: ground_mat.set_shader_parameter("zone", Vector4(c.x, c.z, r, 0))
+## Limite de déploiement tracée au sol, étendue `edge` pour 64 caps ; rayon nul : effacée.
+func zone(c: Vector3, r: float, edge: Array) -> void:
+	ground_mat.set_shader_parameter("zone", Vector4(c.x, c.z, r if edge.size() == 64 else 0., 0)); if edge.size() == 64: ground_mat.set_shader_parameter("edge", PackedFloat32Array(edge))
 
 func _print() -> void: pen.queue_redraw(); vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 func marks_bytes() -> PackedByteArray: return PackedByteArray() if DisplayServer.get_name() == "headless" else vp.get_texture().get_image().save_webp_to_buffer(false)
@@ -111,6 +112,8 @@ func frame(dt: float, evs: Array) -> void:
 				stamp(e[2], e[4], randf() * TAU, e[5] * 1.15, e[5] * 1.15, Color(0, .62, 0, 1)); for i in 7: var a := randf() * TAU; var r := e[5] * randf_range(.7, 1.7); stamp(e[2] + sin(a) * r, e[4] + cos(a) * r, a, .16 * e[5], e[5] * .42, Color(0, .3, 0, 1))
 				if e[6] > 0: shake = maxf(shake, clampf(e[5] * 9. / maxf(8., cam.position.distance_to(Vector3(e[2], e[3], e[4]))) - .25, 0., 1.4) * App.opt.shake)
 			7: _strike(e)
+			13: if e[1]: _shot_down(e)
+			16: for i in 5: stamp(e[2] + randf_range(-1., 1.), e[4] + randf_range(-1., 1.), randf() * TAU, 1.5, 1.2, Color(0, .32, 0, 1))
 			4: stamp(e[2], e[4], 0, e[5] * 1.7, e[5] * 1.5, Color(0, .3, .3, 1))
 	_fly(dt); var t: PackedFloat32Array = core.trails()
 	for i in range(0, t.size(), 5):
@@ -137,9 +140,16 @@ func snap_cam(p: Vector3) -> void: _ground = maxf(0., core.ground_y(p.x, p.z)); 
 func _strike(e: PackedFloat32Array) -> void:
 	var one := func(n: String) -> MultiMeshInstance3D:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = Assets.mesh(n)[0][0]; mm.instance_count = 1; mm.set_instance_transform(0, Transform3D.IDENTITY); mm.set_instance_color(0, Color(.35, .33, .2, 0)); var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.material_override = Assets.material(n, 0); add_child(i); return i
-	planes.append({"n": one.call("plane"), "b": range(9).map(func(_i): return one.call("bomb")), "p": Vector3(e[2], e[3], e[4]), "a": e[5], "t": -e[6]})
+	planes.append({"n": one.call("plane"), "b": range(9).map(func(_i): return one.call("bomb")), "p": Vector3(e[2], e[3], e[4]), "a": e[5], "t": -e[6], "f": -1.})
+## L'avion le plus proche du tir décroche et s'écrase 60 m plus loin (sim : FALL).
+func _shot_down(e: PackedFloat32Array) -> void:
+	var c := Vector2(e[2], e[4]); var l := planes.filter(func(q): return q.f < 0. and q.t < 3.); l.sort_custom(func(a, b): return Vector2(a.n.position.x, a.n.position.z).distance_to(c) < Vector2(b.n.position.x, b.n.position.z).distance_to(c)); if l: l[0].f = 0.; l[0].b.map(func(b): b.hide())
 func _fly(dt: float) -> void:
 	for q in planes:
+		if q.f >= 0.:
+			q.f += dt; var k: float = q.f / 1.8; if q.f == dt: q.o = q.n.position
+			q.n.position = q.o + Vector3(sin(q.a), 0, cos(q.a)) * 33.33 * q.f; q.n.position.y = lerpf(q.o.y, core.ground_y(q.n.position.x, q.n.position.z), k * k); q.n.rotation = Vector3(k * .8, q.a, k * 2.6); core.burn(q.n.position); if k >= 1.: q.t = 99.
+			continue
 		q.t += dt; var d := Vector3(sin(q.a), 0, cos(q.a)); var o: float = q.t * 33.33 - 20.; var alt := 25. + maxf(0., absf(o) - 45.) * .12
 		q.n.position = q.p + d * o + Vector3.UP * alt; q.n.rotation = Vector3(-.12 * signf(o) if absf(o) > 45. else 0., q.a, sin(q.t * 1.7) * .05)
 		for i in 9:

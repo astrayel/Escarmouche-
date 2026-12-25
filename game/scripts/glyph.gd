@@ -1,7 +1,7 @@
 class_name Glyph
 extends Control
 ## Pictogrammes vectoriels des ordres et ressources : ombre portée, deux tons par famille d'action.
-const TONE := {"amove": "ff8a5c", "ground": "ff8a5c", "air": "ff8a5c", "detonate": "ff8a5c", "attack": "ff8a5c", "stop": "f0635a", "cancel": "f0635a", "hold": "7fb8ea", "garrison": "7fb8ea", "unload": "7fb8ea", "patrol": "93d37a", "move": "93d37a", "ready": "93d37a", "mine": "f1c04f", "charge": "f1c04f", "bridge": "f1c04f", "build": "f1c04f", "d0": "f1c04f", "d1": "f1c04f", "fuel": "e59a45", "zone": "ffd76a"}
+const TONE := {"amove": "ff8a5c", "ground": "ff8a5c", "air": "ff8a5c", "detonate": "ff8a5c", "attack": "ff8a5c", "stop": "f0635a", "cancel": "f0635a", "hold": "7fb8ea", "garrison": "7fb8ea", "unload": "7fb8ea", "patrol": "93d37a", "move": "93d37a", "ready": "93d37a", "mine": "f1c04f", "charge": "f1c04f", "bridge": "f1c04f", "build": "f1c04f", "dig": "f1c04f", "smoke": "cfd6dc", "retreat": "7fb8ea", "mute": "f0635a", "d0": "f1c04f", "d1": "f1c04f", "fuel": "e59a45", "zone": "ffd76a"}
 var kind := ""; var col := App.INK
 func _init(k: String, s := 40.) -> void: kind = k; custom_minimum_size = Vector2(s, s); mouse_filter = MOUSE_FILTER_IGNORE
 func set_kind(k: String) -> void:
@@ -42,6 +42,10 @@ static func _shape(ci: CanvasItem, k: String, c: Color, t: Color) -> void:
 		"form_line": for i in 5: man.call(5 + i * 7.5, 15, .85, t if i == 2 else c)
 		"form_column": for i in 3: for j in 2: man.call(14 + j * 12, 5 + i * 11, .72, t if i == 0 else c)
 		"air": f.call([[20, 2], [23, 12], [38, 17], [38, 21], [23, 20], [22, 27], [27, 30], [27, 32], [13, 32], [13, 30], [18, 27], [17, 20], [2, 21], [2, 17], [17, 12]]); for i in 3: f.call([[12 + i * 7, 33], [15 + i * 7, 33], [14.6 + i * 7, 39], [12.4 + i * 7, 39]], t)
+		"retreat": f.call([[4, 18], [18, 6], [18, 13], [34, 13], [34, 23], [18, 23], [18, 30]], t); l.call([[34, 28], [34, 36], [10, 36]], 3.)
+		"smoke": for q in [[13, 25, 8, t], [27, 25, 8, t], [20, 17, 9, t], [12, 14, 5, c], [29, 13, 4, c]]: o.call(q[0], q[1], q[2], Color(q[3], q[3].a * .8))
+		"dig": l.call([[3, 17], [11, 17], [14, 31], [26, 31], [29, 17], [37, 17]], 3.6, t); man.call(20, 12, 1.)
+		"mute": o.call(20, 20, 13, Color(c, c.a * .25)); l.call([[8, 22], [24, 22], [32, 19], [32, 16], [8, 16]], 3.); l.call([[13, 23], [11, 30]], 3.4); l.call([[7, 33], [33, 7]], 4., t)
 		"build": l.call([[9, 34], [23, 16]], 5.); f.call([[12, 9], [21, 3], [35, 15], [30, 22], [24, 17], [20, 18]], t)
 		"ready": l.call([[7, 21], [16, 31], [34, 9]], 6., t)
 		"turn": ci.draw_arc(Vector2(20, 20), 12, -2.4, 2.2, 30, c, 3.6, true); f.call([[5, 7], [17, 8], [9, 18]])
