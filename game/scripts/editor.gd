@@ -14,7 +14,7 @@ func _build() -> void:
 	for c: String in ["RELIEF", "SOIL", "NATURE", "BUILDINGS", "WORKS", "RULES", "ERASE"]:
 		b.add_child(App.text("ED_" + c, 15, App.GOLD)); var g := GridContainer.new(); g.columns = 2; b.add_child(g); var l: Array = range(G.size()).map(func(i): return [G[i], i]) if c == "SOIL" else ([["ERASER", 5]] if c == "ERASE" else T[c])
 		for t in l: var q := App.button("ED_" + t[0], func(): tool = [c, t[1]]; _props(), 118); q.toggle_mode = true; q.button_group = bg; q.add_theme_font_size_override("font_size", 13); g.add_child(q); if c == "RELIEF" and t[1] == 0: q.set_pressed_no_signal(true)
-	v.add_child(HSeparator.new()); v.add_child(props); note = App.text("", 14, Color.WHITE); note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(note)
+	v.add_child(HSeparator.new()); v.add_child(props); note = App.text("", 14, Color.WHITE); note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(note); var src: String = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).credit; if src: v.add_child(App.credit(src))
 	for r in [["ED_UNDO", _undo], ["ED_CHECK", _check], ["SAVE", _save], ["ED_TEST", _test], ["QUIT_MENU", _quit]]: v.add_child(App.button(r[0], r[1]))
 	_props()
 func _props() -> void:

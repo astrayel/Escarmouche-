@@ -3,7 +3,8 @@ extends Node
 signal options_changed
 const FILE := "user://options.json"
 const V := 2  # version des réglages d'image : une version antérieure est remplacée par les défauts
-const DEF := {"v": 0, "lang": "", "name": "", "full": true, "vsync": true, "fps": 0, "msaa": 0, "upscale": 2, "scale": .67, "adapt": true, "target": 144, "shadows": 2, "ssao": true, "dof": true, "grass": 2, "detail": 1, "particles": 2, "shake": .6, "ui": 1.0, "master": .9, "music": .55, "sfx": .85, "edge": true, "scroll": 1.0, "port": 47800, "addr": "", "auto": 3, "back": "", "keys": {}}
+const DEF := {"v": 0, "lang": "", "name": "", "full": true, "vsync": true, "fps": 0, "msaa": 0, "upscale": 2, "scale": .67, "adapt": true, "target": 144, "shadows": 2, "ssao": true, "dof": true, "grass": 2, "detail": 1, "particles": 2, "shake": .6, "ui": 1.0, "master": .9, "music": .55, "sfx": .85, "edge": true, "scroll": 1.0, "port": 47800, "addr": "", "auto": 3, "back": "", "keys": {},
+	"geocoder": "https://nominatim.openstreetmap.org/search", "overpass": "https://overpass-api.de/api/interpreter https://overpass.private.coffee/api/interpreter", "elevation": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"}
 const PRESETS := [{"upscale": 2, "msaa": 0, "scale": .5, "shadows": 1, "ssao": false, "dof": false, "grass": 1, "detail": 0, "particles": 0}, {"upscale": 2, "msaa": 0, "scale": .59, "shadows": 2, "ssao": false, "dof": false, "grass": 1, "detail": 1, "particles": 1}, {"upscale": 2, "msaa": 0, "scale": .67, "shadows": 2, "ssao": true, "dof": true, "grass": 2, "detail": 1, "particles": 2}, {"upscale": 2, "msaa": 0, "scale": 1., "shadows": 3, "ssao": true, "dof": true, "grass": 3, "detail": 2, "particles": 3}]
 ## Codes physiques (position QWERTY) ; l'interface affiche la lettre réelle du clavier.
 const KEYS := {"c0": KEY_Q, "c1": KEY_W, "c2": KEY_E, "c3": KEY_R, "c4": KEY_A, "c5": KEY_S, "c6": KEY_D, "c7": KEY_F, "c8": KEY_Z, "c9": KEY_X, "c10": KEY_C, "c11": KEY_V, "c12": KEY_Y, "c13": KEY_U, "c14": KEY_J, "c15": KEY_K, "build": KEY_B, "squad": KEY_G, "wheel": KEY_T, "idle": KEY_F1, "army": KEY_F2, "event": KEY_SPACE, "home": KEY_H, "pause": KEY_P, "score": KEY_TAB, "chat": KEY_ENTER, "save": KEY_F5, "hide": KEY_F10, "shot": KEY_F12, "left": KEY_LEFT, "right": KEY_RIGHT, "up": KEY_UP, "down": KEY_DOWN, "rot_l": KEY_COMMA, "rot_r": KEY_PERIOD, "north": KEY_N, "zoom_in": KEY_PAGEUP, "zoom_out": KEY_PAGEDOWN, "ready": KEY_F4}
@@ -26,7 +27,7 @@ func _ready() -> void:
 		var c := l.split("|")
 		if c.size() == 3: ts[0].add_message(c[0], c[1].c_unescape()); ts[1].add_message(c[0], c[2].c_unescape())
 	for t in ts: TranslationServer.add_translation(t)
-	for d in ["maps", "saves", "replays", "sons", "captures"]: DirAccess.make_dir_recursive_absolute("user://" + d)
+	for d in ["maps", "saves", "replays", "sons", "captures", "lieux"]: DirAccess.make_dir_recursive_absolute("user://" + d)
 	_theme(); apply()
 
 ## Reprend réglages, cartes et sauvegardes de l'ancien dossier utilisateur « diorama-de-guerre ».
@@ -101,6 +102,8 @@ func _theme() -> void:
 func text(t: String, s := 17, c := INK, bold := false) -> Label:
 	var l := Label.new(); l.text = t; l.add_theme_font_size_override("font_size", s); l.add_theme_color_override("font_color", c); if bold: l.add_theme_font_override("font", load("res://fonts/InterDisplay-Bold.otf"))
 	return l
+## Mention des sources, repliée sur la largeur disponible.
+func credit(t: String) -> Label: var l := text(t, 12, DIM); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; return l
 func button(t: String, f: Callable, w := 0) -> Button:
 	var b := Button.new(); b.text = t; b.custom_minimum_size = Vector2(w, 38); b.pressed.connect(func(): Snd.ui("click"); f.call()); return b
 func choice(items: Array, sel: int, f: Callable, w := 0) -> OptionButton:

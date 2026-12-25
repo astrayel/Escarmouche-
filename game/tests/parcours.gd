@@ -18,7 +18,7 @@ func _ready() -> void:
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if DisplayServer.get_name() == "headless": get_window().size = Vector2i(1280, 720)
 	await wait(1)
-	for p in ["menus", "armee", "base", "editeur"]:
+	for p in ["menus", "armee", "base", "editeur", "lieu"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
 	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
 func menus() -> void:
@@ -66,3 +66,23 @@ func base() -> void:
 func editeur() -> void:
 	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 128)); var e: Editor = main.screen; await wait(3); var k: Object = main.core; for i in 6: k.ed_brush(0, 40, 40, 14, 40)
 	k.ed_brush(4, 64, 20, 9, 3); ok(k.ed_add(20, 64, 90, 0., 5 | 2 << 4, 4), "maison posée"); ok(not k.ed_add(20, 65, 90, 0., 5 | 2 << 4, 4), "superposition refusée"); e.tool = ["NATURE", 0]; e._paint(Vector3(90, 0, 40)); e._check(); ok(k.ed_check().is_empty(), "carte jouable : " + e.note.text); k.ed_refresh(); e.w.refresh_ground(); e.w.dist = 75.; await wait(3); await shot("editeur"); e._test(); ok(await until(func(): return main.screen is Game and tick() > 10, 30.), "essai de la carte"); DirAccess.remove_absolute("user://maps/Essai.rtsmap"); done = true
+## Import d'un lieu réel, services remplacés par un serveur HTTP local : aucune requête ne sort.
+func lieu() -> void:
+	ok(Place.coords("https://www.openstreetmap.org/#map=15/49.4400/1.0900").get("lon") == 1.09 and Place.coords("49.44, -1.09").get("lat") == 49.44 and Place.coords("Rouen").is_empty(), "coordonnées reconnues")
+	var srv := TCPServer.new(); srv.listen(47899, "127.0.0.1"); var log_ := []; var png := Image.create_empty(256, 256, false, Image.FORMAT_RGB8); png.fill(Color8(128, 20, 0)); var osm := FileAccess.get_file_as_bytes(ProjectSettings.globalize_path("res://").path_join("../sim/tests/lieu.json")); var u := "http://127.0.0.1:47899/"; var keep: Dictionary = App.opt.duplicate(); App.opt.merge({"geocoder": u + "find", "overpass": u + "panne " + u + "osm", "elevation": u + "dem/{z}/{x}/{y}.png"}, true)
+	var serve := func() -> void:
+		if not srv.is_connection_available(): return
+		var c := srv.take_connection(); var req := PackedByteArray(); var size := -1; var t0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 2000:
+			c.poll(); if c.get_available_bytes() > 0: req.append_array(c.get_data(c.get_available_bytes())[1])
+			var s := req.get_string_from_utf8(); var e := s.find("\r\n\r\n"); if e > 0: var m := RegEx.create_from_string("(?i)content-length: (\\d+)").search(s); size = e + 4 + (int(m.get_string(1)) if m else 0)
+			if size > 0 and req.size() >= size: break
+			OS.delay_msec(1)
+		var txt := req.get_string_from_utf8(); log_.append(txt); var b := "[{\"name\":\"Essai-sur-Seine\",\"display_name\":\"Essai-sur-Seine, France\",\"lat\":\"49.44\",\"lon\":\"1.09\"}]".to_utf8_buffer(); if " /osm" in txt: b = osm
+		if " /dem" in txt: b = png.save_png_to_buffer()
+		c.put_data(("HTTP/1.1 %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % ["504 Occupé" if " /panne" in txt else "200 OK", b.size()]).to_utf8_buffer()); c.put_data(b); for i in 20: c.poll(); OS.delay_msec(1)
+	get_tree().process_frame.connect(serve); for f in DirAccess.get_files_at("user://lieux"): DirAccess.remove_absolute("user://lieux/" + f)
+	main.menu(); ok(await until(func(): return main.screen.page != null), "menu affiché"); main.screen._place(); var p: Place = main.screen.page; ok(p.go.disabled, "création bloquée sans lieu"); p.find.text = "Essai"; p._search(); ok(await until(func(): return p.hits.get_child_count() > 0 and not p.busy, 10.), "lieu trouvé"); await shot("lieu"); p.hits.get_child(0).pressed.emit(); ok(p.label == "Essai-sur-Seine" and not p.go.disabled, "lieu choisi")
+	p._import(); ok(await until(func(): return main.screen is Editor, 40.), "carte importée, relais après panne"); if not main.screen is Editor: print(p.note.text); return
+	var k: Object = main.core; await wait(3); ok(k.ed_check().is_empty(), "carte jouable"); ok("OpenStreetMap" in JSON.parse_string(ClassDB.class_call_static("Core", "map_info", k.ed_bytes())).credit, "sources citées"); ok(log_.all(func(r): return "User-Agent: Escarmouche/" in r), "client identifié : %d requêtes" % log_.size()); main.screen.w.dist = 110.; await wait(3); await shot("lieu_carte")
+	var n := log_.size(); main.menu(); await until(func(): return main.screen.page != null); main.screen._place(); p = main.screen.page; p._pick(Vector2i(49440000, 1090000), "Essai"); p._import(); ok(await until(func(): return main.screen is Editor, 40.) and log_.size() == n, "second import sans requête"); get_tree().process_frame.disconnect(serve); srv.stop(); App.opt = keep; main.menu(); done = true

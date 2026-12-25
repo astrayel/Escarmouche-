@@ -1,10 +1,10 @@
 //! Génération de cartes. Utilisée hors partie (éditeur, salon) : la carte produite est ensuite transmise telle quelle.
 use crate::{fx::Rng, map::*};
 pub struct Params { pub name: String, pub size: i32, pub players: usize, pub seed: u64, pub rivers: u8, pub hills: f32, pub forest: f32, pub villages: u8, pub ruins: f32, pub trenches: bool, pub mountains: f32, pub industry: u8, pub biome: u8 /* 0 bocage, 1 aride, 2 marais */ }
-struct N(Vec<f32>);
-impl N { fn new(r: &mut Rng) -> Self { N((0..4096).map(|_| r.below(20001) as f32 / 10000.0 - 1.0).collect()) }
-    fn at(&self, x: f32, y: f32) -> f32 { let (i, j) = (x.floor(), y.floor()); let (f, g) = (x - i, y - j); let (f, g) = (f * f * (3.0 - 2.0 * f), g * g * (3.0 - 2.0 * g)); let h = |a: i32, b: i32| self.0[(((a & 63) << 6) | (b & 63)) as usize]; let (i, j) = (i as i32, j as i32); (h(i, j) * (1.0 - f) + h(i + 1, j) * f) * (1.0 - g) + (h(i, j + 1) * (1.0 - f) + h(i + 1, j + 1) * f) * g }
-    fn fbm(&self, x: f32, y: f32) -> f32 { self.at(x, y) * 0.55 + self.at(x * 2.1 + 7.0, y * 2.1) * 0.28 + self.at(x * 4.3, y * 4.3 + 3.0) * 0.17 } }
+pub(crate) struct N(Vec<f32>);
+impl N { pub(crate) fn new(r: &mut Rng) -> Self { N((0..4096).map(|_| r.below(20001) as f32 / 10000.0 - 1.0).collect()) }
+    pub(crate) fn at(&self, x: f32, y: f32) -> f32 { let (i, j) = (x.floor(), y.floor()); let (f, g) = (x - i, y - j); let (f, g) = (f * f * (3.0 - 2.0 * f), g * g * (3.0 - 2.0 * g)); let h = |a: i32, b: i32| self.0[(((a & 63) << 6) | (b & 63)) as usize]; let (i, j) = (i as i32, j as i32); (h(i, j) * (1.0 - f) + h(i + 1, j) * f) * (1.0 - g) + (h(i, j + 1) * (1.0 - f) + h(i + 1, j + 1) * f) * g }
+    pub(crate) fn fbm(&self, x: f32, y: f32) -> f32 { self.at(x, y) * 0.55 + self.at(x * 2.1 + 7.0, y * 2.1) * 0.28 + self.at(x * 4.3, y * 4.3 + 3.0) * 0.17 } }
 /// Avec 2 ou 4 joueurs, la carte est symétrique par rotation de 180° : une moitié est générée puis recopiée.
 pub fn generate(p: &Params) -> MapData {
     let sym = p.players % 2 == 0;
@@ -66,14 +66,19 @@ fn plant(m: &mut MapData, occ: &mut [bool], r: &mut Rng, c: (f32, f32), seed: u8
     for j in y + 1..y + 4 { for i in x - len - 5..x + len + 6 { m.ground[(j * m.w + i) as usize] = g::COBBLE; } } for q in 0..5 { let (a, b) = (x + 3 + q % 3 * 2, y + 6 + q / 3 * 2); let i = (b * m.w + a) as usize; if !occ[i] { m.objs.push(Obj { k: o::FUEL, x: a * 100 + 50, y: b * 100 + 50, rot: r.next() as u16, v: 0, w: 0 }); occ[i] = true; } }
     for i in (-len - 5..len + 6).step_by(2) { if i.abs() > 2 { m.objs.push(Obj { k: o::WALL, x: (x + i) * 100, y: (y + 11) * 100, rot: 16384, v: 0, w: 0 }); } } for i in [-len - 4, len + 4] { m.objs.push(Obj { k: o::LAMP, x: (x + i) * 100, y: (y + 4) * 100 + 50, rot: 0, v: 0, w: 0 }); } for j in y - 12..=y + 12 { for i in x - len - 6..=x + len + 6 { occ[(j * m.w + i) as usize] = true; } } true
 }
-/// Voie sinueuse ; le profil en long est lissé et le terrain taillé, ce qui ouvre des cols dans les massifs.
-fn road(m: &mut MapData, occ: &mut [bool], n: &N, a: (f32, f32), b: (f32, f32), kind: u8) {
-    let l = (a.0 - b.0).hypot(a.1 - b.1); let k = (l * 2.0) as i32; let s = m.w; let wd = if kind == g::ROAD { 1.9 } else { 1.05 }; let (dx, dy) = ((b.0 - a.0) / l.max(0.1), (b.1 - a.1) / l.max(0.1));
-    let pts: Vec<(f32, f32)> = (0..=k).map(|i| { let t = i as f32 / k.max(1) as f32; let e = (t * (1.0 - t) * 4.0).min(1.0) * (l / 60.0).min(1.0); let w = n.at(t * l / 24.0 + a.0, b.1) * 7.0 * e; (a.0 + (b.0 - a.0) * t - dy * w, a.1 + (b.1 - a.1) * t + dx * w) }).collect();
+/// Taille le terrain le long d'un tracé selon son profil lissé.
+pub(crate) fn grade(m: &mut MapData, pts: &[(f32, f32)]) {
+    let s = m.w;
     let raw: Vec<f32> = pts.iter().map(|q| m.hv(q.0 as i32, q.1 as i32) as f32).collect(); let mut z = raw.clone(); for _ in 0..3 { let c: Vec<f32> = std::iter::once(0.0).chain(z.iter().scan(0.0, |a, v| { *a += v; Some(*a) })).collect(); z = (0..z.len()).map(|i| { let h = 24.min(i).min(z.len() - 1 - i); (c[i + h + 1] - c[i - h]) / (2 * h + 1) as f32 }).collect(); }
     let wet = |m: &MapData, i: i32, j: i32| i < 1 || j < 1 || i >= s || j >= s || matches!(m.ground[(j * s + i) as usize], g::DEEP | g::FORD);
     let mut near: std::collections::BTreeMap<(i32, i32), (f32, f32)> = Default::default(); for (q, z) in pts.iter().zip(&z) { for j in (q.1 - 5.0) as i32..=(q.1 + 6.0) as i32 { for i in (q.0 - 5.0) as i32..=(q.0 + 6.0) as i32 { let d = (i as f32 - q.0).hypot(j as f32 - q.1); if d < 5.5 { let e = near.entry((j, i)).or_insert((9.0, 0.0)); if d < e.0 { *e = (d, *z); } } } } }
     for ((j, i), (d, z)) in near { if wet(m, i, j) || wet(m, i - 1, j - 1) { continue; } let q = (j * (s + 1) + i) as usize; let t = ((d - 2.2) / 3.3).clamp(0.0, 1.0); let h = m.height[q] as f32; if (h - z).abs() > 25.0 { m.height[q] = (z + (h - z) * t) as i16; } }
+}
+/// Voie sinueuse, taillée dans le terrain, ce qui ouvre des cols dans les massifs.
+fn road(m: &mut MapData, occ: &mut [bool], n: &N, a: (f32, f32), b: (f32, f32), kind: u8) {
+    let l = (a.0 - b.0).hypot(a.1 - b.1); let k = (l * 2.0) as i32; let s = m.w; let wd = if kind == g::ROAD { 1.9 } else { 1.05 }; let (dx, dy) = ((b.0 - a.0) / l.max(0.1), (b.1 - a.1) / l.max(0.1));
+    let pts: Vec<(f32, f32)> = (0..=k).map(|i| { let t = i as f32 / k.max(1) as f32; let e = (t * (1.0 - t) * 4.0).min(1.0) * (l / 60.0).min(1.0); let w = n.at(t * l / 24.0 + a.0, b.1) * 7.0 * e; (a.0 + (b.0 - a.0) * t - dy * w, a.1 + (b.1 - a.1) * t + dx * w) }).collect();
+    grade(m, &pts);
     for (x, y) in pts { for j in (y - 1.6) as i32..=(y + 1.6) as i32 { for q in (x - 1.6) as i32..=(x + 1.6) as i32 { if q >= 0 && j >= 0 && q < s && j < s && (q as f32 + 0.5 - x).hypot(j as f32 + 0.5 - y) < wd { let c = (j * s + q) as usize; if !matches!(m.ground[c], g::DEEP | g::FORD | g::COBBLE) && (kind == g::ROAD || m.ground[c] != g::ROAD) { m.ground[c] = kind; } } } } stamp(occ, s, x, y, 2.6); }
 }
 fn village(m: &mut MapData, occ: &mut [bool], r: &mut Rng, c: (f32, f32), n: i32, church: bool, ruins: f32) {
