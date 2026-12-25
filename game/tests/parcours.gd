@@ -18,7 +18,7 @@ func _ready() -> void:
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if DisplayServer.get_name() == "headless": get_window().size = Vector2i(1280, 720)
 	await wait(1)
-	for p in ["menus", "armee", "base", "editeur", "lieu"]:
+	for p in ["menus", "armee", "recents", "base", "editeur", "lieu"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
 	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
 func menus() -> void:
@@ -55,6 +55,15 @@ func armee() -> void:
 	var t1 := tick(); g._save(); var f: String = App.files("user://saves", ".sauv").reduce(func(a, b): return b if a == "" or FileAccess.get_modified_time(b) >= FileAccess.get_modified_time(a) else a, ""); g._replay("test"); await wait(3); main.menu(); await wait(2)
 	var s := App.read(f); ok(s.size() > 1000, "sauvegarde %d Ko" % (s.size() / 1024)); ok(main.core.load(s), "rechargement"); main.game(main.core.saved_marks()); ok(await until(func(): return tick() > t1 + 10, 20.), "reprise au tick %d" % tick()); await wait(2); await shot("recharge"); DirAccess.remove_absolute(f)
 	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); Bench.skip(main.core, main.screen.w, 220); ok(tick() > 200, "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true
+## Ordres récents, sauvegarde automatique, entraînement.
+func recents() -> void:
+	var g := await begin(0, 1, 200); var k := func(n: int) -> PackedInt64Array: return PackedInt64Array(Array(g.core.gather(Game.ANY, 2, 0)).filter(func(i): return JSON.parse_string(g.core.detail(PackedInt64Array([i]), 0)).kinds[0][0] == n))
+	ok(k.call(23).size() > 0, "pièce antiaérienne présente"); var c: Vector3 = g.core.centroid(g.core.gather(Game.ANY, 2, 0)); var r := g.w.get_viewport().get_visible_rect().size
+	g._set_sel(k.call(1).slice(0, 24), false); await wait(12); ok(g.cards[14].f == "dig" and g.cards[15].f == "mute", "nouveaux ordres dans la grille"); g._card(15); Bench.skip(g.core, g.w, tick() + 10); g._detail(); await wait(14); g._detail(); ok(int(g.det.mute) == g.sel.size(), "tir retenu : %d" % g.det.mute); g._card(15)
+	g.w.dist = 30.; g.w.snap_cam(c); g._card(14); ok(g.mode == "dig", "mode tranchée"); click(r * .5, MOUSE_BUTTON_LEFT, r * Vector2(.5, .35)); Bench.skip(g.core, g.w, tick() + 900); g.core.set_speed(1.); g.w.snap_cam(g.core.centroid(g.sel)); await wait(4); await shot("tranchee")
+	g._set_sel(k.call(5), false); await wait(14); g._detail(); ok(int(g.det.smk) > 0, "fumigènes : %d" % g.det.smk); g._card(13); g.w.snap_cam(g.core.centroid(g.sel)); await wait(2); click(r * Vector2(.5, .3)); Bench.skip(g.core, g.w, tick() + 260); g.core.set_speed(1.); g._detail(); await wait(4); ok(int(g.det.smk) < 40, "fumée lancée, reste %d" % g.det.smk); await shot("fumee")
+	var fl: PackedInt64Array = k.call(23); g.w.dist = 16.; g.w.snap_cam(g.core.centroid(PackedInt64Array([fl[0]]))); await wait(3); await shot("dca"); g._set_sel(fl, false); g._card(12); Bench.skip(g.core, g.w, tick() + 20); g._save(); g.t_auto = 1e4; g._autosave(.1); await wait(20); ok(App.files("user://saves", "1.sauv").any(func(f): return tr("AUTOSAVE") in f), "sauvegarde automatique")
+	var c2: Object = main.core; c2.quit(); main.tutorial(); await wait(3); g = main.screen; var t: Tuto = g.ui.get_children().filter(func(n): return n is Tuto)[0]; ok(t.i == 0, "entraînement ouvert"); await shot("tutoriel"); g.w.focus += Vector3(20, 0, 0); g.w.dist += 20.; await wait(2); ok(t.i == 1, "consigne validée"); g.core.cmd(JSON.stringify({"Ready": {"on": true}})); ok(await until(func(): return t.i >= 3, 15.), "consignes suivantes : %d" % t.i); done = true
 func base() -> void:
 	var g := await begin(1, 2); g._detail(); g._refresh(); var hq: int = int(g.hud.own[0][0]); g.bld = hq; g._detail(); ok(g.cards[0].f == "make:0", "grille du QG : " + g.cards[0].f); g._card(1); ok(await until(func(): return JSON.parse_string(g.core.detail([], hq)).b.queue.size() > 0, 5.), "production lancée"); await shot("qg")
 	var h: Vector3 = g.core.home(); var put := Vector3.INF
