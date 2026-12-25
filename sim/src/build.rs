@@ -10,13 +10,13 @@ pub enum Ek { Solid, Window, Door, Slab, Roof, Gable, Spire }
 pub struct Elem { pub k: Ek, pub lx: i16, pub lz: i16, pub f: u8, pub side: u8, pub hp: i16, pub max: i16, pub st: u8 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Building { pub id: u32, pub def: u8, /* 255 = civil, sinon index de rules.buildings */ pub shape: u8, /* 0 maison, 1 nef, 2 clocher, 3 halle d'usine, puis blocs d'un seul tenant : 4 casemate, 5 cheminée, 6 château d'eau, 7 moulin */ pub x: i32, pub y: i32, pub rot: u8, pub len: u8, pub dep: u8, pub floors: u8, pub skin: u8, pub roof: u8, pub owner: u8, pub elems: Vec<Elem>, pub inside: Vec<u32>, pub queue: Vec<u8>, pub prog: i32, pub rally: Option<(i32, i32)>, pub done: i32, pub need: i32, pub down: bool }
-fn wall_hp(skin: u8) -> i16 { match skin { 3 => 420, 4 => 340, 5 => 160, _ => 260 } }
+fn wall_hp(skin: u8) -> i16 { match skin { 3 => 900, 4 => 720, 5 => 360, _ => 580 } }
 impl Building {
     pub fn new(id: u32, shape: u8, x: i32, y: i32, rot: u8, len: u8, floors: u8, skin: u8, roof: u8) -> Self {
         let (len, dep, floors) = match shape { 2 => (2, 2, floors.clamp(4, 7)), 1 => (len.clamp(3, 7), 3, 2), 3 => (len.clamp(4, 10), 5, floors.clamp(2, 3)), 4 => (2, 2, 1), 5 => (1, 1, 6), 6 => (2, 2, 4), 7 => (2, 2, 4), _ => (len.clamp(2, 7), 3, floors.clamp(1, 6)) };
         let mut e = vec![]; let hp = wall_hp(skin); let (l, d) = (len as i16, dep as i16);
         let mut add = |k, lx, lz, f, side, hp| e.push(Elem { k, lx, lz, f, side, hp, max: hp, st: 0 });
-        if shape > 3 { let (k, hp) = match shape { 4 => (Ek::Window, 1700), 5 => (Ek::Solid, 420), 6 => (Ek::Solid, 380), _ => (Ek::Window, 460) }; for (s, a, b) in [(0u8, 0, d), (1, l, 0), (2, 0, -d), (3, -l, 0)] { add(k, a * 100, b * 100, 0, s, hp); } }
+        if shape > 3 { let (k, hp) = match shape { 4 => (Ek::Window, 3400), 5 => (Ek::Solid, 900), 6 => (Ek::Solid, 800), _ => (Ek::Window, 1000) }; for (s, a, b) in [(0u8, 0, d), (1, l, 0), (2, 0, -d), (3, -l, 0)] { add(k, a * 100, b * 100, 0, s, hp); } }
         for f in 0..if shape > 3 { 0 } else { floors } {
             for side in 0..4u8 {
                 let n = if side % 2 == 0 { l } else { d };
@@ -27,10 +27,10 @@ impl Building {
                     add(k, lx, lz, f, side, hp);
                 }
             }
-            if f > 0 && shape != 3 { for i in 0..l { add(Ek::Slab, (2 * i + 1 - l) * 100, 0, f, 0, 160); } }
+            if f > 0 && shape != 3 { for i in 0..l { add(Ek::Slab, (2 * i + 1 - l) * 100, 0, f, 0, 320); } }
         }
-        if shape > 3 {} else if shape == 2 { add(Ek::Spire, 0, 0, floors, 0, 300); } else {
-            for i in 0..l { let u = (2 * i + 1 - l) * 100; add(Ek::Roof, u, 0, floors, 0, 130); add(Ek::Roof, -u, 0, floors, 2, 130); }
+        if shape > 3 {} else if shape == 2 { add(Ek::Spire, 0, 0, floors, 0, 650); } else {
+            for i in 0..l { let u = (2 * i + 1 - l) * 100; add(Ek::Roof, u, 0, floors, 0, 280); add(Ek::Roof, -u, 0, floors, 2, 280); }
             add(Ek::Gable, l * 100, 0, floors, 1, hp); add(Ek::Gable, -l * 100, 0, floors, 3, hp);
         }
         Self { id, def: 255, shape, x, y, rot, len, dep, floors, skin, roof, owner: 255, elems: e, inside: vec![], queue: vec![], prog: 0, rally: None, done: 1, need: 1, down: false }
@@ -74,7 +74,7 @@ impl Building {
             for i in drop { self.elems[i].st = 2; self.elems[i].hp = 0; fell.push(i); }
         }
         let g = |f: &dyn Fn(&Elem) -> bool| self.elems.iter().filter(|e| e.f == 0 && f(e)).count();
-        if !self.down && g(&|e| e.st < 2) * 100 < g(&|_| true) * 45 { self.down = true; for (i, e) in self.elems.iter_mut().enumerate() { if e.st < 2 && (e.f > 0 || i % 3 != 0) { e.st = 2; e.hp = 0; fell.push(i); } } }
+        if !self.down && g(&|e| e.st < 2) * 100 < g(&|_| true) * 40 { self.down = true; for (i, e) in self.elems.iter_mut().enumerate() { if e.st < 2 && (e.f > 0 || i % 3 != 0) { e.st = 2; e.hp = 0; fell.push(i); } } }
         fell
     }
 }
