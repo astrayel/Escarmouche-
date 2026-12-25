@@ -13,7 +13,7 @@ var main: Node; var core: Object; var w: World3; var marks: PackedByteArray
 var sel := PackedInt64Array(); var bld := 0; var groups := {}; var form := 0; var mode := ""; var ghost := MeshInstance3D.new(); var flash := MeshInstance3D.new(); var rot := 0
 var hud := {}; var det := {}; var t_hud := 0.; var t_det := 0.; var frozen := false; var ended := false; var alert := Vector3.INF; var last_alert := -99.; var last_click := [0., "", -1]; var last_group := [0., -1]
 var press := Vector2.INF; var rpress := Vector2.INF; var rground := Vector3.ZERO; var lground := Vector3.ZERO; var pan := false; var over := false; var speed := 1.; var playing := false
-var ui := Control.new(); var box := Control.new(); var mm: Minimap; var cards := []; var log_box := VBoxContainer.new(); var chat := LineEdit.new(); var info := HBoxContainer.new(); var top := HBoxContainer.new(); var lab := {}; var veil: Control; var score: Control; var wait := Label.new(); var info_sig := ""; var bar_build: Button; var wheel := Wheel.new(); var rpick := {}; var rtime := 0.; var ready_box: VBoxContainer; var ready_btn: Button; var ready_txt: Label; var held := PackedFloat32Array(); var t_held := 0.; var hints := false; var take := PackedInt64Array(); var grab := false; var spin := 0.; var t_place := 0.; var t_auto := 0.; var n_auto := 0; var last_rout := -99.  # pose libre : troupe visée, saisie en cours, rotation
+var ui := Control.new(); var box := Control.new(); var mm: Minimap; var cards := []; var log_box := VBoxContainer.new(); var chat := LineEdit.new(); var info := HBoxContainer.new(); var top := HBoxContainer.new(); var lab := {}; var veil: Control; var score: Control; var wait := Label.new(); var info_sig := ""; var bar_build: Button; var wheel := Wheel.new(); var rpick := {}; var rtime := 0.; var ready_box: VBoxContainer; var ready_btn: Button; var ready_txt: Label; var held := PackedFloat32Array(); var t_held := 0.; var hints := false; var take := PackedInt64Array(); var grab := false; var spin := 0.; var t_place := 0.; var t_auto := 0.; var n_auto := 0; var task := -1; var last_rout := -99.  # pose libre : troupe visée, saisie en cours, rotation
 
 func _init(m: Node, k: PackedByteArray) -> void: main = m; core = m.core; marks = k
 func mine() -> bool: return hud.get("me", 255) < 8 and not core.watching()
@@ -436,7 +436,10 @@ func _resume() -> void:
 func _autosave(dt: float) -> void:
 	if App.opt.auto == 0 or core.watching() or ended or not hud.get("begun", false) or frozen: return
 	t_auto += dt; if t_auto < App.opt.auto * 60. or not hosting(): return
-	t_auto = 0.; var b: PackedByteArray = core.save(w.marks_bytes()); var p := "user://saves/%s %d.sauv" % [tr("AUTOSAVE"), n_auto % AUTO + 1]; n_auto += 1; WorkerThreadPool.add_task(func(): App.write(p, b))
+	t_auto = 0.; var b: PackedByteArray = core.save(w.marks_bytes()); var p := "user://saves/%s %d.sauv" % [tr("AUTOSAVE"), n_auto % AUTO + 1]; n_auto += 1; _written(); task = WorkerThreadPool.add_task(func(): App.write(p, b))
+func _written() -> void:
+	if task >= 0: WorkerThreadPool.wait_for_task_completion(task); task = -1
+func _exit_tree() -> void: _written()
 func _save() -> void:
 	if core.watching(): return
 	var n: String = hud.players[int(hud.me)].name if hud.me < 8 else ""; var p := "user://saves/%s %s.sauv" % [App.clean(n), App.stamp()]; say(tr("SAVED") if App.write(p, core.save(w.marks_bytes())) else tr("SAVE_FAIL"), App.GOLD)
