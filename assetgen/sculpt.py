@@ -7,9 +7,22 @@ from scipy.ndimage import map_coordinates, gaussian_filter, distance_transform_e
 from skimage.measure import marching_cubes
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../game/assets/models'); os.makedirs(OUT, exist_ok=True)
 _v = gaussian_filter(np.random.default_rng(1).standard_normal((64,)*3), 1., mode='wrap').astype('f4'); _v /= _v.std()
-def noise(x, y, z, size):
+_seam = None
+@contextmanager
+def seamless(k=0, span=2.):
+    """Bruit raccordable en x sur `span` mètres : bords communs à toutes les variantes `k`, milieu propre à chacune."""
+    global _seam; o, _seam = _seam, (k, span)
+    try: yield
+    finally: _seam = o
+def _noise(x, y, z, size):
     f = 2.5/size; b = np.broadcast_arrays(x*f+31, y*f+17, z*f+5)
     return map_coordinates(_v, [a.ravel() for a in b], order=1, mode='grid-wrap').reshape(b[0].shape)
+def noise(x, y, z, size, sx=1):
+    """`sx` : resserrement en x, à passer ici plutôt que dans `x` pour rester raccordable."""
+    if _seam is None: return _noise(x*sx, y, z, size)
+    k, L = _seam; a = 2*np.pi*x/L; r = L*sx/(2*np.pi); u, v, s = np.cos(a)*r, y-.8*z, np.sin(a)*r; n = _noise(u, v, s, size)
+    if not k: return n
+    w = .5+.5*np.cos(a); return (n*(1-w)+_noise(u+7.3*k, v+3.1*k, s, size)*w)/np.sqrt((1-w)**2+w*w)
 def euler(rx=0, ry=0, rz=0):
     c, s = np.cos, np.sin
     X = np.array([[1,0,0],[0,c(rx),-s(rx)],[0,s(rx),c(rx)]]); Y = np.array([[c(ry),0,s(ry)],[0,1,0],[-s(ry),0,c(ry)]]); Z = np.array([[c(rz),-s(rz),0],[s(rz),c(rz),0],[0,0,1]])
@@ -93,17 +106,17 @@ class Sculpt:
             return np.sqrt(np.maximum(d, 0)**2+np.maximum(v, 0)**2)+np.minimum(np.maximum(d, v), 0)-r
         s.put(f, (x0, P[:,1].min(), P[:,0].min()), (x1, P[:,1].max(), P[:,0].max()), m, **k)
     def smp(s, p): return map_coordinates(s.D, ((p-s.lo)/s.h).T, order=1, mode='nearest')
-    def bake(s, name, pal, wash=(.05,.10), mud=0, chips=0, zen=.22, post=None, tris=(4000, 900, 220), size=1024, clip=None):
+    def bake(s, name, pal, wash=(.05,.10), mud=0, chips=0, zen=.22, post=None, tris=(4000, 900, 220), size=1024, clip=None, lap=0):
         D0 = s.D
-        if clip:  # tranche nette sans fausse arête peinte : l'occlusion est calculée sur le volume complet
+        if clip:  # tranche nette sans fausse arête peinte : normales et occlusion viennent du volume complet ; `lap` : recouvrement entre voisins, en voxels
             g = np.ogrid[tuple(slice(0, k) for k in s.n)]; s.D = s.D.copy()
-            for a, (lo, hi) in clip.items(): x = g[a]*s.h+s.lo[a]; s.D = np.maximum(s.D, np.maximum(lo-x, x-hi)).astype('f4')
+            for a, (lo, hi) in clip.items(): x = g[a]*s.h+s.lo[a]; s.D = np.maximum(s.D, np.maximum(lo-x, x-hi)-lap*s.h).astype('f4')
         for a in range(3):
             i = [slice(None)]*3
             for e in (0, -1): i[a] = e; s.D[tuple(i)] = np.maximum(s.D[tuple(i)], s.h*.5)
         v, F, _, _ = marching_cubes(s.D, 0.); p = (v*s.h+s.lo).astype('f4'); h = s.h
-        n = np.stack([s.smp(p+o)-s.smp(p-o) for o in np.eye(3)*h*1.1], 1); n /= np.linalg.norm(n, axis=1, keepdims=True)+1e-9
-        s.D, D1 = D0, s.D; q = np.clip(np.rint((p-n*h*.6-s.lo)/h).astype(int), 0, s.n-1); M = s.M[tuple(q.T)]
+        s.D, D1 = D0, s.D; n = np.stack([s.smp(p+o)-s.smp(p-o) for o in np.eye(3)*h*1.1], 1); n /= np.linalg.norm(n, axis=1, keepdims=True)+1e-9; seen = s.smp(p) > -.5*h if clip else None
+        q = np.clip(np.rint((p-n*h*.6-s.lo)/h).astype(int), 0, s.n-1); M = s.M[tuple(q.T)]
         C = np.array([[int(pal[m][0][i:i+2], 16)/255 for i in (1,3,5)] for m in s.mats])**2.2; ro = np.array([pal[m][1] for m in s.mats]); kind = np.array([pal[m][2] if len(pal[m]) > 2 else '' for m in s.mats])[M]
         c, rough = C[M], ro[M].copy(); x, y, z = p.T
         if (cm := kind == 'camo').any():
@@ -121,7 +134,7 @@ class Sculpt:
         if mud:
             k = np.clip((mud-y)/mud*1.6+.4*noise(x, y, z, .13)-.12, 0, 1)*.88; c = c*(1-k[:,None])+np.array([.155,.095,.052])*(1+.25*noise(x, y, z, .05))[:,None]*k[:,None]; rough = rough*(1-k)+.95*k
         if post: c, rough = post(p, n, c, rough, kind)
-        s.D = D1; mask = np.array([pal[m][3] if len(pal[m]) > 3 else 0. for m in s.mats])[M]; bone = s.B[tuple(q.T)]; export(name, p, n, c, rough, mask, F, bone, s.joints, tris, size, coarse=s.coarse)
+        s.D = D1; mask = np.array([pal[m][3] if len(pal[m]) > 3 else 0. for m in s.mats])[M]; bone = s.B[tuple(q.T)]; export(name, p, n, c, rough, mask, F, bone, s.joints, tris, size, coarse=s.coarse, seen=seen)
     def coarse(s, f):
         """Enveloppe grossière (fusionne les pièces disjointes) pour les niveaux lointains."""
         m = [-(-k//f)*f for k in s.n]; o = np.zeros(m, bool); o[:s.n[0],:s.n[1],:s.n[2]] = s.D < 0; o = np.pad(o.reshape(m[0]//f, f, m[1]//f, f, m[2]//f, f).any((1,3,5)).astype('f4'), 1); v, F, _, _ = marching_cubes(gaussian_filter(o, .55), .45); return ((v-1+.5)*s.h*f-s.h*.5+s.lo).astype('f4'), F[:,::-1].astype('i4')
@@ -134,9 +147,11 @@ def skin(p, bone, joints):
         # poids 1/2 au contact des deux pièces, puis décroissance : un flanc du torse ne suit plus le bras
         for m, o, s in ((A, B, 1), (B, A, 0)): t = .5*np.exp(-(cKDTree(p[o]).query(p[m])[0]/(r*.75))**2); b0[m], b1[m], w[m] = a, b, 1-t if s else t
     return b0, b1, w
-def export(name, p, n, c, rough, mask, F, bone=None, joints=(), tris=(4000, 900, 220), size=1024, coarse=None):
-    """Niveaux de détail : chacun reçoit son atlas (albédo+masque, normale objet+rugosité) cuit depuis le volume dense. `tris` : le premier niveau est exact, les suivants sont enrichis de 70 %."""
-    bone = np.zeros(len(p), 'u1') if bone is None else bone; tree = cKDTree(p); b0, b1, w = skin(p, bone, joints); lods = []; srgb = np.clip(c, 0, 1)**(1/2.2); prev = (p.astype('f4'), F.astype('i4'))
+def export(name, p, n, c, rough, mask, F, bone=None, joints=(), tris=(4000, 900, 220), size=1024, coarse=None, seen=None):
+    """Niveaux de détail : chacun reçoit son atlas (albédo+masque, normale objet+rugosité) cuit depuis les points `seen` du volume dense (sans les tranches de coupe). `tris` : le premier niveau est exact, les suivants sont enrichis de 70 %."""
+    bone = np.zeros(len(p), 'u1') if bone is None else bone; prev = (p.astype('f4'), F.astype('i4'))
+    if seen is not None: p, n, c, rough, mask, bone = (a[seen] for a in (p, n, c, rough, mask, bone))
+    tree = cKDTree(p); b0, b1, w = skin(p, bone, joints); lods = []; srgb = np.clip(c, 0, 1)**(1/2.2)
     for l, nt in enumerate(tris):
         nt = nt if l == 0 else int(nt*1.7); sz = lod_size(size, l); q, f = reduce(prev, nt)
         if l and coarse and len(f) > nt*1.35: q, f = reduce(coarse(2+l), nt)

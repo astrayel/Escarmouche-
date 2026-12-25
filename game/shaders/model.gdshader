@@ -9,6 +9,13 @@ uniform int nb = 0;
 uniform vec3 pivot = vec3(0.0);
 uniform int spin_bone = -1;
 uniform float metal = 0.0;
+// Décor : usure à grande échelle et teinte par élément (tuile, pierre, planche), calculées et non cuites, donc jamais répétées.
+uniform float wear = 0.0;
+uniform float moss = 0.0;
+uniform vec4 cell = vec4(0.0); // largeur, hauteur, décalage d'un rang sur deux, force
+uniform vec4 slope = vec4(1.0, 0.0, 0.0, 9.0); // ordonnée du motif = y * x + z * y + z ; demi-épaisseur du parement concerné
+varying vec3 at; // abscisse et ordonnée du motif, profondeur
+varying flat vec2 lot; // graine, ton du bâtiment
 varying mat3 nm;
 varying vec3 wpos;
 varying flat vec4 inst;
@@ -19,12 +26,22 @@ mat4 bone(int b, vec4 k) {
 	return m;
 }
 void vertex() {
-	mat3 r = mat3(1.0); inst = COLOR;
+	mat3 r = mat3(1.0); inst = COLOR; at = vec3(VERTEX.x + INSTANCE_CUSTOM.x, dot(VERTEX.yz, slope.xy) + slope.z + INSTANCE_CUSTOM.y, VERTEX.z); lot = INSTANCE_CUSTOM.zw;
 	if (nb > 0) { ivec2 b = ivec2(CUSTOM0.xy * 255.0 + 0.5); mat4 m = bone(b.x, INSTANCE_CUSTOM); if (CUSTOM0.z < 0.99) { m = m * CUSTOM0.z + bone(b.y, INSTANCE_CUSTOM) * (1.0 - CUSTOM0.z); } VERTEX = (m * vec4(VERTEX, 1.0)).xyz; r = mat3(m); NORMAL = normalize(r * NORMAL); }
 	nm = mat3(MODELVIEW_MATRIX) * r; wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
+vec3 hash3(ivec3 p) { uvec3 q = uvec3(p + 32768) * uvec3(1597334677u, 3812015801u, 2798796415u); uint n = (q.x ^ q.y ^ q.z) * 1597334677u; n ^= n >> 15u; return vec3((uvec3(n) * uvec3(1u, 2654435769u, 3242174889u)) >> 16u) / 65535.0; }
+vec3 weather(vec3 c, float up) {
+	vec2 p = vec2(wpos.x + wpos.z * 0.83, wpos.y + (wpos.x - wpos.z) * 0.37); vec4 n = texture(g_noise, p * 0.043 + lot.x * 0.137), f = texture(g_noise, p * 0.19 + 0.3);
+	c *= 1.0 + wear * ((n.r - 0.5) * 0.75 + (f.g - 0.5) * 0.3); c *= mix(vec3(1.0), mix(vec3(0.80, 0.88, 0.96), vec3(1.13, 1.06, 0.96), lot.y), wear);
+	if (cell.w > 0.0) {
+		vec2 q = at.xy / cell.xy, w = fwidth(q); float row = floor(q.y); float k = cell.w * smoothstep(0.9, 0.35, max(w.x, w.y)) * step(abs(at.z + 0.02), slope.w); vec3 h = hash3(ivec3(int(floor(q.x + cell.z * mod(row, 2.0))), int(row), int(lot.x)));
+		c *= 1.0 + k * ((h.x - 0.5) * 1.3 + (h.z > 0.93 ? 0.45 : 0.0)); c = mix(c, c * vec3(0.86, 1.0, 1.16), (h.y - 0.5) * 2.0 * k);
+	}
+	return mix(c, vec3(0.085, 0.095, 0.035) * (0.6 + 0.8 * f.b), moss * smoothstep(0.56, 0.80, n.b * 0.75 + f.a * 0.25) * clamp(up * 1.5, 0.0, 1.0));
+}
 void fragment() {
 	vec4 a = texture(tex_a, UV); vec4 n = texture(tex_n, UV); NORMAL = normalize(nm * (n.xyz * 2.0 - 1.0)); float rough = n.a;
-	vec3 c = team_tint(a.rgb, inst.rgb, a.a);
+	vec3 c = team_tint(a.rgb, inst.rgb, a.a); if (wear > 0.0) { c = weather(c, dot(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz)); }
 	ALBEDO = burn(c, inst.a, wpos); float fog = fog_at(wpos); ALBEDO *= fog; ROUGHNESS = rough; METALLIC = metal * smoothstep(0.55, 0.3, rough); SPECULAR = 0.35 * fog;
 }
