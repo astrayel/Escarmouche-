@@ -11,13 +11,14 @@ pub struct Obj { pub k: u8, pub x: i32, pub y: i32, pub rot: u16, pub v: u8, pub
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct ZoneDef { pub k: u8, pub x: i32, pub y: i32 } // 0 drapeau, 1 matériel, 2 carburant
 #[derive(Clone, Serialize, Deserialize, Default, Debug)]
-pub struct MapData { pub name: String, pub w: i32, pub h: i32, pub height: Vec<i16>, pub ground: Vec<u8>, pub objs: Vec<Obj>, pub starts: Vec<(i32, i32)>, pub zones: Vec<ZoneDef> }
+pub struct MapData { pub name: String, pub w: i32, pub h: i32, pub height: Vec<i16>, pub ground: Vec<u8>, pub objs: Vec<Obj>, pub starts: Vec<(i32, i32)>, pub zones: Vec<ZoneDef>, /* sources à citer */ pub credit: String }
 impl MapData {
     pub fn blank(name: &str, w: i32, h: i32) -> Self { Self { name: name.into(), w, h, height: vec![0; ((w + 1) * (h + 1)) as usize], ground: vec![g::GRASS; (w * h) as usize], ..Default::default() } }
-    pub fn to_bytes(&self) -> Vec<u8> { let mut v = b"RTSMAP1\0".to_vec(); v.extend(postcard::to_stdvec(self).unwrap()); v }
+    pub fn to_bytes(&self) -> Vec<u8> { let mut v = b"RTSMAP2\0".to_vec(); v.extend(postcard::to_stdvec(self).unwrap()); v }
     pub fn from_bytes(b: &[u8]) -> Option<Self> {
-        let m: Self = postcard::from_bytes(b.strip_prefix(b"RTSMAP1\0")?).ok()?;
-        let ok = (64..=768).contains(&m.w) && (64..=768).contains(&m.h) && m.height.len() == ((m.w + 1) * (m.h + 1)) as usize && m.ground.len() == (m.w * m.h) as usize && m.objs.len() < 60000 && m.zones.len() < 64 && m.starts.len() <= 8
+        // Version 1 : sans le dernier champ, vide par défaut.
+        let m: Self = if let Some(b) = b.strip_prefix(b"RTSMAP1\0") { postcard::from_bytes(&[b, &[0]].concat()) } else { postcard::from_bytes(b.strip_prefix(b"RTSMAP2\0")?) }.ok()?;
+        let ok = (64..=768).contains(&m.w) && (64..=768).contains(&m.h) && m.height.len() == ((m.w + 1) * (m.h + 1)) as usize && m.ground.len() == (m.w * m.h) as usize && m.objs.len() < 60000 && m.zones.len() < 64 && m.starts.len() <= 8 && m.credit.len() < 400
             && m.objs.iter().all(|o| o.x >= 0 && o.y >= 0 && o.x < m.w * 100 && o.y < m.h * 100) && m.starts.iter().all(|s| s.0 >= 0 && s.1 >= 0 && s.0 < m.w * 100 && s.1 < m.h * 100) && m.zones.iter().all(|z| z.x >= 0 && z.y >= 0 && z.x < m.w * 100 && z.y < m.h * 100);
         ok.then_some(m)
     }
