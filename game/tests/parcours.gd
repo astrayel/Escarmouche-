@@ -57,7 +57,7 @@ func armee() -> void:
 	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); Bench.skip(main.core, main.screen.w, 220); ok(tick() > 200, "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true
 ## Ordres récents, sauvegarde automatique, entraînement.
 func recents() -> void:
-	var g := await begin(0, 1, 200); var k := func(n: int) -> PackedInt64Array: return PackedInt64Array(Array(g.core.gather(Game.ANY, 2, 0)).filter(func(i): return JSON.parse_string(g.core.detail(PackedInt64Array([i]), 0)).kinds[0][0] == n))
+	var g := await begin(0, 1, 200); var k := func(n: int) -> PackedInt64Array: return PackedInt64Array(Array(g.core.gather(Game.ANY, 2, 0)).filter(func(i): var d: Array = JSON.parse_string(g.core.detail(PackedInt64Array([i]), 0)).kinds; return d.size() > 0 and d[0][0] == n))
 	ok(k.call(23).size() > 0, "pièce antiaérienne présente"); var c: Vector3 = g.core.centroid(g.core.gather(Game.ANY, 2, 0)); var r := g.w.get_viewport().get_visible_rect().size
 	g._set_sel(k.call(1).slice(0, 24), false); await wait(12); ok(g.cards[14].f == "dig" and g.cards[15].f == "mute", "nouveaux ordres dans la grille"); g._card(15); Bench.skip(g.core, g.w, tick() + 10); g._detail(); await wait(14); g._detail(); ok(int(g.det.mute) == g.sel.size(), "tir retenu : %d" % g.det.mute); g._card(15)
 	var grid: Array = range(1600).map(func(i): return c + Vector3(i % 40 * 2 - 40, 0, i / 40 * 2 - 40)); var free := func(p: Vector3) -> bool: return range(9).all(func(i): return g.core.pick(p + Vector3(i % 3 * 6 - 6, 60, i / 3 * 6 - 6), Vector3.DOWN, false).t in ["ground", "unit"])
