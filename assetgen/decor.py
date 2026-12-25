@@ -2,14 +2,15 @@
 import world; from world import *
 W.update({'conc':('#9b978c',.95), 'conc2':('#868277',.95), 'fuel':('#a5382a',.5,'paint'), 'hay':('#c2a24e',.98), 'moss':('#667043',.98), 'rock':('#8a847a',.95), 'rock2':('#77736c',.95), 'paint':('#5b7a78',.6,'paint')})
 bk = lambda x, y, z: groove(x+z, y, .25, .1, .016, .014)
-def bay(name, st):
+@modular()
+def bay(name, st, k):
     """Travée vitrée d'atelier, même gabarit que les panneaux de 2 m."""
-    S = Sculpt((-1.5,-.12,-.42), (1.5,2.8,.5), .0165); C = blasts(*HOLES['window']) if st else None; shell(S, 'brick', C, (-1.4,0), (1.4,2.62)); S.box((0,1.42,-.15), (.8,.92,.3), None, sub=True, r=.01); ok = lambda x, y: ok_(C, x, y, 0, m=.12)
+    S = Sculpt((-1.5,-.12,-.42), (1.5,2.8,.5), .0165); C = blasts(*HOLES['window'][k]) if st else None; shell(S, 'brick', C, (-1.4,0), (1.4,2.62)); S.box((0,1.42,-.15), (.8,.92,.3), None, sub=True, r=.01); ok = lambda x, y: ok_(C, x, y, 0, m=.12)
     [S.box((s*.95,1.31,.05), (.1,1.31,.06), 'brick', r=.01, disp=bk) for s in (1,-1)]; S.box((0,2.42,.03), (.98,.08,.09), 'conc', r=.015); S.box((0,.44,.05), (.92,.06,.12), 'conc', r=.02)
     for i in range(4):
-        for j in range(4): x, y = -.6+i*.4, .73+j*.46; ok(x, y) and (i*7+j*3+st)%(5 if st else 11) and S.box((x,y,-.17), (.19,.22,.012), 'glass', r=.004)
+        for j in range(4): x, y = -.6+i*.4, .73+j*.46; ok(x, y) and (i*7+j*3+st+k*3)%(5 if st else 11) and S.box((x,y,-.17), (.19,.22,.012), 'glass', r=.004)
     [S.box((x,1.42,-.15), (.018,.92,.025), 'iron', r=.006) for x in np.arange(-.8,.81,.4) if ok(x, 1.42)]; [S.box((0,y,-.15), (.8,.018,.025), 'iron', r=.006) for y in np.arange(.5,2.4,.46) if ok(0, y)]
-    S.bake(name, W, wash=(.05,.16), post=scorch(C), zen=.12, clip={0:(-1,1)}, tris=(1900, 380), size=512)
+    S.bake(name, W, wash=(.05,.16), post=scorch(C), zen=.12, clip={0:(-1,1)}, lap=.8, tris=(1900, 380), size=512)
 def bunker(name, st):
     S = Sculpt((-2.7,-.6,-2.7), (2.7,2.5,2.7), .034); C = blasts((1.7,1.7,1.6,1.1),(-1.9,.8,1.9,.6)) if st else None; S.cut = C; S.ext([(-2.5,-.6),(-2.15,1.75),(-1.7,2.15),(1.7,2.15),(2.15,1.75),(2.5,-.6)], -2.3, 2.3, 'conc', r=.2, disp=lambda x, y, z: .012*noise(x, y, z, .3)+.01*(np.abs((y/.22) % 1-.5) > .46)); S.cut = None
     for q in range(4):
@@ -58,4 +59,5 @@ def cart(name):
     S = Sculpt((-1.1,-.1,-1.6), (1.1,1.5,2.7), .017); [wheel(S, x*.88, .52, -.1, .52, .09, m='wood', spokes=10, sgn=x) for x in (-1,1)]; S.cyl((-.88,.52,-.1), (.88,.52,-.1), .05, 'iron'); S.box((0,.72,-.1), (.66,.04,1.25), 'plank', r=.01); [S.box((s*.68,.72+.17*i+.08,-.1), (.022,.07,1.25), 'plank', r=.01) for s in (1,-1) for i in range(3)]; [S.box((s*.71,.95,z), (.025,.28,.035), 'beam', r=.01) for s in (1,-1) for z in (-1.2,-.4,.4,1.0)]; [S.cap((s*.5,.66,1.1), (s*.42,.55,2.55), .035, 'wood') for s in (1,-1)]; S.ell((0,1.0,-.2), (.6,.38,1.05), 'hay', disp=lambda x, y, z: .05*noise(x, y, z, .15)); S.bake(name, W, tris=(1700, 340), size=512, mud=.35)
 def fuel(name):
     S = Sculpt((-.5,-.1,-.5), (.5,1.15,.5), .0125); S.cyl((0,0,0), (0,.95,0), .32, 'fuel', rd=.02); [S.tor((0,q,0), .32, .02, 'fuel') for q in (.03,.33,.63,.92)]; S.cyl((0,.89,0), (0,.97,0), .28, None, sub=True); S.cyl((.14,.87,0), (.14,.94,0), .04, 'steel'); S.cyl((0,.42,0), (0,.54,0), .33, 'white', paint=True); S.bake(name, W, tris=(900, 110), size=256, mud=.2, chips=1)
-JOBS = {'bay0':(bay,0), 'bay1':(bay,1), 'bunker0':(bunker,0), 'bunker1':(bunker,1), 'stack':(stack,), 'watertower':(watertower,), 'mill':(mill,), 'sails':(sails,), 'fence':(fence,), 'fence_x':(fence,True), 'hay':(hay,), 'boulder0':(boulder,3), 'boulder1':(boulder,8), 'lamp':(lamp,), 'cart':(cart,), 'fuel':(fuel,)}
+JOBS = {'bunker0':(bunker,0), 'bunker1':(bunker,1), 'stack':(stack,), 'watertower':(watertower,), 'mill':(mill,), 'sails':(sails,), 'fence':(fence,), 'fence_x':(fence,True), 'hay':(hay,), 'boulder0':(boulder,3), 'boulder1':(boulder,8), 'lamp':(lamp,), 'cart':(cart,), 'fuel':(fuel,)}
+for st in range(2): variants(JOBS, f'bay{st}', 3, bay, st)

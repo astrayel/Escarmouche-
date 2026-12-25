@@ -1,7 +1,14 @@
 """Décor : modules de bâtiments, ponts, obstacles, végétation. Dimensions alignées sur sim/src/build.rs."""
 from units import *
-W = {**PAL, 'plaster':('#c9c9c9',.95,'',1), 'plaster2':('#cf9f78',.95), 'plaster3':('#b9bfae',.95), 'inn':('#b7a98c',.95), 'brick':('#9a4a32',.95), 'stone':('#8f8878',.9), 'stone2':('#a59c88',.9), 'tile':('#a9492b',.8), 'tile2':('#8c3c26',.8), 'tile3':('#bd6236',.8), 'slate':('#565c69',.6), 'slate2':('#484d5a',.6),
+W = {**PAL, 'plaster':('#c9c9c9',.95,'',1), 'plaster2':('#cf9f78',.95), 'plaster3':('#b9bfae',.95), 'inn':('#b7a98c',.95), 'brick':('#9a4a32',.95), 'stone':('#8f8878',.9), 'stone2':('#a59c88',.9), 'brick2':('#7d3b29',.95), 'brick3':('#b06a50',.95), 'gravat':('#8d7d69',.98), 'gravat2':('#b3a58f',.97), 'tile':('#a9492b',.8), 'tile2':('#8c3c26',.8), 'tile3':('#bd6236',.8), 'slate':('#565c69',.6), 'slate2':('#484d5a',.6),
   'shut':('#4c6f7c',.7), 'shut2':('#56704a',.7), 'plank':('#6f4c2f',.9), 'beam':('#4b3322',.9), 'frame':('#ddd2b8',.7), 'zinc':('#7b8488',.4), 'bark':('#54402e',.95), 'sack':('#a08c62',.95), 'wire':('#4a3a30',.5), 'fabric':('#6e7443',.7), 'fab2':('#c9b98c',.8), 'iron':('#6d6a66',.55), 'straw':('#b39a55',.95), 'smoke':('#5d554d',1), 'fire':('#ff8a20',1), 'dirt':('#5d432c',.95)}
+def modular(span=2.):
+    """Module juxtaposé en x : bruit raccordable d'un voisin à l'autre ; le dernier argument est le numéro de variante."""
+    def deco(f):
+        def g(*a):
+            with seamless(a[-1], span): return f(*a)
+        return g
+    return deco
 def blasts(*bs):
     def cut(x, y, z):
         d = 1e9
@@ -14,7 +21,7 @@ def scorch(cut):
         else: d = cut(*p.T)
         x, y, z = p.T; k = np.clip(1-d/1.7, 0, 1)*.75*np.clip(.7+.4*noise(x, y, z, .6), 0, 1)*(d > -.4); c = c*(1-k[:,None])+np.array([.022,.018,.015])*k[:,None]
         g = np.clip(.55-y/1.3+.25*noise(x, y, z, .5), 0, 1)*.6*(y < 1.4); c = c*(1-g[:,None])+np.array([.13,.095,.055])*g[:,None]
-        st = np.clip(noise(x*3, y*.25, z*3, .5)-.9, 0, 1)*.35*(np.abs(n[:,1]) < .4); return c*(1-st[:,None]), r
+        st = np.clip(noise(x, y*.25, z*3, .5, sx=3)-.9, 0, 1)*.35*(np.abs(n[:,1]) < .4); return c*(1-st[:,None]), r
     return f
 def groove(u, y, w, h, g=.02, dep=.018):
     row = np.floor(y/h); a = (u/w+.5*(row%2)) % 1; b = (y/h) % 1; e = np.minimum(np.minimum(a, 1-a)*w, np.minimum(b, 1-b)*h); return dep*np.clip(1-e/g, 0, 1)
@@ -24,7 +31,7 @@ SKINS = {'plaster':'brick', 'stone':'stone', 'brick':'brick', 'wood':'plank'}
 def shell(S, skin, C, lo, hi, top=None):
     """Mur : parement extérieur (z=0) selon l'habillage, coeur, enduit intérieur."""
     clip = (lambda x, y: np.maximum(np.maximum(lo[0]-x, x-hi[0]), np.maximum(lo[1]-y, y-hi[1]))) if top is None else (lambda x, y: np.maximum(lo[1]-y, y-top(x)))
-    base = {'plaster':lambda x, y, z: groove(x, y, .25, .1), 'brick':lambda x, y, z: groove(x, y, .25, .1, .016, .014), 'stone':lambda x, y, z: groove(x, y, .5, .26, .03, .03)+.012*noise(x, y, z, .28), 'wood':lambda x, y, z: .02*np.clip(1-np.abs((x/.2)%1-.5)*-1-1.38, 0, 1)*0+.02*(np.abs((x/.2) % 1-.5) > .455)+.004*noise(x*6, y*.4, z, .2)}[skin]; dp = .03 if skin == 'plaster' else 0.; bw, bh = {'stone':(.5,.26), 'wood':(.2,3.)}.get(skin, (.25,.1))
+    base = {'plaster':lambda x, y, z: groove(x, y, .25, .1), 'brick':lambda x, y, z: groove(x, y, .25, .1, .016, .014), 'stone':lambda x, y, z: groove(x, y, .5, .26, .03, .03)+.012*noise(x, y, z, .28), 'wood':lambda x, y, z: .02*np.clip(1-np.abs((x/.2)%1-.5)*-1-1.38, 0, 1)*0+.02*(np.abs((x/.2) % 1-.5) > .455)+.004*noise(x, y*.4, z, .2, sx=6)}[skin]; dp = .03 if skin == 'plaster' else 0.; bw, bh = {'stone':(.5,.26), 'wood':(.2,3.)}.get(skin, (.25,.1))
     def core(x, y, z):
         d = np.maximum(np.maximum(clip(x, y), z+dp), -(z+T_-.03))+base(x, y, z)
         if C: row = np.floor(y/bh); u = (np.floor(x/bw+.5*(row%2))+.5-.5*(row%2))*bw; d = np.where(C(u, (row+.5)*bh, z*0-.1) < 0, np.maximum(d, .05), d)
@@ -36,7 +43,7 @@ def shell(S, skin, C, lo, hi, top=None):
         return np.maximum(r, -pat*.12)
     L, H = (lo[0]-.02, lo[1]-.02, -T_-.02), (hi[0]+.02, hi[1]+.02, .03); S.put(core, L, H, SKINS[skin]); S.put(coat, L, H, 'plaster' if skin == 'plaster' else 'inn')
 def ok_(C, *p, m=.05): return C is None or C(*[A([float(v)]) for v in p])[0] > m
-def opening(S, C, kind, trim, y, hh, ww, x0=0, shut=True, sd=0):
+def opening(S, C, kind, trim, y, hh, ww, x0=0, shut=True, k=0):
     S.box((x0,y,-.15), (ww,hh,.3), None, sub=True, r=.01)
     if not ok_(C, x0, y, 0): return
     with S.at((x0,0,0)):
@@ -47,49 +54,55 @@ def opening(S, C, kind, trim, y, hh, ww, x0=0, shut=True, sd=0):
         S.box((0,y-hh-.05,.05), (ww+.14,.05,.14), trim, r=.02)
         for s in (1, -1):
             if not shut or C is not None and s == 1: continue
-            with S.at((s*(ww+.05),y,.06), 0, -s*.08, .03 if C else 0): S.box((s*.2,0,0), (.2,hh+.02,.018), 'shut', r=.008); [S.box((s*.2,v,.02), (.16,.03,.02), 'shut', r=.01, rot=(.6,0,0)) for v in np.arange(-hh+.12, hh-.05, .115)]; [S.box((s*.2,v,.022), (.2,.035,.022), 'shut', r=.01) for v in (-hh+.04,0,hh-.04)]; [S.box((s*v,0,.022), (.03,hh,.022), 'shut', r=.01) for v in (.03,.37)]
-HOLES = {'solid':((-.5,2.1,0,.85),(.75,.9,0,.4)), 'window':((.75,2.0,0,.75),(-.8,.6,0,.35)), 'door':((-.85,2.2,0,.75),)}
-def panel(name, kind, skin, st):
+            with S.at((s*(ww+.05),y,.06), 0, -s*(.75 if k and s == 1 else .3 if k else .08), .03 if C else 0): S.box((s*.2,0,0), (.2,hh+.02,.018), 'shut', r=.008); [S.box((s*.2,v,.02), (.16,.03,.02), 'shut', r=.01, rot=(.6,0,0)) for v in np.arange(-hh+.12, hh-.05, .115)]; [S.box((s*.2,v,.022), (.2,.035,.022), 'shut', r=.01) for v in (-hh+.04,0,hh-.04)]; [S.box((s*v,0,.022), (.03,hh,.022), 'shut', r=.01) for v in (.03,.37)]
+HOLES = {'solid':(((-.5,2.1,0,.85),(.75,.9,0,.4)), ((.35,.75,0,.7),(-.75,1.9,0,.4)), ((.15,2.5,0,.95),(-.8,.5,0,.3))), 'window':(((.75,2.0,0,.75),(-.8,.6,0,.35)), ((-.8,2.2,0,.7),(.75,.45,0,.4)), ((.85,.75,0,.7),(-.55,2.45,0,.4))), 'door':(((-.85,2.2,0,.75),),)}
+@modular()
+def panel(name, kind, skin, st, k):
     """Panneau de 2 x 2,6 m. st : 0 intact, 1 endommagé, 2 moignon."""
-    S = Sculpt((-1.5,-.12,-.42), (1.5,2.8,.5), .0165); C = blasts(*HOLES[kind]) if st == 1 else None; trim = 'beam' if skin == 'wood' else 'stone2'
+    S = Sculpt((-1.5,-.12,-.42), (1.5,2.8,.5), .0165); C = blasts(*HOLES[kind][k]) if st == 1 else None; trim = 'beam' if skin == 'wood' else 'stone2'
     if st == 2: C = lambda x, y, z: .5+.28*noise(x, y*0, z*0, .9)+.1*noise(x, y, z, .3)-y
     shell(S, skin, C, (-1.4,0), (1.4,2.62))
     if skin == 'wood': [S.box((x,1.3,.0), (.07,1.3,.05), 'beam', r=.012) for x in (-1,1) if st != 2]; st == 0 and S.box((0,2.52,.0), (1.4,.08,.05), 'beam', r=.012)
     elif st == 0: S.box((0,2.56,.01), (1.4,.05,.05), trim, r=.015)
-    if kind != 'solid' and st < 2: opening(S, C, kind, trim, *((1.0,1.0,.5) if kind == 'door' else (1.45,.62,.42)), shut=skin in ('plaster','brick'))
-    S.bake(name, W, wash=(.05,.16), post=scorch(C), zen=.12, clip={0:(-1,1)}, tris=(900 if kind == 'solid' else 2000, 200 if kind == 'solid' else 420), size=512)
+    if kind != 'solid' and st < 2: opening(S, C, kind, trim, *((1.0,1.0,.5) if kind == 'door' else (1.45,.62,.42)), shut=skin in ('plaster','brick'), k=k)
+    S.bake(name, W, wash=(.05,.16), post=scorch(C), zen=.12, clip={0:(-1,1)}, lap=.8, tris=(900 if kind == 'solid' else 2000, 200 if kind == 'solid' else 420), size=512)
 def corner(name, m):
     S = Sculpt((-.5,-.1,-.5), (.3,2.8,.3), .0165)
     if m == 'beam': S.box((-.06,1.3,-.06), (.12,1.31,.12), m, r=.012, disp=lambda x, y, z: .006*noise(x*3, y*.4, z*3, .2))
     else: [S.box((-(a-.045),.1625+i*.325,-(b-.045)), (a,.152,b), m, r=.03, disp=lambda x, y, z: .008*noise(x, y, z, .15)) for i in range(8) for a, b in [((.19,.12),(.12,.19))[i%2]]]
     S.bake(name, W, zen=.12, tris=(260, 60), size=256)
-def plinth(name): S = Sculpt((-1.4,-.8,-.3), (1.4,.45,.25), .02); [S.box((x,-.55+j*.24,-.02+.02*(j%2)), (.235,.11,.13), 'stone', r=.03, disp=lambda x, y, z: .01*noise(x, y, z, .2)) for j in range(4) for x in np.arange(-1.5+.25*(j%2), 1.6, .5)]; S.bake(name, W, clip={0:(-1,1)}, tris=(420, 80), size=256, mud=.3)
+@modular()
+def plinth(name, k): S = Sculpt((-1.4,-.8,-.3), (1.4,.45,.25), .02); [S.box((x,-.55+j*.24,-.02+.02*(j%2)), (.235,.11,.13), 'stone', r=.03, disp=lambda x, y, z: .01*noise(x, y, z, .2)) for j in range(4) for x in np.arange(-1.5+.25*(j%2), 1.6, .5)]; S.bake(name, W, clip={0:(-1,1)}, lap=.8, tris=(420, 80), size=256, mud=.3)
 RISE = 2.2
 def gable(name, skin, st):
     S = Sculpt((-3.3,-.12,-.42), (3.3,2.5,.35), .021); C = blasts((-1.1,1.5,0,1.0),(1.9,.5,0,.5)) if st else None; shell(S, skin, C, (-3,0), (3,RISE), top=lambda x: RISE*(1-np.abs(x)/3)-.03); opening(S, C, 'window', 'beam' if skin == 'wood' else 'stone2', .75, .42, .3, shut=False); S.bake(name, W, wash=(.05,.16), post=scorch(C), zen=.12, tris=(1500, 300), size=512)
-def roof(name, mat, st):
+@modular()
+def roof(name, mat, st, k):
     """Pan de 2 m : faîte en z=0, égout en z=3,42."""
-    S = Sculpt((-1.5,-.75,-.4), (1.5,2.7,3.75), .024); g = np.random.default_rng(4); an = np.arctan2(RISE, 3); sl = np.hypot(3, RISE)+.45; C = blasts((-.3,1.0,1.7,.85),(.9,2.0,.3,.45)) if st else None; cut2 = None if C is None else (lambda x, y, z: C(x, y, z)+.4)
+    S = Sculpt((-1.5,-.75,-.4), (1.5,2.7,3.75), .024); an = np.arctan2(RISE, 3); sl = np.hypot(3, RISE)+.45; C = blasts(*(((-.3,1.0,1.7,.85),(.9,2.0,.3,.45)), ((.35,1.6,.8,.8),(-.85,.4,2.5,.4)), ((-.1,.5,2.4,.95),(.6,1.7,.7,.35)))[k]) if st else None; cut2 = None if C is None else (lambda x, y, z: C(x, y, z)+.4)
     with S.at((0,RISE,0), an):
-        S.cut = cut2; [S.box((x,-.1,sl/2), (.05,.08,sl/2), 'beam', r=.01) for x in np.arange(-1.333,1.4,.6667)]; S.cut = C; S.box((0,0,sl/2), (1.4,.022,sl/2), 'beam', r=.006); S.cut = None; nr = 13
+        S.cut = cut2; [S.box((x,-.1,sl/2), (.05,.08,sl/2), 'beam', r=.01) for x in np.arange(-1.333,1.4,.6667)]; S.cut = C; S.box((0,0,sl/2), (1.4,.022,sl/2), 'beam', r=.006); mat != 'iron' and S.box((0,.032,sl/2), (1.4,.014,sl/2), mat+'2', r=.004); S.cut = None; nr = 13
         if mat == 'iron': S.cut = C; S.put(lambda x, y, z: np.maximum(np.maximum(y-.074-.022*np.sin(x*31.416), .005-y), np.abs(z-sl/2)-sl/2-.02)*.8, (-1.4,0,-.05), (1.4,.12,sl+.05), 'iron'); S.cut = None; [S.ell((x,.09,z), (.018,)*3, 'rust') for x in np.arange(-1.35,1.4,.2) for z in np.arange(.2,sl,.7)]
         else:
-            ms = {'tile':['tile','tile','tile2','tile3'], 'slate':['slate','slate','slate2']}[mat]
             for r in range(nr):
                 zc = sl-(r+.35)*sl/nr
                 for i in range(-6, 6):
-                    x = (i+.5)*.25; pw = S.w((x,.05,zc)); m = ms[g.integers(len(ms))]; j = g.normal(0, .008, 3); j[0] *= .3
-                    if not ok_(C, *pw) or st and g.random() < .05: continue
-                    if mat == 'tile': S.cap((x+j[0],.05+j[1],zc+.17), (x,.035+j[1],zc-.2), .098, m, r2=.08, mg=.02)
-                    else: S.box((x+(r%2)*.125,.045+j[1],zc), (.12,.016,.24), m, r=.008, rot=(.07,0,j[2]), mg=.02)
+                    # les deux rangs de bord sont communs à toutes les variantes ; teintes et tuiles rapiécées viennent du nuanceur
+                    x = (i+.5)*.25; e = i%8 in (3,4); g = np.random.default_rng((4, r, i%8, 0 if e else k)); pw = S.w((x,.05,zc)); j = g.normal(0, .008, 3); j[0] *= .3; u = g.random(2)
+                    if not ok_(C, *pw) or not e and u[0] < (.06 if st else .008): continue
+                    if not e and u[1] < .05: j += (0,.012,g.uniform(-.1,.1)); zz = zc+g.uniform(.03,.09)
+                    else: zz = zc
+                    if mat == 'tile': S.cap((x+j[0],.05+j[1],zz+.17), (x-j[2]*.4*(zz != zc),.035+j[1],zz-.2), .098, mat, r2=.08, mg=.02)
+                    else: S.box((x+(r%2)*.125,.055+j[1],zz), (.121,.02,.24), mat, r=.008, rot=(.07,j[2]*(zz != zc),0), mg=.02)
     if mat != 'iron': [S.cap((x,RISE+.06,0), (x+.42,RISE+.05,0), .12, 'tile' if mat == 'tile' else 'zinc', r2=.1) for x in np.arange(-1.4,1.2,.4) if ok_(C, x, RISE, 0)]
     S.cut = C; S.cyl((-1.4,-.36,3.46), (1.4,-.36,3.46), .07, 'zinc'); S.cut = None
-    S.bake(name, W, wash=(.05,.16), post=scorch(C) if C else None, zen=.12, clip={0:(-1,1)}, tris=(2200, 1100 if mat == 'slate' else 420), size=1024)
-def slab(name, st):
+    S.bake(name, W, wash=(.05,.16), post=scorch(C) if C else None, zen=.12, clip={0:(-1,1)}, lap=2.4, tris=(2200, 1100 if mat == 'slate' else 420), size=1024)
+@modular()
+def slab(name, st, k):
     S = Sculpt((-1.3,-.35,-3.05), (1.3,.15,3.05), .024); C = blasts((.5,0,1.1,1.15)) if st else None; S.cut = None if C is None else (lambda x, y, z: C(x, y, z)+.25*(np.floor(x/.7)%2)); [S.box((x,-.13,0), (.07,.1,2.95), 'beam', r=.01) for x in (-.667,0,.667)]; S.cut = C; [S.box((0,0,z), (1.3,.03,.105), 'plank', r=.008) for z in np.arange(-2.85,2.9,.22)]; S.cut = None; S.bake(name, W, post=scorch(C) if C else None, clip={0:(-1,1)}, tris=(500, 80), size=512)
 def spire(name, st):
     S = Sculpt((-2.5,-.4,-2.5), (2.5,5.9,2.5), .036); C = blasts((1.2,1.5,1.2,1.2)) if st else None; S.cut = C; S.box((0,-.05,0), (2.14,.12,2.14), 'stone2', r=.04)
-    S.put(lambda x, y, z: np.maximum(np.maximum(np.abs(x), np.abs(z))*.885+y*.46-1.96, -(np.maximum(np.abs(x), np.abs(z))*.885+y*.46-1.8)), (-2.25,0,-2.25), (2.25,4.3,2.25), 'beam')
+    S.put(lambda x, y, z: np.maximum(np.maximum(np.abs(x), np.abs(z))*.885+y*.46-2.02, -(np.maximum(np.abs(x), np.abs(z))*.885+y*.46-1.8)), (-2.25,0,-2.25), (2.25,4.3,2.25), 'slate2')
     for q in range(4):
         with S.at((0,0,0), 0, q*np.pi/2):
             for r in range(12):
@@ -99,13 +112,25 @@ def spire(name, st):
     S.cut = None; S.cyl((0,4.3,0), (0,4.7,0), .1, 'zinc'); S.box((0,5.15,0), (.035,.5,.035), 'dark'); S.box((0,5.25,0), (.24,.035,.035), 'dark'); S.bake(name, W, wash=(.06,.2), post=scorch(C) if C else None, zen=.12, tris=(2600, 500), size=1024)
 def chimney(name): S = Sculpt((-.6,-1.6,-.6), (.6,2.0,.6), .02); S.box((0,0,0), (.4,1.45,.34), 'brick', r=.02, disp=lambda x, y, z: groove(x+z, y, .25, .1)); S.box((0,1.45,0), (.47,.08,.41), 'stone2', r=.03); [S.cyl((o,1.48,0), (o,1.8,0), .11, 'tile', hole=.07) for o in (-.2,.2)]; S.bake(name, W, tris=(700, 120), size=256)
 
-def pile(name, sd, ms, rx=1.25, rz=.85, hh=.62, n=150, beams=3):
-    S = Sculpt((-rx-.45,-.3,-rz-.45), (rx+.45,hh+.9,rz+.45), .022 if rx < 2 else .032); g = np.random.default_rng(sd); S.ell((0,-.12,0), (rx*.9,hh*.95,rz*.9), 'dirt', disp=lambda x, y, z: .1*noise(x, y, z, .4))
+def pile(name, ms, frag, rx=1.25, rz=.85, hh=.62, n=150, beams=3, k=0):
+    """Gravats : buttes irrégulières, pans de maçonnerie `frag`, débris `ms` et poussière. Chaque variante a sa propre silhouette (graine tirée du nom)."""
+    big = rx > 2; S = Sculpt((-rx-.45,-.3,-rz-.45), (rx+.45,hh+.9,rz+.45), .032 if big else .022); g = np.random.default_rng(list(name.encode()))
+    B = [(g.uniform(-.2,.2)*rx,g.uniform(-.2,.2)*rz,.8,g.uniform(.6,.85))]+[(np.cos(a)*.5*rx,np.sin(a)*.45*rz,g.uniform(.4,.58),g.uniform(.4,1.)) for a in g.uniform(0,6.283)+np.arange(3)*2.1]
+    top = lambda x, z: max(h*hh*np.sqrt(max(0, 1-((x-cx)/(rx*q))**2-((z-cz)/(rz*q))**2)) for cx, cz, q, h in B)
+    for cx, cz, q, h in B: S.ell((cx,-.06,cz), (rx*q*.95,hh*h*.95,rz*q*.95), 'gravat', k=.1, disp=lambda x, y, z: .07*noise(x, y, z, .35)+.03*noise(x, y, z, .12))
+    def spot(e=1.): a, q = g.uniform(0, 6.283), g.random()**.6*e; x, z = np.cos(a)*q*rx, np.sin(a)*q*rz; return x, top(x, z), z
+    E = {'brick':(.125,.05,.06), 'tile':(.11,.025,.17), 'plank':(.09,.02,.35), 'slate':(.12,.018,.2)}
     for i in range(n):
-        a, q = g.uniform(0, 6.283), g.random()**.6; y = max(0, hh*.85*np.sqrt(max(0, 1-(q/.88)**2)))-.05; m = ms[g.integers(len(ms))]; e = {'brick':(.125,.05,.06), 'tile':(.11,.025,.17), 'plank':(.09,.02,g.uniform(.2,.5))}.get(m, g.uniform(.06,.2,3)); S.box((np.cos(a)*q*rx,y+g.uniform(0,.08),np.sin(a)*q*rz), e, m, r=.015, rot=rot3(g), disp=None if m in ('brick','plank') else lambda x, y, z: .02*noise(x, y, z, .12))
-    [S.box((g.uniform(-.5,.5)*rx,hh*.6,g.uniform(-.4,.4)*rz), (.06,.06,g.uniform(.5,1.1)), 'beam', r=.012, rot=(g.uniform(-.6,.3),g.uniform(0,6),0)) for _ in range(beams)]; S.bake(name, W, wash=(.05,.14), zen=.15, tris=(1700 if rx < 2 else 3200, 300), size=512 if rx < 2 else 1024)
-BR = ('brick','brick','plaster3','tile','stone','plaster3'); ST = ('stone','stone2','stone','slate'); WD = ('plank','plank','beam','iron')
-def span(name, st):
+        x, y, z = spot(); m = ms[g.integers(len(ms))]; e = E.get(m.rstrip('23')) or g.uniform(.04,.15,3); e = (*e[:2],e[2]*g.uniform(.5,1.4)); S.box((x,max(0,y-.03)+g.uniform(0,.05),z), e, m, r=.015, rot=rot3(g), disp=None if m.rstrip('23') in E else lambda x, y, z: .02*noise(x, y, z, .12))
+    if frag:
+        w, h, d = {'brick':(.25,.1,.022), 'stone':(.4,.2,.03)}[frag]
+        for i in range(n//16): x, y, z = spot(.75); S.box((x,max(0,y-.02),z), (g.uniform(.16,.34),g.uniform(.12,.24),.12), 'brick3' if frag == 'brick' and i%2 else frag, r=.02, rot=(g.uniform(-1.4,-.5),g.uniform(0,6.283),g.uniform(-.5,.5)), disp=lambda x, y, z: groove(x, y, w, h, .03, d)+.03*noise(x, y, z, .22))
+    for _ in range(beams): x, y, z = spot(.55); S.box((x,y+.04,z), (.06,.06,g.uniform(.45,1.)), 'beam', r=.012, rot=(g.uniform(-.6,.3),g.uniform(0,6),0))
+    def dust(p, nn, c, r, kind): x, y, z = p.T; t = np.clip(.35+.55*noise(x, y, z, .45)+.25*noise(x, y, z, .1), 0, 1)*np.clip(nn[:,1]*1.4, 0, 1)*.75; return c*(1-t[:,None])+np.array([.33,.27,.205])*t[:,None], r
+    S.bake(name, W, wash=(.05,.14), post=dust, zen=.15, tris=(3200 if big else 1700, 300), size=1024 if big else 512)
+BR = ('brick2','brick3','brick','brick3','tile2','gravat2','stone','plaster3'); ST = ('stone','stone2','stone','stone2','gravat2','slate'); WD = ('plank','plank','beam','iron')
+@modular(4.)
+def span(name, st, k):
     """Travée de 4 m (x) sur 6 m (z), tablier à y = 0,25."""
     S = Sculpt((-2.4,-3.0,-3.3), (2.4,1.4,3.3), .036); C = {0:None, 1:blasts((1.5,.5,2.9,1.2),(-1.4,.4,-3.,.8)), 2:blasts((0,.6,-1.5,1.9),(0,.5,1.5,2.0),(1.2,.4,0,1.6),(-1.1,.6,0,1.5))}[st]; q = lambda v, s: (np.floor(v/s)+.5)*s
     def body(x, y, z):
@@ -119,13 +144,14 @@ def span(name, st):
             ok_(C, x, .9, s*2.8, m=.3) and S.box((x,.86,s*2.8), (.25,.06,.21), 'stone', r=.03)
         [ok_(C, np.cos(a)*1.75, -1.75+np.sin(a)*1.7, s*2.97) and S.box((np.cos(a)*1.72,-1.75+np.sin(a)*1.68,s*2.97), (.15,.2,.06), 'stone2', r=.02, rot=(0,0,a-np.pi/2)) for a in np.linspace(.12, np.pi-.12, 10)]
     if st == 2: g = np.random.default_rng(3); [S.box((g.normal(0,.9),g.uniform(-2.8,-1.5),g.normal(0,1.5)), g.uniform(.1,.36,3), ['stone','stone2'][i%2], r=.03, rot=rot3(g), disp=lambda x, y, z: .02*noise(x, y, z, .2)) for i in range(130)]
-    S.bake(name, W, wash=(.05,.16), post=scorch(C) if C else None, zen=.15, clip={0:(-2,2)}, tris=(2600, 500), size=1024)
-def tspan(name):
+    S.bake(name, W, wash=(.05,.16), post=scorch(C) if C else None, zen=.15, clip={0:(-2,2)}, lap=.8, tris=(2600, 500), size=1024)
+@modular(4.)
+def tspan(name, k):
     S = Sculpt((-2.3,-.8,-2.3), (2.3,.5,2.3), .026)
     for z in (-1.1, 1.1): S.box((0,.2,z), (2.3,.035,.62), 'plank', r=.012, disp=lambda x, y, z: .012*(np.abs((x/.25) % 1-.5) > .45)); [S.box((0,.02,z+q), (2.3,.12,.05), 'green', r=.012) for q in (-.5,.5)]; [S.cap((x,.12,z+q), (x+.25,-.08,z+q), .03, 'steel') for x in np.arange(-2,2,.5) for q in (-.55,.55)]; [S.box((0,.27,z+q), (2.3,.05,.03), 'steel', r=.01) for q in (-.6,.6)]
-    [S.cyl((x,0,-1.7), (x,0,1.7), .045, 'steel') for x in (-1.5,-.5,.5,1.5)]; S.bake(name, W, clip={0:(-2,2)}, tris=(1500, 260), size=512, mud=.2)
-def bags(name, broken=False):
-    S = Sculpt((-.75,-.1,-1.35), (.75,1.0,1.35), .0165); g = np.random.default_rng(5)
+    [S.cyl((x,0,-1.7), (x,0,1.7), .045, 'steel') for x in (-1.5,-.5,.5,1.5)]; S.bake(name, W, clip={0:(-2,2)}, lap=.8, tris=(1500, 260), size=512, mud=.2)
+def bags(name, broken=False, k=0):
+    S = Sculpt((-.75,-.1,-1.35), (.75,1.0,1.35), .0165); g = np.random.default_rng(5+10*k)
     for l in range(4):
         for z in np.arange(-.86+.2*(l%2), 1.0, .43):
             for x in ((-.17,.17) if l < 2 else (0,)):
@@ -135,14 +161,14 @@ def bags(name, broken=False):
                 S.box(p, (.16,.098,.235), 'sack', r=.093, rot=r, disp=lambda x, y, z: .012*noise(x, y, z, .12))
     if broken: S.ell((0,0,0), (.6,.12,1.1), 'dirt', disp=lambda x, y, z: .05*noise(x, y, z, .2))
     S.bake(name, W, wash=(.045,.12), mud=.25, tris=(1300, 220), size=512)
-def dwall(name, broken=False):
-    S = Sculpt((-.8,-.15,-1.4), (.8,1.15,1.4), .019); g = np.random.default_rng(6)
+def dwall(name, broken=False, k=0):
+    S = Sculpt((-.8,-.15,-1.4), (.8,1.15,1.4), .019); g = np.random.default_rng(6+10*k)
     if not broken:
         for l in range(5):
-            for z in np.arange(-1.2+.13*(l%2), 1.3, .27): [S.box((x,.09+l*.17,z+g.normal(0,.015)), (.12,.083,.13), ['stone','stone2'][g.integers(2)], r=.035, rot=tuple(g.normal(0,.05,3)), disp=lambda x, y, z: .018*noise(x, y, z, .12)) for x in (-.11,.11)]
+            for z in np.arange(-1.25+.125*(l%2), 1.3, .25): [S.box((x,.09+l*.17,z+g.normal(0,.015)), (.12,.083,.13), ['stone','stone2'][g.integers(2)], r=.035, rot=tuple(g.normal(0,.05,3)), disp=lambda x, y, z: .018*noise(x, y, z, .12)) for x in (-.11,.11)]
         [S.box((0,.93,z), (.25,.055,.19), 'stone2', r=.03, disp=lambda x, y, z: .02*noise(x, y, z, .15)) for z in np.arange(-1.2,1.3,.4)]
     else: [S.box((g.normal(0,.28),abs(g.normal(.05,.1)),g.uniform(-1.05,1.05)), g.uniform(.07,.16,3), ['stone','stone2'][i%2], r=.03, rot=rot3(g), disp=lambda x, y, z: .02*noise(x, y, z, .12)) for i in range(65)]
-    S.bake(name, W, wash=(.05,.13), mud=.2, tris=(1300, 220), size=512, clip=None if broken else {2:(-1,1)})
+    S.bake(name, W, wash=(.05,.13), mud=.2, tris=(1300, 220), size=512, clip=None if broken else {2:(-1,1)}, lap=.8)
 def wire(name):
     S = Sculpt((-.75,-.15,-1.3), (.75,1.35,1.3), .0125); g = np.random.default_rng(2); [S.cap((s*-.5,-.1,0), (s*.36,1.18,.02*s), .045, 'plank', r2=.035, disp=lambda x, y, z: .008*noise(x, y*.3, z, .08)) for s in (1,-1)]; [S.tor((0,.72,z), .06, .012, 'wire', (0,0,1)) for z in (-.02,.03)]
     for ph, r, cy in ((0,.46,.56),(2.1,.4,.62),(4,.5,.55)):
@@ -215,11 +241,18 @@ def tuft(name, sd, n, hgt, spread, w):
     """Touffe d'herbe : lames triangulaires, couleur modulée par le terrain."""
     g = np.random.default_rng(sd); a = g.uniform(0, 6.283, n); q = spread*np.sqrt(g.random(n)); b = np.stack([np.cos(a)*q, 0*a-.02, np.sin(a)*q], 1); hh = hgt*g.uniform(.5,1.2,n); ln = np.stack([np.cos(a), 0*a, np.sin(a)], 1)*(hh*g.uniform(.15,.6,n))[:,None]; t = g.uniform(0, 6.283, n); s = np.stack([np.cos(t), 0*t, np.sin(t)], 1)*w; up = np.outer(hh, (0,1,0))
     P = np.stack([b-s, b+s, b+ln+up], 1).reshape(-1,3); N = np.tile(A((0,1,0.)), (n*3,1))+np.repeat(ln, 3, 0); N /= np.linalg.norm(N, axis=1, keepdims=True); c = np.tile(A([.55,.55,1.])[:,None]*np.ones(3), (n,1))*np.repeat(g.uniform(.8,1.,n), 3)[:,None]; i = np.arange(n)[:,None]*3; write(name, [(P, N, np.tile(A([(0,0),(1,0),(.5,1)]), (n,1)), np.concatenate([c, c[:,:1]*0+1], 1), np.zeros((n*3,3)), i+A([(0,1,2)]))], 0)
-JOBS = {'plinth':(plinth,), 'corner_stone':(corner,'stone2'), 'corner_beam':(corner,'beam'), 'spire0':(spire,0), 'spire1':(spire,1), 'slab0':(slab,0), 'slab1':(slab,1), 'chimney':(chimney,), 'pile_brick':(pile,1,BR), 'pile_stone':(pile,2,ST), 'pile_wood':(pile,3,WD,1.25,.85,.5,90,5), 'ruin_brick':(pile,4,BR,2.7,2.5,1.15,420,8), 'ruin_stone':(pile,5,ST,2.7,2.5,1.15,380,5), 'ruin_wood':(pile,6,WD,2.7,2.5,.9,240,12),
-  'span0':(span,0), 'span1':(span,1), 'span2':(span,2), 'span_t':(tspan,), 'sandbag':(bags,), 'sandbag_x':(bags,True), 'wall':(dwall,), 'wall_x':(dwall,True), 'wire':(wire,), 'hedgehog':(hedgehog,), 'crates':(crates,), 'barrels':(barrels,), 'pole':(pole,), 'mine':(small,'mine'), 'grenade':(small,'grenade'), 'bomb':(small,'bomb'), 'plane':(plane,), 'stump':(stump,),
+JOBS = {'plinth':(plinth,0), 'corner_stone':(corner,'stone2'), 'corner_beam':(corner,'beam'), 'spire0':(spire,0), 'spire1':(spire,1), 'slab0':(slab,0,0), 'slab1':(slab,1,0), 'chimney':(chimney,),
+  'span0':(span,0,0), 'span1':(span,1,0), 'span2':(span,2,0), 'span_t':(tspan,0), 'wire':(wire,), 'hedgehog':(hedgehog,), 'crates':(crates,), 'barrels':(barrels,), 'pole':(pole,), 'mine':(small,'mine'), 'grenade':(small,'grenade'), 'bomb':(small,'bomb'), 'plane':(plane,), 'stump':(stump,),
   'tree0':(tree,3,7,'rond'), 'tree1':(tree,11,6.2,'rond'), 'tree2':(tree,5,9.5,'fuseau'), 'tree3':(tree,7,8.5,'conifere'), 'tree4':(tree,9,6.5,'mort'), 'grass0':(tuft,1,26,.3,.34,.016), 'grass1':(tuft,2,18,.55,.25,.02), 'grass2':(tuft,3,34,.2,.42,.014)}
+def variants(jobs, n, count, f, *a):
+    """Variantes `n`, `n-1`, `n-2`… : le pont Rust en tire une par exemplaire."""
+    for k in range(count): jobs[n if k == 0 else f'{n}-{k}'] = (f, *a, k)
 for s in SKINS:
-    for st in range(3): JOBS[f'solid_{s}{st}'] = (panel, 'solid', s, st)
-    for st in range(2): JOBS[f'window_{s}{st}'], JOBS[f'door_{s}{st}'], JOBS[f'gable_{s}{st}'] = (panel, 'window', s, st), (panel, 'door', s, st), (gable, s, st)
+    for st in range(3): variants(JOBS, f'solid_{s}{st}', (1,3,3)[st], panel, 'solid', s, st)
+    for st in range(2): variants(JOBS, f'window_{s}{st}', 3 if st else 2 if s in ('plaster','brick') else 1, panel, 'window', s, st); variants(JOBS, f'door_{s}{st}', 1, panel, 'door', s, st); JOBS[f'gable_{s}{st}'] = (gable, s, st)
 for m in ('tile','slate','iron'):
-    for st in range(2): JOBS[f'roof_{m}{st}'] = (roof, m, st)
+    for st in range(2): variants(JOBS, f'roof_{m}{st}', 3 if st or m != 'iron' else 1, roof, m, st)
+for n, f in (('sandbag', bags), ('wall', dwall)): variants(JOBS, n, 2, f, False); variants(JOBS, n+'_x', 2, f, True)
+# la graine des gravats vient du nom : `k` ne sert qu'à le distinguer
+for m, a, b in (('brick',(BR,'brick'),(420,8)), ('stone',(ST,'stone'),(380,5)), ('wood',(WD,None),(240,12))):
+    variants(JOBS, f'pile_{m}', 4, pile, *a, 1.25, .85, *((.5,90,5) if m == 'wood' else (.62,150,3))); variants(JOBS, f'ruin_{m}', 3, pile, *a, 2.7, 2.5, .9 if m == 'wood' else 1.15, *b)

@@ -4,6 +4,11 @@ const DIR := "res://assets/models/"
 const RIG := {"tank": ["tank", Vector3(0, 1.52, .12), 1], "ltank": ["ltank", Vector3(0, 1.27, .02), 1], "htank": ["htank", Vector3(0, 1.95, .55), 1], "gun": ["gun", Vector3.ZERO, -1], "atgun": ["atgun", Vector3.ZERO, -1], "sidecar": ["sidecar", Vector3.ZERO, -1], "cow": ["horse", Vector3.ZERO, -1], "sheep": ["horse", Vector3.ZERO, -1], "deer": ["horse", Vector3.ZERO, -1], "bridger": ["tank", Vector3.ZERO, 1], "acar": ["acar", Vector3(0, 1.7, -.32), 1], "truck": ["truck", Vector3.ZERO, -1], "cav": ["horse", Vector3.ZERO, -1]}
 const FOOT := ["sabre", "rifle", "smg", "lmg", "sniper", "grenadier", "sapper", "flamer", "officer", "medic", "crew"]
 const SOILS := ["grass", "dry", "mud", "road", "field", "cobble", "rock", "sand", "marsh", "path"]  # ordre des couches de terrain.gdshader
+## Décor fixe patiné par model.gdshader, première clé trouvée en tête du nom ou après un « _ » : usure, mousse, puis motif [cell, slope] des éléments teintés un à un (dimensions d'assetgen/world.py).
+const PAN := Vector4(-.5914, .8064, 1.1733, 9); const MUR := Vector4(1, 0, 0, .05)
+const WEAR := {"roof_tile": [1., .55, Vector4(.25, .3208, 0, .42), PAN], "roof_slate": [1., .45, Vector4(.25, .3208, .5, .5), PAN], "roof_iron": [1., .1, Vector4(.8, 1.9, 0, .3), PAN], "pile": [1., 0.], "ruin": [1., .2], "corner": [.6, 0.],
+	"stone": [.7, 0., Vector4(.5, .26, .5, .3), MUR], "wood": [.8, 0., Vector4(.2, 2.6, .37, .35), MUR], "plaster": [.6, 0.], "brick": [.6, 0.], "bay": [.6, 0.], "plinth": [.8, .5], "slab": [.8, 0.], "spire": [.8, .3], "chimney": [.6, 0.],
+	"wall": [.9, .6], "sandbag": [.8, 0.], "fence": [.8, .2], "boulder": [.8, .3], "span": [.8, .3], "stack": [.6, 0.], "mill": [.6, .2], "bunker": [.7, .4]}
 const FMT := (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 static var meshes := {}      # nom -> [Array[ArrayMesh], texturé]
 static var mats := {}
@@ -53,6 +58,10 @@ static func material(n: String, lod: int) -> Material:
 	if leaf: m = smat("leaf", {"tex": tex("leaf1" if n == "tree3_f" else "leaf0"), "sway": .03 if n == "tree3_f" else .06})
 	else:
 		var s := (str(lod) if lod else "") + ".png"; m = smat("model", {"tex_a": load(DIR + n + "_a" + s), "tex_n": load(DIR + n + "_n" + s)})
+		var k := WEAR.keys().filter(func(p): return n.begins_with(p) or "_" + p in n)
+		if k:
+			var u: Array = WEAR[k[0]]; m.set_shader_parameter("wear", u[0]); m.set_shader_parameter("moss", u[1])
+			if u.size() > 2: m.set_shader_parameter("cell", u[2]); m.set_shader_parameter("slope", u[3])
 		var r := rig(n)
 		if r: m.set_shader_parameter("bones", bones(r[0])); m.set_shader_parameter("nb", 1); m.set_shader_parameter("pivot", r[1]); m.set_shader_parameter("spin_bone", r[2])
 	mats[key] = m; return m
