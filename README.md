@@ -10,7 +10,7 @@ RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèl
 - Ordres au soldat, à l'escouade, au groupe ou à l'armée, par clic droit, grille ou roue d'actions ; formations, file d'ordres, garnisons, transport.
 - Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement), ponts par travées, arbres, murets ; cratères, brûlures, ornières et empreintes persistants.
 - Deux modes : armée fixe, ou ressources et production.
-- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à trois niveaux, 12 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines), générateur et éditeur de cartes, sauvegardes, replays, français et anglais.
+- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à trois niveaux, 12 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines), générateur et éditeur de cartes, import de lieux réels, sauvegardes, replays, français et anglais.
 
 ## Architecture
 
@@ -54,6 +54,23 @@ Rendu Vulkan, FSR 2.2 par défaut (67 % de la résolution). La résolution adapt
 ## Réseau
 
 Ouvrir sur l'hôte TCP 47800 (partie) et UDP 47801 (découverte). La découverte exige le même domaine de diffusion ; sinon, saisir l'adresse IP. Le trafic n'est ni chiffré ni authentifié : à réserver à un LAN de confiance.
+
+## Cartes de lieux réels
+
+Éditeur > Lieu réel : chercher un nom ou coller des coordonnées, choisir la taille (256 à 768 m, à l'échelle 1) et le nombre de joueurs. La carte s'ouvre dans l'éditeur. Seul l'import a besoin d'Internet.
+
+| Donnée | Service par défaut | Clé d'`options.json` |
+|---|---|---|
+| Recherche | Nominatim, 1 requête/s | `geocoder` |
+| Routes, bâtiments, eau, végétation | Overpass (plusieurs adresses séparées par une espace) | `overpass` |
+| Relief | Terrain Tiles, format Terrarium | `elevation` |
+
+- Google Maps n'est pas utilisé : ses [conditions](https://cloud.google.com/maps-platform/terms) (3.2.3) interdisent d'extraire ses données et d'en dériver des tracés, bâtiments ou reliefs.
+- Les serveurs publics sont prévus pour un usage modéré. Les réponses sont conservées dans le dossier `lieux` des données utilisateur ; pour une diffusion large, renseigner ses propres serveurs. Une valeur vide désactive le service.
+- Données © contributeurs [OpenStreetMap](https://www.openstreetmap.org/copyright), licence ODbL : une carte importée puis partagée reste sous ODbL et garde la mention des sources, enregistrée dans le fichier.
+- Adaptations au jeu : carte tournée selon la trame des rues, bâtiments recomposés en modules, eau ramenée à un seul niveau, dénivelé plafonné à 30 m, ponts ajoutés s'ils manquent entre deux rives, obstacles retirés autour des départs et sur les accès.
+
+`sim/tests/lieu.json` est un lieu fictif, sans donnée OpenStreetMap.
 
 ## Personnaliser
 
