@@ -113,7 +113,7 @@ func frame(dt: float, evs: Array) -> void:
 				if e[6] > 0: shake = maxf(shake, clampf(e[5] * 9. / maxf(8., cam.position.distance_to(Vector3(e[2], e[3], e[4]))) - .25, 0., 1.4) * App.opt.shake)
 			7: _strike(e)
 			13: if e[1]: _shot_down(e)
-			16: for i in 5: stamp(e[2] + randf_range(-1., 1.), e[4] + randf_range(-1., 1.), randf() * TAU, 1.5, 1.2, Color(0, .32, 0, 1))
+			16: refresh_ground()
 			4: stamp(e[2], e[4], 0, e[5] * 1.7, e[5] * 1.5, Color(0, .3, .3, 1))
 	_fly(dt); var t: PackedFloat32Array = core.trails()
 	for i in range(0, t.size(), 5):
