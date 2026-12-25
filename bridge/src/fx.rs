@@ -58,7 +58,7 @@ impl Fx {
         let mut puffs = vec![]; self.ch.retain_mut(|c| { c.age += dt; if c.trail >= 0.0 { c.trail -= dt; if c.trail < 0.0 { c.trail = 0.035; puffs.push(c.p); } } let rest = c.p[1] <= c.y && c.v[1] <= 0.0; if !rest { c.v[1] -= 9.8 * dt; for i in 0..3 { c.p[i] += c.v[i] * dt; } c.rot += c.spin * dt; } else if c.v[1] < -2.5 { c.v = [c.v[0] * 0.4, -c.v[1] * 0.25, c.v[2] * 0.4]; c.p[1] = c.y + 0.01; c.spin *= 0.4; } c.age < c.life }); for p in puffs { self.smoke(p, [0.0, 0.1, 0.0], 0.9, [0.1, 0.38], GREY, 0.5, 0.0); }
     }
     pub fn emit(&self, sc: &mut Scene, cam: Vector3, right: Vector3, up: Vector3) {
-        for c in &self.ch { let k = ((c.life - c.age) * 2.0).min(1.0) * c.s; let m = mul(xf(c.p, c.rot * 0.6, [k; 3]), tilt(c.rot, c.rot)); sc.push(c.b, &m, c.col, [0.0; 4]); }
+        for c in &self.ch { let k = ((c.life - c.age) * 2.0).min(1.0) * c.s; let q = c.life.fract(); let m = mul(xf(c.p, c.rot * 0.6, [k; 3]), mul(tilt(c.rot, c.rot), xf([0.0; 3], 0.0, if c.trail >= 0.0 { [1.0; 3] } else { [0.6 + q, 0.7 + 0.9 * (q * 7.0).fract(), 0.6 + 0.9 * (q * 3.0).fract()] }))); sc.push(c.b, &m, c.col, [0.0; 4]); }
         let Some(&b) = sc.names.get("spr") else { return }; let mut v: Vec<(f32, [f32; 20])> = Vec::with_capacity(self.ps.len()); let look = right.cross(up);
         for p in &self.ps { if p.delay > 0.0 { continue; } let t = p.age / p.life; let q = Vector3::new(p.p[0], p.p[1], p.p[2]); let s = p.s[0] + (p.s[1] - p.s[0]) * (1.0 - (1.0 - t) * (1.0 - t)); let (x, y, fr, a) = match p.tex {
                 3 => { let d = Vector3::new(p.v[0], p.v[1], p.v[2]); let l = d.length().max(0.01); let u = d / l; let w = u.cross((cam - q).normalized()); (w * s, u * (l * 0.022).clamp(0.12, 1.6), 0.0, 1.0 - t) }
