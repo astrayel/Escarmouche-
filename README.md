@@ -28,7 +28,7 @@ La simulation ne dépend ni de Godot ni des flottants : seuls les ordres circule
 
 ## Construire
 
-Prérequis : Rust, Godot 4.5.1 et ses modèles d'export, `mingw-w64` pour Windows.
+Prérequis : rustup (version de Rust figée par `rust-toolchain.toml` : la 1.101.0 produit une DLL Windows inutilisable), Godot 4.5.1 et ses modèles d'export, `mingw-w64` pour Windows, `wine` pour y vérifier le lancement.
 
 ```bash
 tools/build.sh
