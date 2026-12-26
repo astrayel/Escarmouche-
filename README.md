@@ -81,12 +81,17 @@ Les quartiers (`sim/src/quarter.rs`) sont des trames d'îlots de 32 × 26 m, une
 |---|---|---|
 | Recherche | Nominatim, 1 requête/s | `geocoder` |
 | Routes, bâtiments, eau, végétation | Overpass (plusieurs adresses séparées par une espace) | `overpass` |
-| Relief | Terrain Tiles, format Terrarium | `elevation` |
+| Relief hors de France | Terrain Tiles, format Terrarium | `elevation` |
+| France : bâtiments, largeur des routes, relief et hauteur des arbres | IGN Géoplateforme, BD TOPO et LiDAR HD | `ign` |
 
 - Google Maps n'est pas utilisé : ses [conditions](https://cloud.google.com/maps-platform/terms) (3.2.3) interdisent d'extraire ses données et d'en dériver des tracés, bâtiments ou reliefs.
 - Les serveurs publics sont prévus pour un usage modéré. Les réponses sont conservées dans le dossier `lieux` des données utilisateur ; pour une diffusion large, renseigner ses propres serveurs. Une valeur vide désactive le service.
 - Données © contributeurs [OpenStreetMap](https://www.openstreetmap.org/copyright), licence ODbL : une carte importée puis partagée reste sous ODbL et garde la mention des sources, enregistrée dans le fichier.
-- Adaptations au jeu : carte tournée selon la trame des rues, bâtiments recomposés en modules, eau ramenée à un seul niveau, dénivelé plafonné à 30 m, ponts ajoutés s'ils manquent entre deux rives, obstacles retirés autour des départs et sur les accès.
+- Adaptations au jeu : carte tournée selon la trame des rues, bâtiments habillés de modules du jeu sur leur emprise réelle, eau ramenée à un seul niveau, dénivelé plafonné à 60 m, ponts ajoutés s'ils manquent entre deux rives, obstacles retirés autour des départs et sur les accès.
+- Époque : les bâtiments datés d'après 1945, les autoroutes et les pistes cyclables sont retirées. Beaucoup de dates manquent ; un bâtiment sans date reste. Le bâtiment situé sous le point choisi est toujours conservé.
+- Bâtiments IGN sous [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/), source citée dans la carte.
+- La basilique de Saint-Nicolas-de-Port a son modèle (`assetgen/basilique.py`, cotes relevées sur le LiDAR HD), dans son état de l'été 1940 : deux travées sud de la nef effondrées.
+- Bouton « Poser l'immeuble mansardé au lieu choisi » : ce modèle (`assetgen/immeuble.py`) remplace le bâtiment du lieu sur chaque carte importée qui le contient. L'emplacement reste dans `options.json` (`immeuble`).
 
 `sim/tests/lieu.json` est un lieu fictif, sans donnée OpenStreetMap.
 

@@ -3,7 +3,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sim::{map::MapData, world::*};
 use std::{collections::{HashMap, VecDeque}, io::{ErrorKind, Read, Write}, net::*, time::{Duration, Instant}};
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 pub const PORT: u16 = 47800;
 /// Trame reçue : l'hôte n'attend que des ordres, le client peut recevoir une partie entière.
 const MAX_FRAME: [usize; 2] = [1 << 20, 48 << 20];
