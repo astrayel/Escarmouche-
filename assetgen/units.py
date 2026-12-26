@@ -2,7 +2,7 @@ import sys, numpy as np
 from multiprocessing import Pool
 from sculpt import *
 A = np.array
-PAL = dict(coat=('#8c8c8c',.9,'',1), trou=('#7a7a7a',.9,'',1), putt=('#8f8a80',.95,'',.6), helm=('#747474',.5,'paint',1), skin=('#dba27c',.6,'skin'), hair=('#4a2d1a',.8), leath=('#6e4527',.5), boot=('#3a2619',.45), canv=('#8f7e58',.95), bag=('#8d7c55',.95),
+PAL = dict(coat=('#8c8c8c',.9,'',1), trou=('#756d5c',.92,'',.45), putt=('#8f8468',.95,'',.12), helm=('#5f6254',.5,'paint',.5), skin=('#dba27c',.6,'skin'), hair=('#4a2d1a',.8), leath=('#6e4527',.5), boot=('#3a2619',.45), canv=('#8f7e58',.95), bag=('#8d7c55',.95),
   wood=('#80502b',.5), steel=('#53565a',.3), brass=('#b98f42',.3), dark=('#1c1a19',.7), tin=('#7c8084',.35), base=('#6a5136',.95), grass=('#7b8a3c',.95), eye=('#f0e6d8',.5),
   horse=('#7a4a2a',.55), mane=('#2a1c15',.8), hoof=('#2d2622',.5), sock=('#cdb8a0',.7), blank=('#7d7d7d',.95,'',1), mark=('#a0a0a0',.6,'',1),
   camo=('#5f6b39',.6,'camo',.22), camo2=('#94783f',.6), camo3=('#573a28',.6), camol=('#2b2722',.6), green=('#58643a',.6,'paint',.22), track=('#57504a',.45), rub=('#2f2c2a',.8), rust=('#7a4526',.85), plank=('#6f4c2f',.9), tarp=('#9c8c66',.95), rope=('#b59a68',.95), glass=('#26323a',.12), lamp=('#e8dcae',.15), white=('#e8e2d0',.6), red=('#b23a2c',.6), blue=('#3f66a0',.6))
