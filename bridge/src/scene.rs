@@ -73,6 +73,11 @@ impl Scene {
     fn inst(&self, n: &str, m: [f32; 12], col: [f32; 4]) -> Option<Inst> { self.names.get(n).map(|&b| Inst { b, m, col, cus: [0.0, 0.0, 0.0, 0.5], spin: 0.0, key: 0, at: 0, src: 0 }) }
     /// Variante tirée par `seed`, stable d'une reconstruction à l'autre.
     fn vary(&self, n: &str, seed: u32, m: [f32; 12], col: [f32; 4]) -> Option<Inst> { let k = (hash(seed ^ 0x5bd1) * 1023.0) as u32 % (self.alts.get(n).copied().unwrap_or(0) + 1); let q = if k > 0 { self.inst(&format!("{n}-{k}"), m, col) } else { self.inst(n, m, col) }; q.map(|q| Inst { cus: [0.0, 0.0, (seed % 251) as f32, hash(seed ^ 0x2f)], ..q }) }
+    /// Modèles de tout le décor d'une carte et leurs repères, relatifs à `at`.
+    pub fn model_parts(&self, w: &World, at: [f32; 3]) -> std::collections::BTreeMap<String, Vec<f32>> {
+        let mut s = Scene { names: self.names.clone(), alts: self.alts.clone(), tabs: self.tabs.clone(), ..Default::default() }; s.build_all(w); let names: HashMap<u16, &String> = self.names.iter().map(|(n, b)| (*b, n)).collect(); let mut out = std::collections::BTreeMap::<String, Vec<f32>>::new();
+        for q in s.fixed.iter().flatten().flatten().chain(&s.extra) { let mut m = q.m; for i in 0..3 { m[i * 4 + 3] -= at[i]; } out.entry(names[&q.b].clone()).or_default().extend(m); } out
+    }
     fn key(&mut self) -> u32 { self.nk += 1; self.nk }
     /// Remplace un objet fixe ; le premier passage le range dans sa maille.
     fn set(&mut self, k: usize, i: usize, x: f32, z: f32, mut v: Vec<Inst>) { for q in &mut v { q.key = self.key(); } if self.fixed[k].len() <= i { self.fixed[k].resize(i + 1, vec![]); let c = (z / CELL).max(0.0) as usize * self.gw + ((x / CELL).max(0.0) as usize).min(self.gw - 1); if let Some(c) = self.grid.get_mut(c) { c.push((k as u8, i as u32)); } } self.fixed[k][i] = v; }

@@ -10,7 +10,7 @@ const SELF := [O.HOLD, O.RETREAT]  # ordres sans point visé
 const AUTO := 3  # sauvegardes automatiques conservées
 signal ordered(k: int)
 var main: Node; var core: Object; var w: World3; var marks: PackedByteArray
-var sel := PackedInt64Array(); var bld := 0; var groups := {}; var form := 0; var mode := ""; var ghost := MeshInstance3D.new(); var flash := MeshInstance3D.new(); var rot := 0
+var sel := PackedInt64Array(); var bld := 0; var groups := {}; var form := 0; var mode := ""; var ghost: Ghost; var flash := MeshInstance3D.new(); var rot := 0
 var hud := {}; var det := {}; var t_hud := 0.; var t_det := 0.; var frozen := false; var ended := false; var alert := Vector3.INF; var last_alert := -99.; var last_click := [0., "", -1]; var last_group := [0., -1]
 var press := Vector2.INF; var rpress := Vector2.INF; var rground := Vector3.ZERO; var lground := Vector3.ZERO; var pan := false; var over := false; var speed := 1.; var playing := false
 var ui := Control.new(); var box := Control.new(); var mm: Minimap; var cards := []; var log_box := VBoxContainer.new(); var chat := LineEdit.new(); var info := HBoxContainer.new(); var top := HBoxContainer.new(); var lab := {}; var veil: Control; var score: Control; var wait := Label.new(); var info_sig := ""; var bar_build: Button; var wheel := Wheel.new(); var rpick := {}; var rtime := 0.; var ready_box: VBoxContainer; var ready_btn: Button; var ready_txt: Label; var held := PackedFloat32Array(); var t_held := 0.; var hints := false; var take := PackedInt64Array(); var grab := false; var spin := 0.; var t_place := 0.; var t_auto := 0.; var n_auto := 0; var task := -1; var last_rout := -99.; var crew := HBoxContainer.new(); var crew_sig := ""; var face := 0; var tip := Tip.new(); var tip_key := ""; var tip_o := {}; var t_tip := 0.; var bar_solo: Button  # pose libre : troupe visée, saisie en cours, rotation
@@ -20,9 +20,8 @@ func mine() -> bool: return hud.get("me", 255) < 8 and not core.watching()
 
 func _ready() -> void:
 	w = World3.new(core); add_child(w); w.rebuild(marks); hud = JSON.parse_string(core.hud()); w.dist = 48.; w.snap_cam(core.home()); var mid := Vector3(w.size.x / 2., 0, w.size.y / 2.); var d := mid - w.focus; if d.length() > 5: w.yaw = snappedf(atan2(-d.x, -d.z), PI / 2)
-	w.snap_cam(w.focus); for g in [ghost, flash]: g.visible = false; w.add_child(g)
+	w.snap_cam(w.focus); ghost = Ghost.new(core); flash.visible = false; for g in [ghost, flash]: w.add_child(g)
 	var rm := PlaneMesh.new(); rm.size = Vector2(2, 2); flash.mesh = rm; flash.material_override = ShaderMaterial.new(); flash.material_override.shader = Shader.new(); flash.material_override.shader.code = "shader_type spatial; render_mode unshaded, depth_test_disabled, cull_disabled; uniform vec4 c : source_color; void fragment(){ float r = length(UV*2.0-1.0); ALBEDO = c.rgb; ALPHA = c.a * smoothstep(1.0,0.95,r) * smoothstep(0.72,0.8,r); }"
-	var gm := StandardMaterial3D.new(); gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; ghost.material_override = gm; ghost.mesh = BoxMesh.new()
 	_build_ui(); Snd.music("jeu"); playing = core.watching(); wait.visible = not playing
 
 # ---------------------------------------------------------------- interface
@@ -261,7 +260,7 @@ func _scroll(dt: float) -> void:
 	if App.opt.edge and win.has_focus() and press == Vector2.INF:
 		var m := win.get_mouse_position(); var s := win.get_visible_rect().size
 		if Rect2(Vector2(-2, -2), s + Vector2(4, 4)).has_point(m): v += Vector2(int(m.x > s.x - 4) - int(m.x < 4), int(m.y > s.y - 4) - int(m.y < 4))
-	w.yaw += (int(Input.is_physical_key_pressed(App.key("rot_l"))) - int(Input.is_physical_key_pressed(App.key("rot_r")))) * dt * 1.8
+	if not placing(): w.yaw += (int(Input.is_physical_key_pressed(App.key("rot_l"))) - int(Input.is_physical_key_pressed(App.key("rot_r")))) * dt * 1.8
 	_dist((int(Input.is_physical_key_pressed(App.key("zoom_out"))) - int(Input.is_physical_key_pressed(App.key("zoom_in")))) * dt * 1.6)
 	if v: var d: Vector2 = v.normalized() * dt * (12. + w.dist * .95) * App.opt.scroll; w.focus += Vector3(d.x, 0, d.y).rotated(Vector3.UP, w.yaw)
 func ground(p: Vector2) -> Vector3: return core.hit_ground(w.cam.project_ray_origin(p), w.cam.project_ray_normal(p))
@@ -294,10 +293,12 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.pressed and not e.echo and sel and mine() and not wheel.visible: var m := w.get_viewport().get_mouse_position(); rpick = _pick(m, true); _wheel(m, ground(m))
 		elif not e.pressed and wheel.visible: _wheel_done()
 	elif e is InputEventKey and e.pressed: _key(e)
+## Une construction ou un obstacle attend sa place.
+func placing() -> bool: return mode.begins_with("build") or mode.begins_with("def")
 func _dist(k: float) -> void: w.dist = clampf(w.dist * exp(k), 10., World3.FAR)
 func _zoom(e: InputEventMouseButton) -> void:
 	if grab: spin += PI / 12 * (1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1); t_place = 0.; return
-	if (mode.begins_with("build") or mode.begins_with("def")): rot += 1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1; return
+	if placing(): rot += 1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1; return
 	if e.ctrl_pressed: w.yaw += PI / 12 * (1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1); return
 	var a := ground(e.position); _dist(-.14 if e.button_index == MOUSE_BUTTON_WHEEL_UP else .14); if ok(a) and e.button_index == MOUSE_BUTTON_WHEEL_UP: w.focus = w.focus.lerp(Vector3(a.x, 0, a.z), .12)
 func _left(e: InputEventMouseButton) -> void:
@@ -366,21 +367,17 @@ func _right(e: InputEventMouseButton) -> void:
 	elif p.t == "building" and p.get("cap", 0) > 0: _order(O.GARRISON, pos, p.id, q)
 	elif ok(pos): _order((O.GROUND if det.get("inside", 0) >= sel.size() else O.AMOVE) if e.ctrl_pressed else O.MOVE, pos, 0, q)
 ## Emplacements d'une ligne de défenses entre l'appui et le relâchement.
-func _line(g: Vector3) -> Array:
-	var d := g - lground; d.y = 0; if not ok(g) or d.length() < 1.5: return [[lground, w.yaw + rot * PI / 8]]
-	var n := mini(24, int(d.length() / 2.) + 1); return range(n).map(func(i): return [lground + d.normalized() * i * 2., atan2(d.x, d.z) - PI / 2])
+func _line(g: Vector3, from := lground) -> Array:
+	var d := g - from; d.y = 0; if not ok(g) or d.length() < 1.5: return [[from, w.yaw + rot * PI / 8]]
+	var n := mini(24, int(d.length() / 2.) + 1); return range(n).map(func(i): return [from + d.normalized() * i * 2., atan2(d.x, d.z) - PI / 2])
 func _ghost(mp: Vector2) -> void:
-	var k := mode.get_slice(":", 0); ghost.visible = k in ["build", "def", "air"] and not over; if not ghost.visible: return
-	var g := ground(mp); var d := int(mode.get_slice(":", 1)); var good: bool = true; ghost.visible = ok(g); ghost.rotation = Vector3.ZERO; if not ok(g): return
-	if k == "build":
-		var b: Dictionary = Rules.builds[d]; ghost.scale = Vector3(b.len * 2., 2.6 * b.floors + .3, {3: 10, 4: 4}.get(int(b.get("shape", 0)), 6)); ghost.rotation.y = posmod(rot, 4) * PI / 2; good = core.can_place(d, g.x, g.z, posmod(rot, 4))
-	elif k == "air":
-		var f := g if press == Vector2.INF else lground; var a := atan2(g.x - f.x, g.z - f.z) if f.distance_to(g) > 2. else w.yaw + PI; ghost.scale = Vector3(9, .3, 46); ghost.rotation.y = a; g = f
-	else:
-		if press != Vector2.INF:
-			var l := _line(g); var a: Vector3 = l[0][0]; var b: Vector3 = l[-1][0]; ghost.scale = Vector3(l.size() * 2., .9, .7); ghost.rotation.y = l[0][1]; g = (a + b) / 2
-		else: ghost.scale = Vector3(2, .9, .7); ghost.rotation.y = w.yaw + rot * PI / 8
-	ghost.position = g + Vector3.UP * ghost.scale.y / 2; ghost.material_override.albedo_color = Color(.4, 1, .3, .4) if good else Color(1, .2, .1, .4)
+	var k := mode.get_slice(":", 0); var g := ground(mp); ghost.visible = k in ["build", "def", "air"] and not over and ok(g); if not ghost.visible: return
+	var d := int(mode.get_slice(":", 1)); var good := true; var l := []
+	match k:
+		"build": var b: Dictionary = Rules.builds[d]; var r := posmod(rot, 4); ghost.pick(20 + int(b.get("shape", 0)), int(b.len) | int(b.floors) << 4, int(b.skin) | int(b.roof) << 4); good = core.can_place(d, g.x, g.z, r); l = [[Ghost.snap(g), r * PI / 2]]
+		"air": var f := g if press == Vector2.INF else lground; ghost.block(Vector3(9, .3, 46)); l = [[f, atan2(g.x - f.x, g.z - f.z) if f.distance_to(g) > 2. else w.yaw + PI]]
+		_: ghost.pick([10, 11][d], 0, 0); l = _line(g, g if press == Vector2.INF else lground); good = l.all(func(s): return core.can_defend(s[0].x, s[0].z))
+	ghost.put(l.map(func(s): return [Vector3(s[0].x, core.ground_y(s[0].x, s[0].z), s[0].z), s[1]]), good)
 func _draw_box() -> void:
 	var f := load("res://fonts/InterDisplay-Bold.otf") as Font
 	for i in range(0, held.size(), 8):  # occupation des bâtiments
@@ -389,6 +386,7 @@ func _draw_box() -> void:
 		s = s.clamp(Vector2(36, 92), Vector2(z.x - 36, z.y)); var c := Tip.SIDE[int(held[i + 7])] as Color; var r := Rect2(s - Vector2(33, 34), Vector2(66, 26)); box.draw_rect(r, Color("1d1712d8")); box.draw_rect(r, c, false, 1.6); Glyph.paint(box, "garrison", r.position + Vector2(14, 13), 21.); box.draw_string(f, r.position + Vector2(28, 18), "%d/%d" % [held[i + 4], held[i + 5]], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, c); box.draw_line(s - Vector2(0, 8), s, c, 1.6)
 	for q in hud.get("charges", []): var p := Vector3(q[0], q[1] + 1.4, q[2]); if not w.cam.is_position_behind(p): Glyph.paint(box, "charge", w.cam.unproject_position(p), 24. if q[3] or fmod(Time.get_ticks_msec() / 1000., .5) > .25 else 30.)
 	var m := w.get_viewport().get_mouse_position()
+	if ghost.visible and placing(): var p := m + Vector2(22, 30); var t := tr("PLACE_TIP").format({"rl": App.label("rot_l"), "rr": App.label("rot_r")}); box.draw_string_outline(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, .8)); box.draw_string(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, App.INK)
 	if press != Vector2.INF and mode in ["", "bmenu"] and press.distance_to(m) > 7.: var r := Rect2(press, Vector2.ZERO).expand(m); box.draw_rect(r, Color(.55, 1, .4, .12)); box.draw_rect(r, Color(.65, 1, .5, .9), false, 1.5)
 	for a in [[press, mode not in ["", "bmenu"] and not mode.begins_with("def") and not mode.begins_with("build")], [rpress, sel.size() > 0 and not wheel.visible]]:
 		if a[0] != Vector2.INF and a[1] and a[0].distance_to(m) > 14.: var d: Vector2 = (m - a[0]).normalized(); box.draw_line(a[0], m, Color(1, .85, .4, .9), 3., true); box.draw_colored_polygon(PackedVector2Array([m + d * 10, m + d.orthogonal() * 8, m - d.orthogonal() * 8]), Color(1, .85, .4, .9))
@@ -410,6 +408,7 @@ func _key(e: InputEventKey) -> void:
 	var a := App.action(e)
 	if a.begins_with("c") and a.trim_prefix("c").is_valid_int(): _card(int(a.trim_prefix("c"))); return
 	match a:
+		"rot_l", "rot_r": if placing(): rot += 1 if a == "rot_l" else -1
 		"build": if cards: _build_menu(); _cards()
 		"solo": if bar_solo: _solo_mode(not App.opt.solo)
 		"squad": _set_sel(core.squad_of(sel), false)
