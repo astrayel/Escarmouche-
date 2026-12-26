@@ -163,7 +163,7 @@ impl Scene {
                 (Ek::Roof, _) if e.st == 0 && e.side == 2 && m.has("tuyau") && (i == 1 || i == b.len as usize - 2 && b.len > 5) => put("flue", n * 8 + 4, at(x, top + if b.roof < 3 { 1.4 } else { 0.3 }, -d * 0.45, 0.0, 1.0), col), _ => {} } }
         let roofed = |s: u8| b.elems.iter().any(|e| e.k == Ek::Roof && e.side == s && e.st == 0 && e.lx.abs() <= 100);
         if m.has("fronton") && whole(0.0, b.floors - 1) { put("pediment", 5, at(0.0, top + if b.roof == 3 { 0.65 } else { 0.05 }, d + 0.12, 0.0, 1.0), col); } if m.has("clocheton") && roofed(0) && roofed(2) { put("cupola", 6, at(0.0, top + 2.2, 0.0, 0.0, 1.0), col); } if m.has("scie") { put("sawbench", 7, at(0.0, 0.05, 0.0, 0.0, 1.0), col); }
-        if !m.sign.is_empty() { let (x, y, z, s) = if shop[0] < f32::MAX { ((shop[0] + shop[1]) / 2.0, 2.31, d + 0.16, ((shop[1] - shop[0]) / 2.0 + 1.0).min(2.2) * 0.5) } else { (0.0, if b.floors > 1 { fh + 0.05 } else { 2.42 }, d + 0.1, if b.len > 4 { 1.15 } else { 0.95 }) }; if whole(x, 0) { put(&format!("sign_{}", m.id), 13, at(x, y, z, 0.0, s), paint); } }
+        if !m.sign.is_empty() { let (x, y, z, s) = if shop[0] < f32::MAX { ((shop[0] + shop[1]) / 2.0, 2.31, d + 0.16, ((shop[1] - shop[0]) / 2.0 + 1.0).min(2.2) * 0.5) } else { (0.0, if b.floors > 1 { fh + 0.05 } else { 2.12 }, d + 0.14, if b.len > 4 { 1.15 } else { 0.95 }) }; if whole(x, 0) { put(&format!("sign_{}", m.id), 13, at(x, y, z, 0.0, s), paint); } }
     }
     /// Ouvrages d'un seul tenant : casemate, cheminée, château d'eau, moulin, haut fourneau, silo, gazomètre, fontaine.
     fn block(&self, w: &World, b: &Building, root: [f32; 12], worn: f32) -> Vec<Inst> {
