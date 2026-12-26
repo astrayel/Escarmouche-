@@ -41,7 +41,7 @@ pub fn generate(p: &Params) -> MapData {
     if sym { let out: Vec<(f32, f32)> = if p.rivers > 0 { cross.iter().filter(|x| x.0 == 0).map(|x| (x.1 as f32 - 7.0, x.2 as f32)).collect() } else { vec![(c, c)] }; for o in out { let mut l: Vec<&(f32, f32)> = nodes.iter().collect(); l.sort_by_key(|q| ((q.0 - o.0).hypot(q.1 - o.1) * 10.0) as i32); for q in l.iter().take(if p.rivers > 0 { 1 } else { 2 }) { ways.push((**q, o)); } } }
     for (a, b) in ways { let mut pts = vec![a]; for k in 0..p.rivers { let side = |q: (f32, f32)| if k == 0 { q.0 < river(0, q.1).0 } else { q.1 < river(1, q.0).1 }; if side(a) != side(b) { let mid = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0); if let Some(x) = cross.iter().filter(|x| x.0 == k).min_by_key(|x| ((x.1 as f32 - mid.0).powi(2) + (x.2 as f32 - mid.1).powi(2)) as i32) { let (x, y) = (x.1 as f32, x.2 as f32); let (l0, l1) = if k == 0 { ((x - 12.0, y), (x + 12.0, y)) } else { ((x, y - 12.0), (x, y + 12.0)) }; if side(a) { pts.push(l0); pts.push(l1); } else { pts.push(l1); pts.push(l0); } } } } pts.push(b); for w in pts.windows(2) { road(&mut m, &mut occ, &n, w[0], w[1], g::ROAD); } }
     for (_, x, y) in &cross { stamp(&mut occ, s, *x as f32, *y as f32, 13.0); }
-    for (k, q) in towns.iter().filter(|t| keep(t.1.0, t.1.1)) { quarter::lay(&mut m, &mut occ, &mut r, *k as usize, (q.0 as i32, q.1 as i32), p.ruins); }
+    for (k, q) in towns.iter().filter(|t| keep(t.1.0, t.1.1)) { quarter::lay(&mut m, &mut occ, &mut r, *k as usize, (q.0 as i32, q.1 as i32), p.ruins, 0); }
     // Gués entre les ponts, étroits : à pied ou à cheval.
     for k in 0..p.rivers { for f in if p.rivers > 1 && sym { [0.12, 0.88] } else { [0.35, 0.65] } { let t = sf * f; for d in -2i32..=2 { let q = river(k, t + d as f32); for e in -9i32..=9 { let (x, y) = if k == 0 { (q.0 as i32 + e, q.1 as i32) } else { (q.0 as i32, q.1 as i32 + e) }; if x > 1 && y > 1 && x < s - 1 && y < s - 1 && m.ground[idx(x, y)] == g::DEEP { m.ground[idx(x, y)] = g::FORD; for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { m.height[((y + b) * (s + 1) + x + a) as usize] = (WATER - 32) as i16; } } } } } }
     for (i, q) in centers.clone().iter().enumerate().filter(|q| keep(q.1.0, q.1.1)) { village(&mut m, &mut occ, &mut r, *q, if i == 0 { 13 } else { 7 + (i as i32 % 3) }, i == 0 || p.villages > 3 && i % 4 == 0, p.ruins); }
@@ -68,11 +68,10 @@ pub(crate) fn stamp(o: &mut [bool], s: i32, x: f32, y: f32, r: f32) { for j in (
 fn r_pct(r: &mut Rng, v: i32) -> bool { r.below(1000) < v }
 fn fits(occ: &[bool], m: &MapData, x: i32, y: i32, hx: i32, hy: i32) -> bool { let s = m.w; (y - hy - 1..=y + hy + 1).all(|j| (x - hx - 1..=x + hx + 1).all(|i| i > 4 && j > 4 && i < s - 5 && j < s - 5 && !occ[(j * s + i) as usize] && !matches!(m.ground[(j * s + i) as usize], g::DEEP | g::FORD | g::ROCK))) }
 #[allow(clippy::too_many_arguments)] fn put(m: &mut MapData, occ: &mut [bool], k: u8, x: i32, y: i32, rot: u8, v: u8, w: u8, hx: i32, hy: i32) { let s = m.w; let z = m.hv(x, y); for j in y - hy - 1..=y + hy + 1 { for i in x - hx - 1..=x + hx + 1 { m.height[(j * (s + 1) + i) as usize] = z as i16; occ[(j * s + i) as usize] = true; } } m.objs.push(Obj { k, x: x * 100, y: y * 100, rot: rot as u16 * 16384, v, w }); }
-/// Quartier au rang `v` de QUARTERS, posé depuis l'éditeur à la place de ce qui s'y trouve.
-pub fn stamp_quarter(m: &mut MapData, v: usize, x: i32, y: i32, seed: u64) -> bool {
-    if v >= QUARTERS.len() { return false; } let (hx, hy) = quarter::half(v); if x < hx + 4 || y < hy + 4 || x + hx + 4 > m.w || y + hy + 4 > m.h || m.w != m.h { return false; }
-    if (y - hy..y + hy).any(|j| (x - hx..x + hx).any(|i| matches!(m.ground[(j * m.w + i) as usize], g::DEEP | g::FORD))) || m.starts.iter().any(|q| (q.0 / 100 - x).abs() < hx + 12 && (q.1 / 100 - y).abs() < hy + 12) { return false; }
-    let mut occ = vec![false; m.ground.len()]; quarter::lay(m, &mut occ, &mut Rng(seed), v, (x, y), 0.0); true
+/// Le quartier au rang `v` de QUARTERS tient-il ici, sans noyer une rue ni couvrir un départ ?
+pub fn quarter_fits(m: &MapData, v: usize, x: i32, y: i32, turn: u8) -> bool {
+    if v >= QUARTERS.len() { return false; } let (hx, hy) = quarter::turned(v, turn); if x < hx + 4 || y < hy + 4 || x + hx + 4 > m.w || y + hy + 4 > m.h || m.w != m.h { return false; }
+    !(y - hy..y + hy).any(|j| (x - hx..x + hx).any(|i| matches!(m.ground[(j * m.w + i) as usize], g::DEEP | g::FORD))) && !m.starts.iter().any(|q| (q.0 / 100 - x).abs() < hx + 12 && (q.1 / 100 - y).abs() < hy + 12)
 }
 /// Complexe industriel : halles, cheminées, château d'eau, dépôt de carburant.
 fn plant(m: &mut MapData, occ: &mut [bool], r: &mut Rng, c: (f32, f32), seed: u8) -> bool {
