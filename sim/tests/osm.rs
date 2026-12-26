@@ -11,7 +11,7 @@ fn playable(m: &MapData) {
 }
 #[test] fn lieux_jouables() { for (size, n) in [(256, 2), (384, 2), (384, 4), (512, 4), (512, 6)] { let m = make(size, n).unwrap(); assert_eq!(m.starts.len(), n); playable(&m); } }
 #[test] fn contenu_fidele() {
-    let m = make(512, 4).unwrap(); assert!(count(&m, o::BRIDGE, o::BRIDGE) >= 2); assert!(count(&m, o::NAVE, o::TOWER) >= 1 && count(&m, o::FACTORY, o::FACTORY) >= 1 && count(&m, o::HOUSE, o::HOUSE) >= 20); assert!(count(&m, 0, 4) > 300, "bois"); assert!(m.ground.iter().filter(|q| **q == g::DEEP).count() > 20000);
+    let m = make(512, 4).unwrap(); assert!(count(&m, o::BRIDGE, o::BRIDGE) >= 2); assert!(count(&m, o::NAVE, o::TOWER) >= 1 && count(&m, o::FACTORY, o::FACTORY) >= 1 && count(&m, o::HOUSE, o::HOUSE) + count(&m, o::CIVIL, o::CIVIL) >= 20); assert!(count(&m, 0, 4) > 300, "bois"); assert!(m.ground.iter().filter(|q| **q == g::DEEP).count() > 20000);
     assert!(m.credit.contains("OpenStreetMap") && m.credit.contains("ODbL")); assert_eq!(m.to_bytes(), make(512, 4).unwrap().to_bytes(), "import non reproductible");
 }
 #[test] fn mer_et_refus() {

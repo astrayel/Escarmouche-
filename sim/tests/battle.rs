@@ -10,7 +10,7 @@ fn arena() -> World { let mut s = setup(2, 0, 0, 0, 5); s.fog = false; World::ne
 #[test] fn cartes_valides() {
     for p in official() { let m = generate(&p); assert!(MapData::from_bytes(&m.to_bytes()).is_some()); let mut w = World::new(setup(p.players, 0, 100, 0, 1), m.clone());
         for cl in 0..4 { for i in 1..p.players { let (a, b) = (m.starts[0], m.starts[i]); let a = w.nav.snap(cl, cm(a.0), cm(a.1)); let b = w.nav.snap(cl, cm(b.0), cm(b.1)); assert!(w.nav.reachable(cl, a.0, a.1, b.0, b.1, 1), "{} classe {cl} joueur {i}", p.name); } }
-        assert!(m.objs.iter().filter(|o| o.k == o::HOUSE).count() >= 5, "{}", p.name); assert!(m.zones.len() >= 5); }
+        assert!(m.objs.iter().filter(|o| o::built(o.k)).count() >= 5, "{}", p.name); assert!(m.zones.len() >= 5); }
 }
 #[test] fn deplacement() { let mut w = arena(); let u = w.squad(k::RIFLE, 0, 20 * M, 64 * M, 16384); w.squad(k::TRUCK, 1, 120 * M, 10 * M, 0); w.order(&u, Ok_::Move, 60 * M, 70 * M, 0, false, 0, None); for _ in 0..460 { w.step(&[]); } for i in u { let q = w.get(i).unwrap(); assert!(dist(q.x, q.y, 60 * M, 70 * M) < 5 * M, "{} {}", q.x / M, q.y / M); assert!(q.q.is_empty()); } }
 #[test] fn char_detruit_maison() {

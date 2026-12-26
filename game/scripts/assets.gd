@@ -6,9 +6,10 @@ const FOOT := ["sabre", "rifle", "smg", "lmg", "sniper", "grenadier", "sapper", 
 const SOILS := ["grass", "dry", "mud", "road", "field", "cobble", "rock", "sand", "marsh", "path"]  # ordre des couches de terrain.gdshader
 ## Décor fixe patiné par model.gdshader, première clé trouvée en tête du nom ou après un « _ » : usure, mousse, puis motif [cell, slope] des éléments teintés un à un (dimensions d'assetgen/world.py).
 const PAN := Vector4(-.5914, .8064, 1.1733, 9); const MUR := Vector4(1, 0, 0, .05)
-const WEAR := {"roof_tile": [1., .55, Vector4(.25, .3208, 0, .42), PAN], "roof_slate": [1., .45, Vector4(.25, .3208, .5, .5), PAN], "roof_iron": [1., .1, Vector4(.8, 1.9, 0, .3), PAN], "pile": [1., 0.], "ruin": [1., .2], "corner": [.6, 0.],
+const WEAR := {"roof_tile": [1., .55, Vector4(.25, .3208, 0, .42), PAN], "roof_slate": [1., .45, Vector4(.25, .3208, .5, .5), PAN], "roof_iron": [1., .1, Vector4(.8, 1.9, 0, .3), PAN], "roof_flat": [1., .4], "roof_shed": [.9, .1], "roof_mans": [.9, .15], "gable_flat": [.7, .2], "pile": [1., 0.], "ruin": [1., .2], "corner": [.6, 0.],
 	"stone": [.7, 0., Vector4(.5, .26, .5, .3), MUR], "wood": [.8, 0., Vector4(.2, 2.6, .37, .35), MUR], "plaster": [.6, 0.], "brick": [.6, 0.], "bay": [.6, 0.], "plinth": [.8, .5], "slab": [.8, 0.], "spire": [.8, .3], "chimney": [.6, 0.],
-	"wall": [.9, .6], "sandbag": [.8, 0.], "fence": [.8, .2], "boulder": [.8, .3], "span": [.8, .3], "stack": [.6, 0.], "mill": [.6, .2], "bunker": [.7, .4]}
+	"wall": [.9, .6], "sandbag": [.8, 0.], "fence": [.8, .2], "boulder": [.8, .3], "span": [.8, .3], "stack": [.6, 0.], "mill": [.6, .2], "bunker": [.7, .4],
+	"half": [.7, .1], "conc": [.8, .1], "cbay": [.7, 0.], "shop": [.35, 0.], "gate": [.6, 0.], "open": [.8, 0.], "silo": [.8, .1], "furnace": [.7, 0.], "gasometer": [.7, 0.], "fountain": [.7, .4], "pediment": [.6, .1], "logs": [.8, .3], "planks": [.8, .1], "coal": [.8, 0.]}
 const FMT := (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 static var meshes := {}      # nom -> [Array[ArrayMesh], texturé]
 static var mats := {}
@@ -82,7 +83,8 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 		if n.begins_with("tree"): d = [85., 190., 700.]
 		elif n in ["mine", "grenade", "bomb"]: d = [140., 140.]
 		elif unit: d = [90., 200., 600.] if rig(n).is_empty() or rig(n)[0] in ["foot", "horse"] else [130., 260., 600.]
-		else: d = [95., 700.]
+		elif n.begins_with("sign"): d = [260.]
+		else: d = [95., 240., 700.] if ms.size() > 2 else [95., 700.]
 		_add(core, root, n, ms, d.map(func(v): return v * detail if v < 500. else v), func(l): return material(n, l), ms[0].get_aabb().size.length())
 	var q := QuadMesh.new(); q.size = Vector2(2, 2)
 	var fl := PlaneMesh.new(); fl.size = Vector2(1.5, .95); fl.subdivide_width = 10; fl.orientation = PlaneMesh.FACE_Z; fl.center_offset = Vector3(.78, 2.95, 0)
