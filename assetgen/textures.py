@@ -39,12 +39,12 @@ GROUNDS = ('grass','dry','mud','road','field','cobble','rock','sand','marsh','pa
 def ground(k):
     global N; N = 1024; a, b, f = fbm(3, 2, 2, 60, N), fbm(4, 1.6, 8, 400, N), fbm(5, 1, 60, 500, N); deep = 6.; mix = lambda c, x, m: np.where(m[...,None] > 0, lerp(c, x, np.clip(m, 0, 1)), c)
     def stones(c, h, H, T, lo, hi): m = np.clip(H*9, 0, 1); return mix(c, lerp(hexc(lo), hexc(hi), T*.5+.5)*(.6+.5*H[...,None]), m), np.maximum(h, H*.9*m)
-    if k == 'grass': c, h = blades(1, 105000, 16, hexc('#5c6b2a'), hexc('#a4ab4e')); deep = 7.
-    elif k == 'dry': c, h = blades(2, 82000, 18, hexc('#7d7038'), hexc('#c4b069')); deep = 7.
-    elif k == 'mud': h = S(b*1.1+a*.5)*.6; c = lerp(hexc('#503620'), hexc('#8b6340'), S(b*1.2+a*.6+f*.3)); c, h = stones(c, h, *stamp(6, 900, 2, 8), '#6f5a44', '#9b8a72'); deep = 10.
-    elif k == 'road': h = S(b+a*.4)*.45; c = lerp(hexc('#8f7650'), hexc('#bfa57b'), S(b*.8+a*.7+f*.35)); c, h = stones(c, h, *stamp(7, 3600, 2, 7), '#87775f', '#c9bca2'); deep = 7.
-    elif k == 'path': h = S(b+a*.6)*.5; c = lerp(hexc('#7a5c38'), hexc('#b08c5c'), S(b*.9+a*.8+f*.35)); c, h = stones(c, h, *stamp(17, 1200, 2, 6), '#8a785c', '#b8a686'); g, gh = blades(18, 60000, 13, hexc('#66692c'), hexc('#a5a350'), np.clip(a*.9-.75, 0, 1)); m = np.clip((gh-.2)*5, 0, 1); c = mix(c, g, m); h = np.maximum(h, gh*m*.9); deep = 7.
-    elif k == 'field': y = np.arange(N)[:,None]/N*16*2*np.pi; r = .5+.5*np.sin(y+.3*a); h = np.clip(r*.75+.1*b, 0, 1); c = lerp(hexc('#5a3f26'), hexc('#96704a'), np.clip(h+.1*f, 0, 1)); g, gh = blades(8, 21000, 12, hexc('#7d7a35'), hexc('#c3b25c')); m = np.clip((gh-.3)*4, 0, 1)*np.clip(r*2-.8, 0, 1); c = mix(c, g, m); deep = 12.
+    if k == 'grass': c, h = blades(1, 105000, 16, hexc('#535c2e'), hexc('#949855')); deep = 8.
+    elif k == 'dry': c, h = blades(2, 82000, 18, hexc('#75693f'), hexc('#b7a873')); deep = 8.
+    elif k == 'mud': h = S(b*1.1+a*.5)*.6; c = lerp(hexc('#40352a'), hexc('#7a6752'), S(b*1.2+a*.6+f*.5))*(.82+.36*np.clip(h, 0, 1))[...,None]; c, h = stones(c, h, *stamp(6, 1400, 2, 9), '#665a4b', '#94887a'); deep = 10.
+    elif k == 'road': h = S(b+a*.4)*.45; c = lerp(hexc('#8a7758'), hexc('#b8a684'), S(b*.8+a*.7+f*.35)); c, h = stones(c, h, *stamp(7, 3600, 2, 7), '#87775f', '#c9bca2'); deep = 7.
+    elif k == 'path': h = S(b+a*.6)*.5; c = lerp(hexc('#6c5a42'), hexc('#a08a6a'), S(b*.9+a*.8+f*.35)); c, h = stones(c, h, *stamp(17, 1200, 2, 6), '#8a785c', '#b8a686'); g, gh = blades(18, 60000, 13, hexc('#66692c'), hexc('#a5a350'), np.clip(a*.9-.75, 0, 1)); m = np.clip((gh-.2)*5, 0, 1); c = mix(c, g, m); h = np.maximum(h, gh*m*.9); deep = 7.
+    elif k == 'field': y = np.arange(N)[:,None]/N*16*2*np.pi; r = .5+.5*np.sin(y+.3*a); h = np.clip(r*.75+.1*b, 0, 1); c = lerp(hexc('#49392b'), hexc('#836a51'), np.clip(h+.1*f, 0, 1)); g, gh = blades(8, 21000, 12, hexc('#7d7a35'), hexc('#c3b25c')); m = np.clip((gh-.3)*4, 0, 1)*np.clip(r*2-.8, 0, 1); c = mix(c, g, m); deep = 12.
     elif k == 'cobble': e, I = cells(26, 9); e = np.clip(e*3.2, 0, 1)**.6; h = e*(.85+.06*b); c = lerp(hexc('#6e675c'), hexc('#a89f8e'), np.clip(I*.4+.5+.1*f, 0, 1))*(.35+.65*e[...,None]); deep = 9.
     elif k == 'rock':
         e1, I1 = cells(7, 40); e2, I2 = cells(22, 41); k1, k2 = np.clip(e1*7, 0, 1)**.7, np.clip(e2*5, 0, 1)**.7; h = np.clip(.42+I1*.2+I2*.1+.07*b+.04*f, 0, 1)*(.45+.55*k1)*(.75+.25*k2); c = lerp(hexc('#5f594f'), hexc('#b0a694'), np.clip(.5+I1*.24+I2*.12+.13*b+.05*f, 0, 1))*(.5+.5*(k1*(.6+.4*k2))[...,None]); m = np.clip(a*.9-1.1, 0, .75); c = mix(c, lerp(hexc('#6a6a3a'), hexc('#8d8a4e'), S(f)), m); deep = 16.
@@ -64,10 +64,14 @@ def leaf(k):
         if k == 0:
             for i in range(95): q = Q*.36*np.sqrt(g.random()); a = g.uniform(0, 6.283); lf(Q/2+np.cos(a)*q, Q/2+np.sin(a)*q, a+g.normal(0, .8), Q*g.uniform(.1, .15), Q*g.uniform(.028, .042), .5+.45*i/95+g.normal(0, .05))
         else:
-            for i in range(13): 
-                a0 = i/13*6.283+g.normal(0, .15); R = Q*g.uniform(.36, .47); d.line((Q/2, Q/2, Q/2+np.cos(a0)*R, Q/2+np.sin(a0)*R), (120,110,70,255), 9)
-                for j in np.linspace(.12, 1, 34):
-                    for s in (-1, 1): l = Q*.085*(1.15-j*.5); x, y = Q/2+np.cos(a0)*R*j, Q/2+np.sin(a0)*R*j; b = a0+s*g.normal(.75, .12); v = .55+.4*g.random(); d.line((x, y, x+np.cos(b)*l, y+np.sin(b)*l), (int(200*v), int(255*v), int(170*v), 255), 8)
+            # palme de conifère : rameaux étagés de part et d'autre d'un axe, aiguilles tombantes
+            for i in range(15):
+                u = i/14; sd = (-1)**i; x0, y0 = Q*(.5+.02*np.sin(u*5+t)), Q*(.95-.86*u); a0 = -np.pi/2+sd*(1.15-.55*u)*(i < 14); R = Q*(.46*(1-u)**.75+.09)*g.uniform(.88, 1.1)
+                for j in np.linspace(0, 1, 46):
+                    x, y = x0+np.cos(a0)*R*j, y0+np.sin(a0)*R*j+Q*.05*j*j
+                    for s in (-1, 1): l = Q*.075*(1.1-j*.55); b = a0+s*g.normal(.62, .1); v = .42+.35*g.random()+.2*j; d.line((x, y, x+np.cos(b)*l, y+np.sin(b)*l), (int(200*v), int(255*v), int(175*v), 255), 9)
+                d.line((x0, y0, x0+np.cos(a0)*R*.8, y0+np.sin(a0)*R*.8+Q*.03), (105,92,64,255), 7)
+            d.line((Q/2, Q*.98, Q/2, Q*.1), (105,92,64,255), 12)
         im[(t//2)*Q:(t//2)*Q+Q, (t%2)*Q:(t%2)*Q+Q] = np.array(L)/255.
     al = im[...,3]; c = im[...,:3]*al[...,None]; w = al.copy()
     for s in (3, 12, 50): c += 1e-3*gaussian_filter(c, (s, s, 0)); w += 1e-3*gaussian_filter(w, s)
