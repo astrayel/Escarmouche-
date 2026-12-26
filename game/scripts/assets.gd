@@ -6,9 +6,10 @@ const FOOT := ["sabre", "rifle", "smg", "lmg", "sniper", "grenadier", "sapper", 
 const SOILS := ["grass", "dry", "mud", "road", "field", "cobble", "rock", "sand", "marsh", "path"]  # ordre des couches de terrain.gdshader
 ## Décor fixe patiné par model.gdshader, première clé trouvée en tête du nom ou après un « _ » : usure, mousse, puis motif [cell, slope] des éléments teintés un à un (dimensions d'assetgen/world.py).
 const PAN := Vector4(-.5914, .8064, 1.1733, 9); const MUR := Vector4(1, 0, 0, .05)
-const WEAR := {"roof_tile": [1., .55, Vector4(.25, .3208, 0, .42), PAN], "roof_slate": [1., .45, Vector4(.25, .3208, .5, .5), PAN], "roof_iron": [1., .1, Vector4(.8, 1.9, 0, .3), PAN], "pile": [1., 0.], "ruin": [1., .2], "corner": [.6, 0.],
+const WEAR := {"roof_tile": [1., .55, Vector4(.25, .3208, 0, .42), PAN], "roof_slate": [1., .45, Vector4(.25, .3208, .5, .5), PAN], "roof_iron": [1., .1, Vector4(.8, 1.9, 0, .3), PAN], "roof_flat": [1., .4], "roof_shed": [.9, .1], "roof_mans": [.9, .15], "gable_flat": [.7, .2], "pile": [1., 0.], "ruin": [1., .2], "corner": [.6, 0.],
 	"stone": [.7, 0., Vector4(.5, .26, .5, .3), MUR], "wood": [.8, 0., Vector4(.2, 2.6, .37, .35), MUR], "plaster": [.6, 0.], "brick": [.7, 0., Vector4(.25, .1, .5, .4), MUR], "bay": [.7, 0., Vector4(.25, .1, .5, .4), MUR], "plinth": [.8, .5], "slab": [.8, 0.], "spire": [.8, .3], "chimney": [.6, 0.],
-	"wall": [.9, .6], "sandbag": [.8, 0.], "fence": [.8, .2], "boulder": [.8, .3], "span": [.8, .3], "stack": [.6, 0.], "mill": [.6, .2], "bunker": [.7, .4]}
+	"wall": [.9, .6], "sandbag": [.8, 0.], "fence": [.8, .2], "boulder": [.8, .3], "span": [.8, .3], "stack": [.6, 0.], "mill": [.6, .2], "bunker": [.7, .4],
+	"half": [.7, .1], "conc": [.8, .1], "cbay": [.7, 0.], "shop": [.35, 0.], "gate": [.6, 0.], "open": [.8, 0.], "silo": [.8, .1], "furnace": [.7, 0.], "gasometer": [.7, 0.], "fountain": [.7, .4], "pediment": [.6, .1], "logs": [.8, .3], "planks": [.8, .1], "coal": [.8, 0.]}
 const FMT := (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 static var meshes := {}      # nom -> [Array[ArrayMesh], texturé]
 static var mats := {}
@@ -75,14 +76,15 @@ static func names() -> Array:
 
 ## Crée tous les MultiMesh sous `root`.
 static func batches(core: Object, root: Node, detail: float) -> void:
-	bones("foot"); core.set_tables(FileAccess.get_file_as_string(DIR + "anims.json"))  # texte brut : JSON.stringify changerait les entiers en flottants
+	bones("foot"); core.drop_batches(); core.set_tables(FileAccess.get_file_as_string(DIR + "anims.json"))  # texte brut : JSON.stringify changerait les entiers en flottants
 	for n: String in names():
 		if n.begins_with("grass"): continue
 		var ms: Array = mesh(n)[0]; var unit := not rig(n).is_empty() or n.begins_with("mortar") or n.begins_with("hmg"); var d := []
 		if n.begins_with("tree"): d = [85., 190., 700.]
 		elif n in ["mine", "grenade", "bomb"]: d = [140., 140.]
 		elif unit: d = [90., 200., 600.] if rig(n).is_empty() or rig(n)[0] in ["foot", "horse"] else [130., 260., 600.]
-		else: d = [95., 700.]
+		elif n.begins_with("sign"): d = [260.]
+		else: d = [95., 240., 700.] if ms.size() > 2 else [95., 700.]
 		_add(core, root, n, ms, d.map(func(v): return v * detail if v < 500. else v), func(l): return material(n, l), ms[0].get_aabb().size.length())
 	var q := QuadMesh.new(); q.size = Vector2(2, 2)
 	var fl := PlaneMesh.new(); fl.size = Vector2(1.5, .95); fl.subdivide_width = 10; fl.orientation = PlaneMesh.FACE_Z; fl.center_offset = Vector3(.78, 2.95, 0)
@@ -96,16 +98,16 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 	_add(core, root, "bar", [q], [900.], func(_l): return smat("overlay", {"kind": 1}), 1., 3)
 
 static func _add(core: Object, root: Node, n: String, ms: Array, d: Array, mat: Callable, radius: float, overlay := 0) -> void:
-	var mms: Array[MultiMesh] = []
+	var mms: Array[MultiMeshInstance3D] = []
 	for l in ms.size():
-		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms[l]; mms.append(mm)
-		var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.custom_aabb = AABB(Vector3(-100, -50, -100), Vector3(1000, 250, 1000)); i.name = "%s_%d" % [n, l]
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms[l]
+		var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.custom_aabb = AABB(Vector3(-100, -50, -100), Vector3(1000, 250, 1000)); i.name = "%s_%d" % [n, l]; mms.append(i)
 		var m: ShaderMaterial = mat.call(l)
 		if overlay: m.render_priority = overlay
 		i.material_override = m; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if overlay or n in ["mine", "chunk_d", "chunk_b"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		root.add_child(i)
-	var shade: MultiMesh = null
+	var shade: MultiMeshInstance3D = null
 	if ms.size() > 1 and not overlay:  # le modèle fin ne projette pas d'ombre : son niveau suivant s'en charge
-		var a: MultiMeshInstance3D = root.get_node("%s_0" % n); a.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; shade = MultiMesh.new(); shade.transform_format = MultiMesh.TRANSFORM_3D; shade.use_colors = true; shade.use_custom_data = true; shade.mesh = ms[1]
-		var i := MultiMeshInstance3D.new(); i.multimesh = shade; i.custom_aabb = a.custom_aabb; i.material_override = mat.call(1); i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; root.add_child(i)
+		mms[0].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms[1]
+		shade = MultiMeshInstance3D.new(); shade.multimesh = mm; shade.custom_aabb = mms[0].custom_aabb; shade.material_override = mat.call(1); shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; root.add_child(shade)
 	core.add_batch(n, mms, PackedFloat32Array(d.slice(0, ms.size())), radius, shade)

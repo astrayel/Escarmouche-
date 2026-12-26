@@ -2,10 +2,11 @@
 use serde::{Deserialize, Serialize};
 pub const WATER: i32 = -110; // niveau d'eau, cm
 pub mod g { pub const GRASS: u8 = 0; pub const DRY: u8 = 1; pub const MUD: u8 = 2; pub const ROAD: u8 = 3; pub const FORD: u8 = 4; pub const DEEP: u8 = 5; pub const ROCK: u8 = 6; pub const FIELD: u8 = 7; pub const COBBLE: u8 = 8; pub const SAND: u8 = 9; pub const MARSH: u8 = 10; pub const PATH: u8 = 11; pub const N: u8 = 12; }
-pub mod o { pub const TREE: u8 = 0; /* 0..3 essences, 4 mort */ pub const DEAD: u8 = 4; pub const WIRE: u8 = 10; pub const SANDBAG: u8 = 11; pub const WALL: u8 = 12; pub const HEDGEHOG: u8 = 13; pub const FENCE: u8 = 14; pub const HAY: u8 = 15; pub const BOULDER: u8 = 16; pub const LAMP: u8 = 17; pub const CART: u8 = 18; pub const FUEL: u8 = 19;
-    pub const HOUSE: u8 = 20; pub const NAVE: u8 = 21; pub const TOWER: u8 = 22; pub const FACTORY: u8 = 23; pub const BUNKER: u8 = 24; pub const STACK: u8 = 25; pub const WATERTOWER: u8 = 26; pub const MILL: u8 = 27; pub const BRIDGE: u8 = 40; pub const CRATER: u8 = 50; }
+pub mod o { pub const TREE: u8 = 0; /* 0..3 essences, 4 mort */ pub const DEAD: u8 = 4; pub const LOGS: u8 = 5; pub const PLANKS: u8 = 6; pub const COAL: u8 = 7; pub const CASTINGS: u8 = 8; pub const STALL: u8 = 9; pub const WIRE: u8 = 10; pub const SANDBAG: u8 = 11; pub const WALL: u8 = 12; pub const HEDGEHOG: u8 = 13; pub const FENCE: u8 = 14; pub const HAY: u8 = 15; pub const BOULDER: u8 = 16; pub const LAMP: u8 = 17; pub const CART: u8 = 18; pub const FUEL: u8 = 19;
+    pub const HOUSE: u8 = 20; pub const NAVE: u8 = 21; pub const TOWER: u8 = 22; pub const FACTORY: u8 = 23; pub const BUNKER: u8 = 24; pub const STACK: u8 = 25; pub const WATERTOWER: u8 = 26; pub const MILL: u8 = 27; pub const CIVIL: u8 = 28; pub const BRIDGE: u8 = 40; pub const CRATER: u8 = 50;
+    pub fn built(k: u8) -> bool { (HOUSE..=CIVIL).contains(&k) } }
 /// Objet : x,y en cm ; rot = cap 16 bits (bâtiments et ponts : multiples de 16384).
-/// v — maison : longueur | étages<<4 ; w — habillage | toit<<4 ; pont : v = travées de 4 m.
+/// v — maison : longueur | étages<<4 ; w — habillage | toit<<4  ; catalogue : v = rang, w = choix d'habillage | de toit<<4 ; pont : v = travées de 4 m.
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Obj { pub k: u8, pub x: i32, pub y: i32, pub rot: u16, pub v: u8, pub w: u8 }
 #[derive(Clone, Serialize, Deserialize, Debug)]

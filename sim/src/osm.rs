@@ -1,6 +1,6 @@
 //! Cartes tirées d'un lieu réel : OpenStreetMap (JSON d'Overpass, `out geom`) et altitudes Terrarium.
 //! Hors partie, comme `mapgen` : la carte produite est ensuite transmise telle quelle.
-use crate::{build::Building, fx::{cm, heading, Rng, M}, map::*, mapgen::{grade, N}, nav::BLOCK, world::{Setup, World}};
+use crate::{build::foot, catalog::like, fx::{cm, heading, Rng, M}, map::*, mapgen::{grade, N}, nav::BLOCK, world::{Setup, World}};
 use serde::Deserialize;
 use std::{cmp::Reverse, collections::{BTreeMap, BinaryHeap}};
 
@@ -86,15 +86,14 @@ impl Site {
     fn disc(&self, x: i32, y: i32, r: i32) -> impl Iterator<Item = usize> + 'static { let s = self.s; (-r..=r).flat_map(move |b| (-r..=r).map(move |a| (a, b))).filter(move |(a, b)| a * a + b * b <= r * r && x + a >= 0 && y + b >= 0 && x + a < s && y + b < s).map(move |(a, b)| ((y + b) * s + x + a) as usize) }
     /// Sommets du relief bordant une case d'eau : leur hauteur est figée.
     fn shore(&self, x: i32, y: i32) -> bool { [(0, 0), (-1, 0), (0, -1), (-1, -1)].iter().any(|(a, b)| self.has(x + a, y + b) && self.occ[self.i(x + a, y + b)] & WET > 0) }
-    /// Emprise d'un bâtiment, bornes exclues en haut.
-    fn foot(o: &Obj) -> [i32; 4] { let (hx, hy) = Building::new(0, o.k - o::HOUSE, 0, 0, (o.rot >> 14) as u8, o.v & 15, o.v >> 4, 0, 0).half(); let (x, y, hx, hy) = (o.x / 100, o.y / 100, hx / M, hy / M); [x - hx, y - hy, x + hx, y + hy] }
     fn clear(&self, q: [i32; 4]) -> bool { q[0] > 4 && q[1] > 4 && q[2] < self.s - 5 && q[3] < self.s - 5 && (q[1]..q[3]).all(|y| (q[0]..q[2]).all(|x| self.occ[self.i(x, y)] == 0)) }
     /// Pose un bâtiment sur un socle plat si l'emprise est libre.
     fn put(&mut self, k: u8, x: i32, y: i32, rot: u8, v: u8, w: u8) -> bool {
-        let ob = Obj { k, x: x * 100, y: y * 100, rot: rot as u16 * 16384, v, w }; let q = Self::foot(&ob); if !self.clear(q) { return false; } let z = self.m.hv(x, y) as i16;
+        let ob = Obj { k, x: x * 100, y: y * 100, rot: rot as u16 * 16384, v, w }; let q = foot(&ob); if !self.clear(q) { return false; } let z = self.m.hv(x, y) as i16;
         for j in q[1]..=q[3] { for i in q[0]..=q[2] { if !self.shore(i, j) { self.m.height[(j * (self.s + 1) + i) as usize] = z; } if i < q[2] && j < q[3] { let c = self.i(i, j); self.occ[c] |= BLD; } } } self.m.objs.push(ob); true
     }
-    fn raze(&mut self, f: impl Fn([i32; 4]) -> bool) { let s = self.s; let occ = &mut self.occ; self.m.objs.retain(|b| { if !(o::HOUSE..=o::MILL).contains(&b.k) { return true; } let q = Self::foot(b); let hit = f(q); if hit { for y in q[1]..q[3] { for x in q[0]..q[2] { occ[(y * s + x) as usize] &= !BLD; } } } !hit }); }
+    #[allow(clippy::too_many_arguments)] fn house(&mut self, k: u8, cats: &[&str], x: i32, y: i32, rot: u8, len: u8, floors: u8, w: u8) -> bool { let seed = (y * self.s + x) as u64; match like(cats, len, 3, floors, seed).filter(|_| k == o::HOUSE) { Some(n) => self.put(o::CIVIL, x, y, rot, n, (seed % 251) as u8), None => self.put(k, x, y, rot, len | floors << 4, w) } }
+    fn raze(&mut self, f: impl Fn([i32; 4]) -> bool) { let s = self.s; let occ = &mut self.occ; self.m.objs.retain(|b| { if !o::built(b.k) { return true; } let q = foot(b); let hit = f(q); if hit { for y in q[1]..q[3] { for x in q[0]..q[2] { occ[(y * s + x) as usize] &= !BLD; } } } !hit }); }
     fn prop(&mut self, k: u8, p: P, rot: u16) -> bool { let (x, y) = (p.0 as i32, p.1 as i32); if p.0 < 2.0 || p.1 < 2.0 || !self.has(x + 2, y + 2) { return false; } let c = self.i(x, y); if self.occ[c] != 0 { return false; } self.occ[c] |= OBJ; self.m.objs.push(Obj { k, x: (p.0 * 100.0) as i32, y: (p.1 * 100.0) as i32, rot, v: 0, w: 0 }); true }
 
     /// Mer : le trait de côte laisse la terre à gauche ; l'eau se propage depuis sa droite.
@@ -176,11 +175,13 @@ impl Site {
             let floors = f.num("building:levels").or(f.num("height").map(|h| h / 3.0)).map_or(match f.t("building") { "house" | "detached" | "farm" | "terrace" | "semidetached_house" => 2, "garage" | "garages" | "shed" | "hut" | "barn" => 1, "apartments" | "office" | "hotel" => 4, _ if area > 260.0 => 3, _ if area < 45.0 => 1, _ => 2 }, |v| v.round() as i32).clamp(1, 6) as u8;
             let skin = match f.t("building:material") { "brick" => 4, "stone" | "sandstone" | "limestone" => 3, "wood" | "timber_framing" => 5, _ if church => 3, _ if plant => 4, _ if self.r.pct(68) => self.r.below(3) as u8, _ if floors == 1 && self.r.pct(50) => 5, _ => self.r.range(3, 4) as u8 }; let roof = match f.t("roof:material") { "slate" => 1, "metal" | "metal_sheet" | "tin" => 2, "roof_tiles" => 0, _ if plant => 2, _ if church => 1, _ => self.r.pct(32) as u8 }; let w_ = skin | roof << 4;
             if church { let (x, y) = if w > h { (x0 + 2, y0 + h / 2) } else { (x0 + w / 2, y0 + 2) }; self.put(o::TOWER, x, y, 0, 2 | (4 + (area / 400.0) as u8).min(7) << 4, 3); }
+            // Vocation : le catalogue remplace la maison type quand il a un modèle de cette longueur.
+            let cats: &[&str] = if f.t("shop") != "" || f.is("building", &["retail", "commercial", "hotel"]) || f.is("amenity", &["cafe", "restaurant", "bar", "bank", "pharmacy"]) { &["commerce"] } else if f.is("building", &["school", "university"]) || f.is("amenity", &["school", "college", "university", "kindergarten"]) { &["ecole"] } else if f.is("building", &["public", "civic", "hospital", "train_station"]) || f.is("amenity", &["townhall", "hospital", "post_office", "library", "theatre", "cinema"]) { &["public", "ecole"] } else if f.is("building", &["farm", "barn", "stable", "cowshed"]) { &["ferme"] } else if floors > 2 { &["immeuble", "maison"] } else { &["maison", "ouvrier"] };
             // Pavage glouton de l'emprise par des modules du jeu, du plus grand au plus petit.
             let (k, lens, dep) = if plant { (o::FACTORY, 4..=10u8, 5) } else if church { (o::NAVE, 3..=7, 3) } else { (o::HOUSE, 2..=7, 3) };
             if !plant && !church && area > 350.0 { let mut core: Vec<f32> = vec![0.0; ((w + 2) * (h + 2)) as usize]; for (x, y) in &cells { core[((y - y0 + 1) * (w + 2) + x - x0 + 1) as usize] = 1.0; } let d = spread(&core.iter().map(|v| *v == 0.0).collect::<Vec<_>>(), w + 2); cells.retain(|(x, y)| d[((y - y0 + 1) * (w + 2) + x - x0 + 1) as usize] < 7.5); }
             let mut sum = vec![0i32; ((w + 1) * (h + 1)) as usize]; for (x, y) in &cells { if self.occ[self.i(*x, *y)] == 0 { sum[((y - y0 + 1) * (w + 1) + x - x0 + 1) as usize] = 1; } } for y in 1..=h { for x in 1..=w { let q = (y * (w + 1) + x) as usize; sum[q] += sum[q - 1] + sum[q - w as usize - 1] - sum[q - w as usize - 2]; } }
-            let mut any = false; for need in [95, 78] { for len in lens.clone().rev() { for rot in if w >= h { [0u8, 1] } else { [1, 0] } { let turn = rot + 2 * self.r.below(2) as u8; let (hx, hy) = if rot == 0 { (len as i32, dep) } else { (dep, len as i32) }; let min = hx * hy * 4 * need / 100; let mut y = -1; while y + 2 * hy <= h + 1 { let mut x = -1; while x + 2 * hx <= w + 1 { let q = |a: i32, b: i32| sum[(b.clamp(0, h) * (w + 1) + a.clamp(0, w)) as usize]; if q(x + 2 * hx, y + 2 * hy) - q(x, y + 2 * hy) - q(x + 2 * hx, y) + q(x, y) >= min && self.put(k, x0 + x + hx, y0 + y + hy, turn, len | floors << 4, w_) { any = true; x += 2 * hx - 1; } x += 1; } y += 1; } } } }
+            let mut any = false; for need in [95, 78] { for len in lens.clone().rev() { for rot in if w >= h { [0u8, 1] } else { [1, 0] } { let turn = rot + 2 * self.r.below(2) as u8; let (hx, hy) = if rot == 0 { (len as i32, dep) } else { (dep, len as i32) }; let min = hx * hy * 4 * need / 100; let mut y = -1; while y + 2 * hy <= h + 1 { let mut x = -1; while x + 2 * hx <= w + 1 { let q = |a: i32, b: i32| sum[(b.clamp(0, h) * (w + 1) + a.clamp(0, w)) as usize]; if q(x + 2 * hx, y + 2 * hy) - q(x, y + 2 * hy) - q(x + 2 * hx, y) + q(x, y) >= min && self.house(k, cats, x0 + x + hx, y0 + y + hy, turn, len, floors, w_) { any = true; x += 2 * hx - 1; } x += 1; } y += 1; } } } }
             if !any { let c = ((f.at.0 + 0.5) as i32, (f.at.1 + 0.5) as i32); for (a, b) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2)] { if self.put(o::HOUSE, c.0 + a, c.1 + b, (w < h) as u8, 2 | floors << 4, w_) { break; } } } }
     }
 

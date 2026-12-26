@@ -1,4 +1,4 @@
-//! Parties IA contre IA : `arena <carte 0-11> <mode> <taille> <niveaux ex. 23> [graines] [armées ex. 01]` ; `arena maps <dossier>` écrit les cartes officielles.
+//! Parties IA contre IA : `arena <carte 0-16> <mode> <taille> <niveaux ex. 23> [graines] [armées ex. 01]` ; `arena maps <dossier>` écrit les cartes officielles.
 use sim::{mapgen::*, rules::*, world::*}; use std::time::Instant;
 fn main() {
     let a: Vec<String> = std::env::args().collect(); if a.get(1).is_some_and(|s| s == "maps") { for (i, p) in official().iter().enumerate() { let m = generate(p); std::fs::write(format!("{}/{:02}.rtsmap", a[2], i + 1), m.to_bytes()).unwrap(); println!("{} {} objets", p.name, m.objs.len()); } return; }
