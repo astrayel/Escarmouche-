@@ -16,8 +16,9 @@ jobs:
           curl -fsSLO $u/Godot_v${GODOT}_linux.x86_64.zip; curl -fsSLO $u/Godot_v${GODOT}_export_templates.tpz; curl -fsSLO $u/SHA512-SUMS.txt
           sha512sum --ignore-missing -c SHA512-SUMS.txt
           unzip -q Godot_v${GODOT}_linux.x86_64.zip; sudo mv Godot_v${GODOT}_linux.x86_64 /usr/local/bin/godot
-          d=~/.local/share/godot/export_templates/${GODOT/-/.}; mkdir -p $d; unzip -q Godot_v${GODOT}_export_templates.tpz; mv templates/* $d/
+          d=~/.local/share/godot/export_templates/${GODOT/-/.}; mkdir -p $d; unzip -qj Godot_v${GODOT}_export_templates.tpz templates/version.txt 'templates/linux_*.x86_64' 'templates/windows_*_x86_64*.exe' -d $d
+          rm Godot_v*  # 3 Go de moins : le disque de la machine se remplissait pendant l'export
       - run: tools/test.sh
-      - run: tools/build.sh
+      - run: df -h / && tools/build.sh
       - uses: actions/upload-artifact@v4
         with: { name: Escarmouche, path: build/ }

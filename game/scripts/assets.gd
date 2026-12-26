@@ -9,7 +9,7 @@ const PAN := Vector4(-.5914, .8064, 1.1733, 9); const MUR := Vector4(1, 0, 0, .0
 const WEAR := {"roof_tile": [1., .55, Vector4(.25, .3208, 0, .42), PAN], "roof_slate": [1., .45, Vector4(.25, .3208, .5, .5), PAN], "roof_iron": [1., .1, Vector4(.8, 1.9, 0, .3), PAN], "roof_flat": [1., .4], "roof_shed": [.9, .1], "roof_mans": [.9, .15], "gable_flat": [.7, .2], "pile": [1., 0.], "ruin": [1., .2], "corner": [.6, 0.],
 	"stone": [.7, 0., Vector4(.5, .26, .5, .3), MUR], "wood": [.8, 0., Vector4(.2, 2.6, .37, .35), MUR], "plaster": [.6, 0.], "brick": [.7, 0., Vector4(.25, .1, .5, .4), MUR], "bay": [.7, 0., Vector4(.25, .1, .5, .4), MUR], "plinth": [.8, .5], "slab": [.8, 0.], "spire": [.8, .3], "chimney": [.6, 0.],
 	"wall": [.9, .6], "sandbag": [.8, 0.], "fence": [.8, .2], "boulder": [.8, .3], "span": [.8, .3], "stack": [.6, 0.], "mill": [.6, .2], "bunker": [.7, .4],
-	"half": [.7, .1], "conc": [.8, .1], "cbay": [.7, 0.], "shop": [.35, 0.], "gate": [.6, 0.], "open": [.8, 0.], "silo": [.8, .1], "furnace": [.7, 0.], "gasometer": [.7, 0.], "fountain": [.7, .4], "pediment": [.6, .1], "logs": [.8, .3], "planks": [.8, .1], "coal": [.8, 0.]}
+	"half": [.7, .1], "conc": [.8, .1], "cbay": [.7, 0.], "shop": [.35, 0.], "gate": [.6, 0.], "open": [.8, 0.], "silo": [.8, .1], "furnace": [.7, 0.], "gasometer": [.7, 0.], "fountain": [.7, .4], "pediment": [.6, .1], "logs": [.8, .3], "planks": [.8, .1], "coal": [.8, 0.], "bas_": [.5, .25], "rail": [.8, .1]}
 const FMT := (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 static var meshes := {}      # nom -> [Array[ArrayMesh], texturé]
 static var mats := {}
@@ -42,6 +42,12 @@ static func mesh(n: String) -> Array:
 		a[Mesh.ARRAY_INDEX] = b.slice(o, o + ni * 4).to_int32_array(); o += ni * 4
 		var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, FMT); out.append(m)
 	meshes[n] = [out, b.decode_u32(8) > 0]; return meshes[n]
+
+## Niveau lointain tiré du dernier niveau d'un modèle : mêmes sommets et textures, environ trois fois moins de triangles.
+static func far(m: ArrayMesh) -> ArrayMesh:
+	var im := ImporterMesh.new(); im.add_surface(Mesh.PRIMITIVE_TRIANGLES, m.surface_get_arrays(0), [], {}, null, "", FMT); im.generate_lods(60., 25., []); var a := im.get_surface_arrays(0); var n: int = a[Mesh.ARRAY_INDEX].size(); var best: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	for i in im.get_surface_lod_count(0): var l := im.get_surface_lod_indices(0, i); if absi(l.size() - n / 3) < absi(best.size() - n / 3): best = l
+	a[Mesh.ARRAY_INDEX] = best; var o := ArrayMesh.new(); o.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, FMT); return o
 
 static func rig(n: String) -> Array:
 	var b := n.get_slice("_", 0); return RIG.get(b, ["foot", Vector3.ZERO, -1] if b in FOOT else [])
@@ -84,8 +90,10 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 		elif n in ["mine", "grenade", "bomb"]: d = [140., 140.]
 		elif unit: d = [90., 200., 600.] if rig(n).is_empty() or rig(n)[0] in ["foot", "horse"] else [130., 260., 600.]
 		elif n.begins_with("sign"): d = [260.]
-		else: d = [95., 240., 700.] if ms.size() > 2 else [95., 700.]
-		_add(core, root, n, ms, d.map(func(v): return v * detail if v < 500. else v), func(l): return material(n, l), ms[0].get_aabb().size.length())
+		else:
+			d = [95., 240., 700.] if ms.size() > 2 else [95., 170., 700.]
+			if ms.size() == 2: ms = ms + [far(ms[1])]
+		_add(core, root, n, ms, d.map(func(v): return v * detail if v < 500. else v), func(l): return material(n, mini(l, mesh(n)[0].size() - 1)), ms[0].get_aabb().size.length())
 	var q := QuadMesh.new(); q.size = Vector2(2, 2)
 	var fl := PlaneMesh.new(); fl.size = Vector2(1.5, .95); fl.subdivide_width = 10; fl.orientation = PlaneMesh.FACE_Z; fl.center_offset = Vector3(.78, 2.95, 0)
 	var ch := BoxMesh.new(); ch.size = Vector3(.24, .16, .2); var dc := SphereMesh.new(); dc.radius = .11; dc.height = .19; dc.radial_segments = 6; dc.rings = 3

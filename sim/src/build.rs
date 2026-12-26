@@ -1,5 +1,5 @@
 //! Bâtiments modulaires : panneaux de 2 m, étages de 2,6 m, graphe de portance.
-use crate::{catalog::{catalog, role, Model}, fx::*, map::{o, Obj}};
+use crate::{catalog::{catalog, role, Model}, fx::*, map::{o, Obj}, plan::{Plan, NONE}};
 use serde::{Deserialize, Serialize};
 pub const FLOOR_CM: i32 = 260;
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -9,14 +9,15 @@ pub enum Ek { Solid, Window, Door, Slab, Roof, Gable, Spire }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Elem { pub k: Ek, pub lx: i16, pub lz: i16, pub f: u8, pub side: u8, pub hp: i16, pub max: i16, pub st: u8 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub struct Building { pub id: u32, pub def: u8, /* 255 = civil, sinon index de rules.buildings */ pub shape: u8, /* 0 maison, 1 nef, 2 clocher, 3 halle d'usine, puis blocs d'un seul tenant : 4 casemate, 5 cheminée, 6 château d'eau, 7 moulin, 8 haut fourneau, 9 silo, 10 gazomètre, 11 fontaine */ pub x: i32, pub y: i32, pub rot: u8, pub len: u8, pub dep: u8, pub floors: u8, pub skin: u8, pub roof: u8, pub owner: u8, pub elems: Vec<Elem>, pub inside: Vec<u32>, pub queue: Vec<u8>, pub prog: i32, pub rally: Option<(i32, i32)>, pub done: i32, pub need: i32, pub down: bool, /* profil de ruine, voir `ruin` */ pub wreck: u8, /* cap de la chute */ pub lean: u16, /* incendie : secondes restantes */ pub burn: u16, /* secondes brûlées */ pub soot: u8, /* rang dans le catalogue + 1 ; 0 : gabarit libre */ pub plan: u8 }
+pub struct Building { pub id: u32, pub def: u8, /* 255 = civil, sinon index de rules.buildings */ pub shape: u8, /* 0 maison, 1 nef, 2 clocher, 3 halle d'usine, puis blocs d'un seul tenant : 4 casemate, 5 cheminée, 6 château d'eau, 7 moulin, 8 haut fourneau, 9 silo, 10 gazomètre, 11 fontaine, 12 emprise réelle */ pub x: i32, pub y: i32, pub rot: u8, pub len: u8, pub dep: u8, pub floors: u8, pub skin: u8, pub roof: u8, pub owner: u8, pub elems: Vec<Elem>, pub inside: Vec<u32>, pub queue: Vec<u8>, pub prog: i32, pub rally: Option<(i32, i32)>, pub done: i32, pub need: i32, pub down: bool, /* profil de ruine, voir `ruin` */ pub wreck: u8, /* cap de la chute */ pub lean: u16, /* incendie : secondes restantes */ pub burn: u16, /* secondes brûlées */ pub soot: u8, /* rang dans le catalogue + 1 ; 0 : gabarit libre */ pub plan: u8, /* emprise réelle, puis lettre de chaque panneau, appuis de chaque élément et cap de chaque mur */ pub free: Option<Box<Plan>>, pub face: Vec<u8>, pub held: Vec<[u16; 2]>, pub dirs: Vec<u16> }
 /// Profils de ruine d'un bâtiment à terre.
 pub mod ruin { pub const HEAP: u8 = 0; /* basculé d'un bloc */ pub const TOPPLE: u8 = 1; pub const FRONT: u8 = 2; pub const ANGLE: u8 = 3; pub const GABLE: u8 = 4; /* murs calcinés */ pub const SHELL: u8 = 5; /* affaissé d'un côté */ pub const SPREAD: u8 = 6; }
 fn mix(a: u32, b: u32) -> u32 { let h = (a ^ b).wrapping_mul(16777619); h ^ h >> 13 }
-impl Elem { pub fn wall(&self) -> bool { matches!(self.k, Ek::Solid | Ek::Window | Ek::Door) } }
-fn wall_hp(skin: u8) -> i16 { match skin { 3 => 900, 4 => 720, 5 => 360, 6 => 460, 7 => 980, _ => 580 } }
+impl Ek { pub fn wall(self) -> bool { matches!(self, Ek::Solid | Ek::Window | Ek::Door) } }
+impl Elem { pub fn wall(&self) -> bool { self.k.wall() } }
+pub fn wall_hp(skin: u8) -> i16 { match skin { 3 => 900, 4 => 720, 5 => 360, 6 => 460, 7 => 980, _ => 580 } }
 /// Emprise au sol en mètres, bornes hautes exclues.
-pub fn foot(b: &Obj) -> [i32; 4] { let (hx, hy) = Building::of(0, b).half(); let (x, y, hx, hy) = (b.x / 100, b.y / 100, hx / M, hy / M); [x - hx, y - hy, x + hx, y + hy] }
+pub fn foot(b: &Obj) -> [i32; 4] { if b.k == o::PLAN { let (x, y, a, c) = (b.x / 100, b.y / 100, b.v as i32 + 1, b.w as i32 + 1); return [x - a, y - c, x + a, y + c]; } let (hx, hy) = Building::of(0, b).half(); let (x, y, hx, hy) = (b.x / 100, b.y / 100, hx / M, hy / M); [x - hx, y - hy, x + hx, y + hy] }
 impl Building {
     pub fn new(id: u32, shape: u8, x: i32, y: i32, rot: u8, len: u8, floors: u8, skin: u8, roof: u8) -> Self {
         let (len, dep, floors) = match shape { 2 => (2, 2, floors.clamp(4, 7)), 1 => (len.clamp(3, 7), 3, 2), 3 => (len.clamp(4, 10), 5, floors.clamp(2, 3)), 4 => (2, 2, 1), 5 => (1, 1, 6), 6 => (2, 2, 4), 7 => (2, 2, 4), _ => (len.clamp(2, 7), 3, floors.clamp(1, 6)) };
@@ -28,12 +29,14 @@ impl Building {
         let (shape, size) = match m.block { 0 => (if m.hall { 3 } else { 0 }, (m.len(), m.dep, m.floors)), 8 => (8, (3, 3, 4)), 9 => (9, (2, 2, 5)), 10 => (10, (4, 4, 3)), k => (k, (2, 2, 1)) };
         Self::raise(id, shape, x, y, rot, size, pick(&m.skin, w & 15), pick(&m.roof, w >> 4), n as u8 + 1)
     }
+    /// Coquille vide, à garnir d'éléments.
+    pub fn bare(id: u32, shape: u8, x: i32, y: i32, (len, dep, floors): (u8, u8, u8), skin: u8, roof: u8) -> Self { Self { id, def: 255, shape, x, y, rot: 0, len, dep, floors, skin, roof, owner: 255, elems: vec![], inside: vec![], queue: vec![], prog: 0, rally: None, done: 1, need: 1, down: false, wreck: 0, lean: 0, burn: 0, soot: 0, plan: 0, free: None, face: vec![], held: vec![], dirs: vec![] } }
     pub fn of(id: u32, b: &Obj) -> Self { let (x, y, r) = (cm(b.x) / M * M, cm(b.y) / M * M, (b.rot >> 14) as u8); if b.k == o::CIVIL { Self::civil(id, b.v, b.w, x, y, r) } else { Self::new(id, b.k - o::HOUSE, x, y, r, b.v & 15, b.v >> 4, b.w & 15, b.w >> 4) } }
     pub fn model(&self) -> Option<&'static Model> { catalog().get((self.plan as usize).wrapping_sub(1)) }
     /// Rang d'un panneau dans sa façade, vue de l'extérieur.
     pub fn rank(&self, e: &Elem) -> usize { let (u, n) = match e.side { 0 => (e.lx, self.len), 1 => (-e.lz, self.dep), 2 => (-e.lx, self.len), _ => (e.lz, self.dep) }; ((u / 100 + n as i16 - 1) / 2).max(0) as usize }
     /// Lettre du catalogue pour ce panneau.
-    pub fn letter(&self, i: usize) -> Option<u8> { let e = &self.elems[i]; self.model().filter(|m| m.block == 0 && matches!(e.k, Ek::Solid | Ek::Window | Ek::Door)).map(|m| m.panel(e.side, e.f, self.rank(e))) }
+    pub fn letter(&self, i: usize) -> Option<u8> { if self.free.is_some() { return self.face.get(i).copied(); } let e = &self.elems[i]; self.model().filter(|m| m.block == 0 && matches!(e.k, Ek::Solid | Ek::Window | Ek::Door)).map(|m| m.panel(e.side, e.f, self.rank(e))) }
     #[allow(clippy::too_many_arguments)]
     fn raise(id: u32, shape: u8, x: i32, y: i32, rot: u8, (len, dep, floors): (u8, u8, u8), skin: u8, roof: u8, plan: u8) -> Self {
         let model = catalog().get((plan as usize).wrapping_sub(1)); let mut e = vec![]; let hp = wall_hp(skin); let (l, d) = (len as i16, dep as i16);
@@ -55,58 +58,79 @@ impl Building {
             for i in 0..l { let u = (2 * i + 1 - l) * 100; add(Ek::Roof, u, 0, floors, 0, 280); add(Ek::Roof, -u, 0, floors, 2, 280); }
             add(Ek::Gable, l * 100, 0, floors, 1, hp); add(Ek::Gable, -l * 100, 0, floors, 3, hp);
         }
-        Self { id, def: 255, shape, x, y, rot, len, dep, floors, skin, roof, owner: 255, elems: e, inside: vec![], queue: vec![], prog: 0, rally: None, done: 1, need: 1, down: false, wreck: 0, lean: 0, burn: 0, soot: 0, plan }
+        Self { rot, elems: e, plan, ..Self::bare(id, shape, x, y, (len, dep, floors), skin, roof) }
     }
     pub fn half(&self) -> (i32, i32) { let (a, b) = (self.len as i32 * M, self.dep as i32 * M); if self.rot % 2 == 0 { (a, b) } else { (b, a) } }
     pub fn to_world(&self, lx: i32, lz: i32) -> (i32, i32) { let (x, z) = match self.rot % 4 { 0 => (lx, lz), 1 => (lz, -lx), 2 => (-lx, -lz), _ => (-lz, lx) }; (self.x + x, self.y + z) }
-    pub fn elem_pos(&self, i: usize) -> (i32, i32, i32) {
-        let e = &self.elems[i]; let mut lz = e.lz as i32; if e.k == Ek::Roof { lz = self.dep as i32 * if e.side == 0 { 50 } else { -50 }; }
-        let (x, y) = self.to_world(cm(e.lx as i32), cm(lz)); (x, y, e.f as i32 * FLOOR_CM + if e.k == Ek::Slab { 0 } else { 130 })
+    /// Hauteur d'étage, cm.
+    pub fn fh(&self) -> i32 { self.free.as_ref().map_or(FLOOR_CM, |p| p.fh as i32) }
+    /// Façade cardinale (0 à 3) la plus proche de l'orientation d'un élément.
+    fn quad(&self, e: &Elem) -> u8 { if self.free.is_some() { (self.dirs.get(e.side as usize).map_or(0, |d| d.wrapping_add(8192)) >> 14) as u8 } else { e.side & 3 } }
+    /// Point du pourtour le plus proche.
+    pub fn edge(&self, x: i32, y: i32) -> (i32, i32) {
+        let Some(p) = &self.free else { let (hx, hy) = self.half(); return (x.clamp(self.x - hx, self.x + hx), y.clamp(self.y - hy, self.y + hy)) }; let mut best = (i64::MAX, (x, y)); let at = |q: (i16, i16)| ((self.x + cm(q.0 as i32)) as i64, (self.y + cm(q.1 as i32)) as i64); let q = (x as i64, y as i64);
+        for r in &p.rings { for i in 0..r.len() { let (a, b) = (at(r[i]), at(r[(i + 1) % r.len()])); let d = (b.0 - a.0, b.1 - a.1); let t = ((q.0 - a.0) * d.0 + (q.1 - a.1) * d.1).clamp(0, d.0 * d.0 + d.1 * d.1); let l = (d.0 * d.0 + d.1 * d.1).max(1); let c = ((a.0 + d.0 * t / l) as i32, (a.1 + d.1 * t / l) as i32); let k = d2(x, y, c.0, c.1); if k < best.0 { best = (k, c); } } } best.1
     }
-    pub fn cap(&self) -> usize { match self.shape { 4 => 8, 7 => 6, 5.. => 0, _ => self.len as usize * self.floors as usize * 2 } }
+    /// Devant la porte, à `d` cm du mur.
+    pub fn exit(&self, d: i32) -> (i32, i32) { if self.free.is_none() { return self.to_world(cm(100), cm(self.dep as i32 * 100 + d)); } let i = self.elems.iter().position(|e| e.k == Ek::Door).unwrap_or(0); let p = self.elem_pos(i); let o = polar(self.post_dir(i), cm(d)); (p.0 + o.0, p.1 + o.1) }
+    pub fn elem_pos(&self, i: usize) -> (i32, i32, i32) {
+        let e = &self.elems[i]; let mut lz = e.lz as i32; if e.k == Ek::Roof && self.free.is_none() { lz = self.dep as i32 * if e.side == 0 { 50 } else { -50 }; }
+        let (x, y) = self.to_world(cm(e.lx as i32), cm(lz)); (x, y, e.f as i32 * self.fh() + if e.k == Ek::Slab { 0 } else { 130 })
+    }
+    pub fn cap(&self) -> usize { match self.shape { 12 => (0..self.elems.len()).filter(|i| matches!(self.elems[*i].k, Ek::Window | Ek::Door)).count().clamp(4, 48), 4 => 8, 7 => 6, 5.. => 0, _ => self.len as usize * self.floors as usize * 2 } }
     /// Poste de tir utilisable : ouverture debout sur un plancher intact.
     pub fn post_ok(&self, i: usize) -> bool { let Some(e) = self.elems.get(i) else { return false }; matches!(e.k, Ek::Window | Ek::Door) && e.st < 2 && !self.fell(i) }
     /// Le plancher sous ce poste a disparu.
-    pub fn fell(&self, i: usize) -> bool { self.elems.get(i).is_some_and(|e| e.f > 0 && self.elems.iter().any(|s| s.k == Ek::Slab && s.f == e.f && s.st == 2 && (s.lx - e.lx).abs() <= 100)) }
-    pub fn post_dir(&self, i: usize) -> u16 { (self.elems[i].side + self.rot) as u16 % 4 * 16384 }
+    pub fn fell(&self, i: usize) -> bool { self.elems.get(i).is_some_and(|e| e.f > 0 && if self.free.is_some() { let under = self.held[i][0]; self.elems.iter().zip(&self.held).any(|(s, h)| s.k == Ek::Slab && s.f == e.f && s.st == 2 && h.contains(&under)) } else { self.elems.iter().any(|s| s.k == Ek::Slab && s.f == e.f && s.st == 2 && (s.lx - e.lx).abs() <= 100) }) }
+    pub fn post_dir(&self, i: usize) -> u16 { if self.free.is_some() { return self.dirs[self.elems[i].side as usize]; } (self.elems[i].side + self.rot) as u16 % 4 * 16384 }
     /// Position d'un homme posté à une ouverture.
-    pub fn post_pos(&self, i: usize) -> (i32, i32) { let e = &self.elems[i]; let (dx, dz) = [(0, -55), (-55, 0), (0, 55), (55, 0)][e.side as usize]; let (x, y) = self.to_world(cm(e.lx as i32 + dx), cm(e.lz as i32 + dz)); (x, y) }
-    pub fn height_cm(&self) -> i32 { self.floors as i32 * FLOOR_CM + match self.shape { 2 => 300, 4 | 11 => 0, _ => if self.roof == 3 { 60 } else { 150 } } }
+    pub fn post_pos(&self, i: usize) -> (i32, i32) { if self.free.is_some() { let (p, o) = (self.elem_pos(i), polar(self.post_dir(i), cm(-55))); return (p.0 + o.0, p.1 + o.1); } let e = &self.elems[i]; let (dx, dz) = [(0, -55), (-55, 0), (0, 55), (55, 0)][e.side as usize]; let (x, y) = self.to_world(cm(e.lx as i32 + dx), cm(e.lz as i32 + dz)); (x, y) }
+    pub fn height_cm(&self) -> i32 { self.floors as i32 * self.fh() + match self.shape { 2 => 300, 12 if self.free.as_ref().is_some_and(|p| p.slope == 0) => 60, 4 | 11 => 0, _ => if self.roof == 3 { 60 } else { 150 } } }
     pub fn integrity(&self) -> i32 { let (mut a, mut b) = (0i32, 0i32); for e in &self.elems { a += if e.st == 2 { 0 } else { e.hp as i32 }; b += e.max as i32; } a * 100 / b.max(1) }
     fn find(&self, side: u8, f: u8, lx: i16, lz: i16) -> Option<bool> { self.elems.iter().find(|e| e.f == f && e.side == side && e.lx == lx && e.lz == lz && e.wall()).map(|e| e.st < 2) }
     /// Propage la perte d'appuis ; renvoie les éléments tombés.
     pub fn settle(&mut self) -> Vec<usize> {
-        let mut fell = self.sink(); let g = |f: &dyn Fn(&Elem) -> bool| self.elems.iter().filter(|e| e.f == 0 && f(e)).count();
-        if !self.down && g(&|e| e.st < 2) * 100 < g(&|_| true) * 40 { self.crumble(&mut fell); } fell
+        let mut fell = self.sink(); let base = |st: u8| (0..self.elems.len()).filter(|i| self.grounded(*i) && self.elems[*i].st < st).count();
+        if !self.down && base(2) * 100 < base(3) * 40 { self.crumble(&mut fell); } fell
     }
+    /// Élément posé au sol.
+    fn grounded(&self, i: usize) -> bool { if self.free.is_some() { self.held[i][0] == NONE } else { self.elems[i].f == 0 } }
     /// Plus de deux fois plus haut que large : bascule au lieu de s'affaisser.
     pub fn tall(&self) -> bool { self.height_cm() > self.len.min(self.dep) as i32 * 400 }
     /// Durée d'une bascule, en tics.
     pub fn topple(&self) -> u32 { 30 + self.height_cm() as u32 / 40 }
     /// L'élément peut-il brûler ?
-    pub fn fuel(&self, e: &Elem) -> bool { e.st < 2 && self.shape < 4 && (e.k == Ek::Slab && self.skin != 7 || e.k == Ek::Roof && !matches!(self.roof, 2..=4) || matches!(self.skin, 5 | 6)) }
+    pub fn fuel(&self, e: &Elem) -> bool { e.st < 2 && (self.shape < 4 || self.free.as_ref().is_some_and(|p| !p.monument())) && (e.k == Ek::Slab && self.skin != 7 || e.k == Ek::Roof && !matches!(self.roof, 2..=4) || matches!(self.skin, 5 | 6)) }
     /// Effondrement final. Les appuis restants fixent le cap de chute ; ils décident, avec l'état du bâtiment, de ce qui reste debout.
     fn crumble(&mut self, fell: &mut Vec<usize>) {
         let seed = self.elems.iter().fold(mix(2166136261, self.id), |h, e| mix(h, e.hp as u32)); let (mut x, mut z, mut all) = (0i64, 0i64, 0i64); let mut side = [0i64; 4];
-        for e in self.elems.iter().filter(|e| e.f == 0 && e.st < 2 && e.wall()) { let h = e.hp as i64; x += e.lx as i64 * h; z += e.lz as i64 * h; all += h; side[e.side as usize & 3] += h; }
+        for e in self.elems.iter().filter(|e| e.f == 0 && e.st < 2 && e.wall()) { let h = e.hp as i64; x += e.lx as i64 * h; z += e.lz as i64 * h; all += h; side[self.quad(e) as usize] += h; }
         let clear = isqrt(x * x + z * z) > all * self.len.min(self.dep) as i64 * 20; let (wx, wz) = self.to_world((x / all.max(1)) as i32, (z / all.max(1)) as i32); self.lean = if clear { heading(self.x - wx, self.y - wz) } else { seed as u16 };
         let best = |l: [usize; 2]| if side[l[1]] > side[l[0]] { l[1] } else { l[0] } as u8; let (a, b) = (best([0, 2]), best([1, 3])); let top = best([a as usize, b as usize]);
-        self.wreck = if self.tall() && (clear || seed % 3 > 0) { ruin::TOPPLE } else if self.shape > 3 { ruin::HEAP } else if self.soot > 60 { ruin::SHELL } else { [ruin::HEAP, ruin::HEAP, ruin::FRONT, ruin::FRONT, ruin::FRONT, ruin::ANGLE, ruin::ANGLE, ruin::GABLE, ruin::GABLE, ruin::SPREAD][(seed >> 8) as usize % 10] };
-        let (n, l, d) = (self.floors as i32, self.len as i32, self.dep as i32); self.down = true;
+        self.wreck = if self.tall() && (clear || seed % 3 > 0) { ruin::TOPPLE } else if (4..12).contains(&self.shape) || self.free.as_ref().is_some_and(|p| p.monument()) { ruin::HEAP } else if self.soot > 60 { ruin::SHELL } else { [ruin::HEAP, ruin::HEAP, ruin::FRONT, ruin::FRONT, ruin::FRONT, ruin::ANGLE, ruin::ANGLE, ruin::GABLE, ruin::GABLE, ruin::SPREAD][(seed >> 8) as usize % 10] };
+        let (n, l, d) = (self.floors as i32, self.len as i32, self.dep as i32); self.down = true; let quads: Vec<u8> = self.elems.iter().map(|e| self.quad(e)).collect();
         for (i, e) in self.elems.iter_mut().enumerate() {
-            let r = (mix(mix(seed, e.side as u32), (e.lx as i32 * 7 + e.lz as i32) as u32) >> 4) as i32 % 30; let low = (r % 3 == 0) as i32;
+            let at = quads[i]; let r = (mix(mix(seed, e.side as u32), (e.lx as i32 * 7 + e.lz as i32) as u32) >> 4) as i32 % 30; let low = (r % 3 == 0) as i32;
             // étages conservés dans cette travée
             let h = match self.wreck {
-                ruin::FRONT if e.side == top => (n - r % 3).max(1), ruin::GABLE if e.side == b => n, ruin::SHELL => (n - r % 2).max(1),
-                ruin::ANGLE if e.side == a || e.side == b => { let (cx, cz) = (if b == 1 { l } else { -l } * 100, if a == 0 { d } else { -d } * 100); (n - ((cx - e.lx as i32).abs().max((cz - e.lz as i32).abs()) - 100) / 200 - r % 2).max(low) }
+                ruin::FRONT if at == top => (n - r % 3).max(1), ruin::GABLE if at == b => n, ruin::SHELL => (n - r % 2).max(1),
+                ruin::ANGLE if at == a || at == b => { let (cx, cz) = (if b == 1 { l } else { -l } * 100, if a == 0 { d } else { -d } * 100); (n - ((cx - e.lx as i32).abs().max((cz - e.lz as i32).abs()) - 100) / 200 - r % 2).max(low) }
                 _ => low };
-            let keep = if e.k == Ek::Gable { self.wreck == ruin::GABLE && e.side == b || self.wreck == ruin::FRONT && e.side == top || self.wreck == ruin::SHELL && r % 2 == 0 } else { e.wall() && (e.f as i32) < h };
+            let keep = if e.k == Ek::Gable { self.wreck == ruin::GABLE && at == b || self.wreck == ruin::FRONT && at == top || self.wreck == ruin::SHELL && r % 2 == 0 } else { e.wall() && (e.f as i32) < h };
             if e.st < 2 && !keep { e.st = 2; e.hp = 0; fell.push(i); }
         }
         fell.extend(self.sink());
     }
+    /// Tient encore, d'après ses appuis déclarés.
+    fn borne(&self, i: usize) -> bool {
+        let e = &self.elems[i]; let up = |i: u16| self.elems.get(i as usize).is_some_and(|e| e.st < 2); let h = self.held[i]; if h[0] == NONE { return true; } let n = h.iter().filter(|i| up(**i)).count();
+        // relais des voisins portés : linteau, plancher ou panne
+        let pal = |d: isize| { let Some(j) = i.checked_add_signed(d).filter(|j| *j < self.elems.len()) else { return false }; let q = &self.elems[j]; q.k.wall() == e.k.wall() && (q.k == e.k || q.k.wall()) && q.side == e.side && q.f == e.f && q.st < 2 && self.held[j].iter().all(|i| *i == NONE || up(*i)) };
+        match e.k { Ek::Slab => n == 2 || n == 1 && (pal(1) || pal(-1)), Ek::Gable | Ek::Spire => n > 0, _ if self.face.is_empty() => n > 0, Ek::Roof => n > 0 || pal(2) && pal(-2), _ => n > 0 || pal(1) && pal(-1) }
+    }
     fn sink(&mut self) -> Vec<usize> {
         let mut fell = vec![];
+        if self.free.is_some() { loop { let drop: Vec<usize> = (0..self.elems.len()).filter(|i| self.elems[*i].st < 2 && !self.borne(*i)).collect(); if drop.is_empty() { return fell; } for i in drop { self.elems[i].st = 2; self.elems[i].hp = 0; fell.push(i); } } }
         loop {
             let mut drop = vec![]; let (l, d) = (self.len as i16 * 100, self.dep as i16 * 100);
             for (i, e) in self.elems.iter().enumerate() {

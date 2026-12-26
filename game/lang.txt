@@ -434,13 +434,17 @@ OSM_PICK|Lieu choisi : %s|Selected place: %s
 OSM_AT|Lieu %.4f, %.4f|Place %.4f, %.4f
 OSM_LOAD|Téléchargement des routes, bâtiments et cours d'eau…|Downloading roads, buildings and waterways…
 OSM_DEM|Téléchargement du relief…|Downloading elevation…
+OSM_IGN|Téléchargement des bâtiments, routes et relief de l'IGN…|Downloading IGN buildings, roads and elevation…
+OSM_HOUSE|Poser l'immeuble mansardé au lieu choisi|Place the mansard building at the chosen spot
+OSM_HOUSE_OFF|Enlever l'immeuble mansardé|Remove the mansard building
+OSM_HOUSE_ON|Immeuble mansardé enregistré : il remplacera le bâtiment de ce lieu sur chaque carte importée qui le contient. Choisissez maintenant le centre de la carte.|Mansard building saved: it will replace the building at this spot on every imported map that contains it. Now choose the centre of the map.
 OSM_MAKE|Construction de la carte…|Building the map…
 OSM_NET|Service injoignable. Vérifiez la connexion à Internet, puis réessayez.|Service unreachable. Check the Internet connection, then try again.
 OSM_BUSY|Le service de données est saturé. Réessayez dans une minute.|The data service is busy. Try again in a minute.
 OSM_EMPTY|Presque rien n'est cartographié ici. Choisissez un autre lieu.|Almost nothing is mapped here. Choose another place.
 OSM_SEA|Trop d'eau ici. Décalez le point vers la terre.|Too much water here. Move the point inland.
 OSM_ROOM|Pas assez de place pour ces joueurs. Agrandissez la carte ou réduisez leur nombre.|Not enough room for these players. Enlarge the map or lower their number.
-OSM_NOTE|Une carte = un carré à l'échelle 1, tourné pour suivre l'orientation des rues. Données © contributeurs OpenStreetMap, licence ODbL (openstreetmap.org/copyright). Relief : Mapzen Terrain Tiles, d'après ArcticDEM, Geoscience Australia, offene Daten Österreichs, Gouvernement du Canada, Copernicus EU-DEM, NOAA ETOPO1, INEGI, LINZ, Kartverket, Environment Agency (UK) et USGS.|One map = a 1:1 scale square, rotated to follow the street grid. Data © OpenStreetMap contributors, ODbL licence (openstreetmap.org/copyright). Elevation: Mapzen Terrain Tiles, from ArcticDEM, Geoscience Australia, offene Daten Österreichs, Government of Canada, Copernicus EU-DEM, NOAA ETOPO1, INEGI, LINZ, Kartverket, Environment Agency (UK) and USGS.
+OSM_NOTE|Une carte = un carré à l'échelle 1, tourné pour suivre l'orientation des rues. Données © contributeurs OpenStreetMap, licence ODbL (openstreetmap.org/copyright). France : IGN BD TOPO et LiDAR HD, Licence Ouverte 2.0. Relief ailleurs : Mapzen Terrain Tiles, d'après ArcticDEM, Geoscience Australia, offene Daten Österreichs, Gouvernement du Canada, Copernicus EU-DEM, NOAA ETOPO1, INEGI, LINZ, Kartverket, Environment Agency (UK) et USGS.|One map = a 1:1 scale square, rotated to follow the street grid. Data © OpenStreetMap contributors, ODbL licence (openstreetmap.org/copyright). France: IGN BD TOPO and LiDAR HD, Licence Ouverte 2.0. Elevation elsewhere: Mapzen Terrain Tiles, from ArcticDEM, Geoscience Australia, offene Daten Österreichs, Government of Canada, Copernicus EU-DEM, NOAA ETOPO1, INEGI, LINZ, Kartverket, Environment Agency (UK) and USGS.
 GEN_TOWNS|Quartiers|Town quarters
 GEN_CITY|Ville|City
 ED_TOWN|Ville et industrie|Town and industry
