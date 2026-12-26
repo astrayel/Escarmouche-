@@ -2,7 +2,7 @@ class_name World3
 extends Node3D
 ## Rendu du champ de bataille : relief, eau, herbe, lumière, brouillard de guerre, traces persistantes, caméra.
 const CH := 32
-const FAR := 175.  # recul maximal de la caméra
+const FAR := 350.  # recul maximal de la caméra
 var core: Object
 var size := Vector2i.ZERO
 var cam := Camera3D.new()

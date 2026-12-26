@@ -29,7 +29,7 @@ func _fill() -> void:
 	var au := [0, 2, 3, 5, 10]; v.add_child(App.row("AUTOSAVE_EVERY", App.choice(au.map(func(x): return "Q_OFF" if x == 0 else "%d min" % x), maxi(0, au.find(o.auto)), func(i): _put("auto", au[i]), 200)))
 	v = _tab("KEYS"); v.add_child(App.text("KEYS_NOTE", 14, App.DIM)); var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 14); v.add_child(g)
 	for a: String in App.KEYS:
-		var l := App.text(tr("K_CARD") % (int(a.trim_prefix("c")) + 1) + " · " + tr("O_" + Game.CARD[int(a.trim_prefix("c"))]) if a.trim_prefix("c").is_valid_int() else "K_" + a.to_upper(), 14); l.custom_minimum_size.x = 215; l.clip_text = true; g.add_child(l); var b := App.button(App.label(a), func(): pass, 120); b.pressed.connect(func(): waiting = a; wait_btn = b; b.text = "…"); g.add_child(b)
+		var l := App.text(tr("K_CARD") % (int(a.trim_prefix("c")) + 1) + " · " + Tip.title("O_" + Game.CARD[int(a.trim_prefix("c"))]) if a.trim_prefix("c").is_valid_int() else "K_" + a.to_upper(), 14); l.custom_minimum_size.x = 215; l.clip_text = true; g.add_child(l); var b := App.button(App.label(a), func(): pass, 120); b.pressed.connect(func(): waiting = a; wait_btn = b; b.text = "…"); g.add_child(b)
 	v.add_child(App.button("KEYS_RESET", func(): App.opt.keys = {}; _fill())); tabs.current_tab = maxi(cur, 0)
 func _input(e: InputEvent) -> void:
 	if not e is InputEventKey or not e.pressed: return

@@ -1,7 +1,7 @@
 class_name Glyph
 extends Control
 ## Pictogrammes vectoriels des ordres et ressources : ombre portée, deux tons par famille d'action.
-const TONE := {"amove": "ff8a5c", "ground": "ff8a5c", "air": "ff8a5c", "detonate": "ff8a5c", "attack": "ff8a5c", "stop": "f0635a", "cancel": "f0635a", "hold": "7fb8ea", "garrison": "7fb8ea", "unload": "7fb8ea", "patrol": "93d37a", "move": "93d37a", "ready": "93d37a", "mine": "f1c04f", "charge": "f1c04f", "bridge": "f1c04f", "build": "f1c04f", "dig": "f1c04f", "smoke": "cfd6dc", "retreat": "7fb8ea", "mute": "f0635a", "d0": "f1c04f", "d1": "f1c04f", "fuel": "e59a45", "zone": "ffd76a"}
+const TONE := {"amove": "ff8a5c", "ground": "ff8a5c", "air": "ff8a5c", "detonate": "ff8a5c", "attack": "ff8a5c", "stop": "f0635a", "cancel": "f0635a", "hold": "7fb8ea", "garrison": "7fb8ea", "unload": "7fb8ea", "patrol": "93d37a", "move": "93d37a", "ready": "93d37a", "mine": "f1c04f", "charge": "f1c04f", "bridge": "f1c04f", "build": "f1c04f", "dig": "f1c04f", "smoke": "cfd6dc", "retreat": "7fb8ea", "mute": "f0635a", "d0": "f1c04f", "d1": "f1c04f", "fuel": "e59a45", "zone": "ffd76a", "form_box": "93d37a", "form_line": "93d37a", "form_column": "93d37a", "form": "93d37a"}
 var kind := ""; var col := App.INK
 func _init(k: String, s := 40.) -> void: kind = k; custom_minimum_size = Vector2(s, s); mouse_filter = MOUSE_FILTER_IGNORE
 func set_kind(k: String) -> void:
@@ -20,32 +20,37 @@ static func _shape(ci: CanvasItem, k: String, c: Color, t: Color) -> void:
 	var o := func(x: float, y: float, r: float, h := c) -> void: ci.draw_circle(Vector2(x, y), r, h, true, -1., true)
 	var b := func(x: float, y: float, w: float, h: float, e := c) -> void: ci.draw_rect(Rect2(x, y, w, h), e)
 	var man := func(x: float, y: float, z: float, h := c) -> void: ci.draw_circle(Vector2(x, y), 3.2 * z, h, true, -1., true); ci.draw_colored_polygon(PackedVector2Array([Vector2(x - 4.6 * z, y + 12 * z), Vector2(x - 3.6 * z, y + 4.4 * z), Vector2(x + 3.6 * z, y + 4.4 * z), Vector2(x + 4.6 * z, y + 12 * z)]), h)
+	var reticle := func(x: float, y: float, r: float) -> void: ci.draw_arc(Vector2(x, y), r, 0, TAU, 40, t, 3., true); for i in 4: var d := Vector2.from_angle(i * PI / 2); ci.draw_line(Vector2(x, y) + d * (r - 4.), Vector2(x, y) + d * (r + 5.), t, 3., true)
 	match k:
 		"amove": l.call([[6, 9], [27, 30]], 3.4); l.call([[34, 9], [13, 30]], 3.4); l.call([[22, 32], [30, 25]], 3.2, t); l.call([[18, 32], [10, 25]], 3.2, t); l.call([[29, 31], [34, 36]], 4., t); l.call([[11, 31], [6, 36]], 4., t)
-		"attack": f.call([[20, 3], [25, 14], [37, 12], [29, 21], [34, 33], [21, 28], [10, 36], [12, 24], [3, 16], [15, 14]], t); o.call(20, 20, 5)
+		"attack": man.call(20, 13, 1.25); reticle.call(20, 20, 13.)
 		"move": f.call([[20, 4], [34, 20], [25, 20], [25, 35], [15, 35], [15, 20], [6, 20]], t); l.call([[20, 9], [20, 31]], 2.)
 		"stop": f.call([[13, 4], [27, 4], [36, 13], [36, 27], [27, 36], [13, 36], [4, 27], [4, 13]], t); for i in 4: b.call(12.2 + i * 4.1, 10. + absf(i - 1.4) * 1.6, 3.1, 14); f.call([[12, 19], [28.4, 19], [28, 27], [24, 31], [16, 31], [8.5, 22], [10.5, 20.5]])
 		"hold": f.call([[20, 3], [34, 8], [32, 24], [20, 37], [8, 24], [6, 8]], t); l.call([[12, 17], [20, 11], [28, 17]], 3.4); l.call([[12, 25], [20, 19], [28, 25]], 3.4)
-		"patrol": ci.draw_arc(Vector2(20, 20), 13, .35, 2.6, 24, t, 3.6, true); ci.draw_arc(Vector2(20, 20), 13, 3.5, 5.75, 24, t, 3.6, true); f.call([[30, 5], [35, 18], [23, 15]], t); f.call([[10, 35], [5, 22], [17, 25]], t); man.call(20, 14, 1.)
+		"patrol": l.call([[4, 13], [27, 13]], 4., t); f.call([[37, 13], [26, 5], [26, 21]], t); l.call([[36, 28], [13, 28]], 4.); f.call([[3, 28], [14, 20], [14, 36]])
 		"ground":
-			ci.draw_arc(Vector2(20, 20), 12, 0, TAU, 40, t, 3., true); for i in 4: var d := Vector2.from_angle(i * PI / 2); ci.draw_line(Vector2(20, 20) + d * 8, Vector2(20, 20) + d * 18, c, 3., true)
-			o.call(20, 20, 3.4, t)
+			for r in [[2, 31, 11], [15, 31, 11], [28, 31, 10], [2, 23, 5], [9, 23, 11], [22, 23, 11], [2, 15, 10], [30, 15, 8]]: b.call(r[0], r[1], r[2], 6.4)
+			reticle.call(21, 16, 10.)
 		"garrison": f.call([[4, 17], [20, 4], [36, 17], [36, 20], [4, 20]], t); b.call(7, 20, 26, 16); b.call(13, 22, 14, 11, Color(0, 0, 0, c.a * .8)); man.call(20, 25, .75, t)
-		"unload": b.call(5, 6, 17, 28, t); b.call(8.5, 9.5, 10, 24.5, Color(0, 0, 0, c.a * .8)); l.call([[16, 21], [29, 21]], 4.); f.call([[37, 21], [27, 13], [27, 29]])
-		"mine": f.call([[5, 27], [10, 20], [30, 20], [35, 27], [30, 33], [10, 33]], t); b.call(15, 16, 10, 5); for i in 3: l.call([[14 + i * 6, 16], [11 + i * 9, 7]], 2.2)
+		"unload": b.call(3, 4, 17, 32, t); b.call(6.5, 7.5, 10, 28.5, Color(0, 0, 0, c.a * .8)); man.call(16, 15, 1.35); l.call([[23, 20], [31, 20]], 4., t); f.call([[38, 20], [29, 12.5], [29, 27.5]], t)
+		"mine":
+			for i in 5: var d := Vector2.from_angle(PI + i * PI / 4); ci.draw_line(Vector2(20, 24) + d * 9, Vector2(20, 24) + d * 18, c, 3.6, true); ci.draw_circle(Vector2(20, 24) + d * 18, 2.6, c, true, -1., true)
+			o.call(20, 24, 12, t); b.call(18, 16.5, 4, 9, Color(0, 0, 0, c.a * .8)); o.call(20, 30, 2.3, Color(0, 0, 0, c.a * .8))
 		"charge":
 			for i in 3: b.call(7. + i * 8.6, 15, 7.6, 21, t)
 			b.call(6, 22, 27, 4.4); l.call([[20, 15], [21, 9], [27, 7], [31, 10]], 2.4); o.call(32.5, 10.5, 3.2, Color(1, .95, .6, c.a))
 		"detonate": b.call(8, 21, 24, 15, t); b.call(18, 9, 4, 12); b.call(10, 5, 20, 5); l.call([[12, 28], [28, 28]], 2.4, Color(0, 0, 0, c.a * .6))
 		"bridge": l.call([[3, 17], [37, 17]], 4.6, t); ci.draw_arc(Vector2(20, 33), 11, PI, TAU, 24, c, 3.4, true); l.call([[5, 17], [5, 33]], 3.4); l.call([[35, 17], [35, 33]], 3.4); for i in 4: l.call([[9 + i * 7.3, 10], [9 + i * 7.3, 16]], 2., t)
-		"form_box": for i in 3: for j in 3: man.call(9 + j * 11, 5 + i * 11, .72, t if i == 0 else c)
-		"form_line": for i in 5: man.call(5 + i * 7.5, 15, .85, t if i == 2 else c)
-		"form_column": for i in 3: for j in 2: man.call(14 + j * 12, 5 + i * 11, .72, t if i == 0 else c)
+		"form_box": for i in 9: o.call(8 + i % 3 * 12, 14 + i / 3 * 10.5, 4., t if i < 3 else c); f.call([[20, 1], [26, 7], [14, 7]], t)
+		"form_line": for i in 4: o.call(5.5 + i * 9.7, 26, 4.2, t); l.call([[20, 17], [20, 10]], 3.4); f.call([[20, 2], [27, 11], [13, 11]])
+		"form_column": for i in 3: o.call(20, 16 + i * 10., 4.2, t if i == 0 else c); f.call([[20, 1], [27, 9], [13, 9]], t)
 		"air": f.call([[20, 2], [23, 12], [38, 17], [38, 21], [23, 20], [22, 27], [27, 30], [27, 32], [13, 32], [13, 30], [18, 27], [17, 20], [2, 21], [2, 17], [17, 12]]); for i in 3: f.call([[12 + i * 7, 33], [15 + i * 7, 33], [14.6 + i * 7, 39], [12.4 + i * 7, 39]], t)
-		"retreat": f.call([[4, 18], [18, 6], [18, 13], [34, 13], [34, 23], [18, 23], [18, 30]], t); l.call([[34, 28], [34, 36], [10, 36]], 3.)
-		"smoke": for q in [[13, 25, 8, t], [27, 25, 8, t], [20, 17, 9, t], [12, 14, 5, c], [29, 13, 4, c]]: o.call(q[0], q[1], q[2], Color(q[3], q[3].a * .8))
-		"dig": l.call([[3, 17], [11, 17], [14, 31], [26, 31], [29, 17], [37, 17]], 3.6, t); man.call(20, 12, 1.)
-		"mute": o.call(20, 20, 13, Color(c, c.a * .25)); l.call([[8, 22], [24, 22], [32, 19], [32, 16], [8, 16]], 3.); l.call([[13, 23], [11, 30]], 3.4); l.call([[7, 33], [33, 7]], 4., t)
+		"retreat": l.call([[5, 4], [5, 37]], 3.4); f.call([[6, 5], [19, 9.5], [6, 14]]); f.call([[9, 25], [21, 15], [21, 21], [37, 21], [37, 29], [21, 29], [21, 35]], t)
+		"smoke":
+			for q in [[10, 20, 7.5], [20, 12, 10], [31, 19, 7]]: o.call(q[0], q[1], q[2], t)
+			b.call(10, 18, 21, 9.5, t); l.call([[4, 32], [27, 32]], 3.); l.call([[14, 37.5], [36, 37.5]], 3.)
+		"dig": l.call([[2, 20], [9, 20], [12, 35], [28, 35], [31, 20], [38, 20]], 3.8, t); l.call([[31, 3], [21, 18]], 3.4); l.call([[27, 1.5], [35, 5.5]], 3.); f.call([[17, 14.5], [25, 20], [19, 31], [13, 27]])
+		"mute": for i in 3: b.call(10.5 + i * 7, 18, 5, 14); f.call([[10.5 + i * 7, 17], [10.5 + i * 7, 13], [13 + i * 7, 8], [15.5 + i * 7, 13], [15.5 + i * 7, 17]], Color("e0a94a", c.a)); ci.draw_arc(Vector2(20, 20), 16.5, 0, TAU, 40, t, 3.4, true); l.call([[8.5, 31.5], [31.5, 8.5]], 3.8, t)
 		"build": l.call([[9, 34], [23, 16]], 5.); f.call([[12, 9], [21, 3], [35, 15], [30, 22], [24, 17], [20, 18]], t)
 		"ready": l.call([[7, 21], [16, 31], [34, 9]], 6., t)
 		"turn": ci.draw_arc(Vector2(20, 20), 12, -2.4, 2.2, 30, c, 3.6, true); f.call([[5, 7], [17, 8], [9, 18]])
