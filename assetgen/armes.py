@@ -81,9 +81,9 @@ def sidecar(name, fac):
     S.bake(name, P2(fac), wash=(.035,.09), mud=.45, chips=1, tris=(9000, 2200, 450), size=2048)
 def beast(name, kind):
     """Bêtes sur le squelette du cheval ; l'échelle se règle à l'instance."""
-    Q = dict(PAL, hide=({'cow':'#8a5a38','sheep':'#5a4a3e','deer':'#9a6a40'}[kind],.7), wool=('#e6ddc8',.98), pale=('#e9e0cf',.8), pink=('#c99a86',.6)); S = Sculpt((-.62,-.03,-1.5), (.62,2.75,1.75), .0125); H, B = 'hide', 'wool' if kind == 'sheep' else 'hide'; e, c = S.ell, S.cap; thin = kind == 'deer'; S.bone = HB; w = .8 if thin else 1.15
+    Q = dict(PAL, hide=({'cow':'#6b4a35','sheep':'#4f443b','deer':'#87664a'}[kind],.8), wool=('#e6ddc8',.98), pale=('#e9e0cf',.8), pink=('#c99a86',.6)); S = Sculpt((-.62,-.03,-1.5), (.62,2.75,1.75), .0125); H, B = 'hide', 'wool' if kind == 'sheep' else 'hide'; e, c = S.ell, S.cap; thin = kind == 'deer'; S.bone = HB; w = .8 if thin else 1.15
     fz = (lambda x, y, z: .035*noise(x, y, z, .1)) if kind == 'sheep' else None; e((0,1.24,-.02), (.29*w,.31*w,.66), B, disp=fz); e((0,1.3,.42), (.25*w,.29*w,.34), B, k=.12, disp=fz); e((0,1.31,-.52), (.28*w,.29*w,.36), B, k=.12, disp=fz)
-    if kind == 'cow': e((0,.98,-.42), (.14,.12,.17), 'pink', k=.05); [e(p, r, 'pale', paint=True) for p, r in (((.2,1.35,-.35),(.3,.25,.28)),((-.25,1.3,.1),(.3,.3,.3)),((.2,1.1,.5),(.25,.25,.2)),((0,1.6,-.7),(.25,.2,.2)))]
+    if kind == 'cow': e((0,.98,-.42), (.14,.12,.17), 'pink', k=.05); S.put(lambda x, y, z: .11*(.2-noise(x, y*.8, z, .62)-.35*noise(x, y, z, .2)), (-.6,.75,-1.), (.6,1.75,.95), 'pale', paint=True)
     S.bone = HB+1; hx = A((0,1.86,1.02)) if thin else A((0,1.62,1.05)); c((0,1.4,.55), tuple(hx), .15 if thin else .21, B, r2=.085 if thin else .15, k=.12, disp=fz); S.bone = HB+2; c(tuple(hx), tuple(hx+A((0,.03,.1))), .11, H, k=.06); c(tuple(hx+A((0,.03,.1))), tuple(hx+A((0,-.16,.42))), .1, H, r2=.07 if not thin else .05, k=.05); e(tuple(hx+A((0,-.18,.45))), (.07,.055,.055), 'pink' if kind == 'cow' else 'mane', k=.03)
     for s in (1, -1):
         e(tuple(hx+A((s*.085,.05,.16))), (.018,.022,.024), 'dark'); c(tuple(hx+A((s*.08,.06,.02))), tuple(hx+A((s*.24,.07 if not thin else .17,-.02))), .035, H, r2=.02, k=.02)
