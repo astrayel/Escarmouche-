@@ -399,6 +399,67 @@ O_mute|Tir retenu\nNe tirer que sur ordre. Cliquer de nouveau : tir à volonté.
 MORALE|Moral|Morale
 ROUTED|En fuite|Routed
 MUTED|Tir retenu|Holding fire
+K_SOLO|Sélection par soldat|Select single soldiers
+SOLO_0|Clic : escouade|Click: squad
+SOLO_1|Clic : soldat|Click: soldier
+SOLO|Sélection\nPar escouade ou soldat par soldat. Alt + clic fait l'inverse du mode affiché.|Selection\nBy squad or soldier by soldier. Alt + click does the opposite of the mode shown.
+ONE_OF|%d sur %d de l'escouade|%d of %d in squad
+CAT_foot|Infanterie|Infantry
+CAT_support|Soutien|Support
+CAT_gun|Artillerie|Artillery
+CAT_horse|Cavalerie|Cavalry
+CAT_track|Blindé|Armour
+CAT_wheel|Véhicule|Vehicle
+CAT_building|Bâtiment|Building
+CAT_zone|Objectif|Objective
+CAT_ground|Terrain|Terrain
+CAT_order|Ordre|Order
+SIDE_0|À vous|Yours
+SIDE_1|Allié|Ally
+SIDE_2|Ennemi|Enemy
+SIDE_3|Neutre|Neutral
+H_SQUAD|Escouade : %d / %d|Squad: %d / %d
+H_ARMOR|Blindage %d|Armour %d
+H_ORDER|Ordre : %s|Order: %s
+H_PINNED|Cloué par le feu|Pinned by fire
+H_ROUT|En fuite, n'obéit plus|Routed, ignores orders
+H_MUTE|Ne tire que sur ordre|Fires only on order
+H_MORALE|Moral bas : %d %%|Low morale: %d %%
+H_COVER|Abri %d %%|Cover %d %%
+H_INSIDE|En garnison|Garrisoned
+H_BURN|En feu|On fire
+H_CAP|Occupants : %d / %d|Occupants: %d / %d
+H_ROOM|%d places|Room for %d
+H_ATTACK|Clic droit : attaquer|Right click: attack
+H_ENTER|Clic droit : occuper|Right click: garrison
+H_FULL|Complet|Full
+H_BOARD|Clic droit : monter|Right click: board
+H_PICK_0|Clic : escouade · Alt + clic : ce soldat|Click: squad · Alt + click: this soldier
+H_PICK_1|Clic : ce soldat · Alt + clic : escouade|Click: this soldier · Alt + click: squad
+H_ZONE|À tenir pour gagner|Hold it to win
+H_ZONE1|Rapporte du ravitaillement|Yields supplies
+H_ZONE2|Rapporte du carburant|Yields fuel
+H_FORD|Infanterie seulement, sans abri ni tir|Infantry only, no cover, no firing
+H_DEEP|Infranchissable sans pont|Impassable without a bridge
+H_BRIDGE|Travées intactes : %d / %d|Intact spans: %d / %d
+H_TRENCH|Tranchée|Trench
+H_SHELTER|Abri pour l'infanterie|Cover for infantry
+H_WIRE|Ralentit l'infanterie, arrête cavalerie et roues|Slows infantry, stops cavalry and wheels
+H_HEDGEHOG|Bloque les véhicules|Blocks vehicles
+SHAPE_3|Halle d'usine|Factory hall
+SHAPE_5|Cheminée|Chimney
+SHAPE_6|Château d'eau|Water tower
+SHAPE_7|Moulin|Windmill
+SHAPE_8|Haut fourneau|Blast furnace
+SHAPE_9|Silo|Silo
+SHAPE_10|Gazomètre|Gasometer
+SHAPE_11|Fontaine|Fountain
+PLAN_1|Commerce|Shop
+PLAN_2|Atelier|Workshop
+PLAN_3|Grange|Barn
+PLAN_4|Édifice public|Public building
+PLAN_7|Basilique|Basilica
+PLAN_8|Immeuble mansardé|Mansard building
 ROUTING|En déroute : %s|Routing: %s
 PLANE_DOWN|Avion abattu|Aircraft shot down
 SEEKING|Hôte perdu, reprise de la partie…|Host lost, resuming the game…
@@ -479,64 +540,3 @@ QRT_FONDERIE|Fonderie et ateliers|Foundry and workshops
 QRT_SCIERIE|Scierie et dépôt de bois|Sawmill and timber yard
 QRT_GARE|Quartier de la gare|Station district
 QRT_VILLE|Ville entière|Whole town
-K_SOLO|Sélection par soldat|Select single soldiers
-SOLO_0|Clic : escouade|Click: squad
-SOLO_1|Clic : soldat|Click: soldier
-SOLO|Sélection\nPar escouade ou soldat par soldat. Alt + clic fait l'inverse du mode affiché.|Selection\nBy squad or soldier by soldier. Alt + click does the opposite of the mode shown.
-ONE_OF|%d sur %d de l'escouade|%d of %d in squad
-CAT_foot|Infanterie|Infantry
-CAT_support|Soutien|Support
-CAT_gun|Artillerie|Artillery
-CAT_horse|Cavalerie|Cavalry
-CAT_track|Blindé|Armour
-CAT_wheel|Véhicule|Vehicle
-CAT_building|Bâtiment|Building
-CAT_zone|Objectif|Objective
-CAT_ground|Terrain|Terrain
-CAT_order|Ordre|Order
-SIDE_0|À vous|Yours
-SIDE_1|Allié|Ally
-SIDE_2|Ennemi|Enemy
-SIDE_3|Neutre|Neutral
-H_SQUAD|Escouade : %d / %d|Squad: %d / %d
-H_ARMOR|Blindage %d|Armour %d
-H_ORDER|Ordre : %s|Order: %s
-H_PINNED|Cloué par le feu|Pinned by fire
-H_ROUT|En fuite, n'obéit plus|Routed, ignores orders
-H_MUTE|Ne tire que sur ordre|Fires only on order
-H_MORALE|Moral bas : %d %%|Low morale: %d %%
-H_COVER|Abri %d %%|Cover %d %%
-H_INSIDE|En garnison|Garrisoned
-H_BURN|En feu|On fire
-H_CAP|Occupants : %d / %d|Occupants: %d / %d
-H_ROOM|%d places|Room for %d
-H_ATTACK|Clic droit : attaquer|Right click: attack
-H_ENTER|Clic droit : occuper|Right click: garrison
-H_FULL|Complet|Full
-H_BOARD|Clic droit : monter|Right click: board
-H_PICK_0|Clic : escouade · Alt + clic : ce soldat|Click: squad · Alt + click: this soldier
-H_PICK_1|Clic : ce soldat · Alt + clic : escouade|Click: this soldier · Alt + click: squad
-H_ZONE|À tenir pour gagner|Hold it to win
-H_ZONE1|Rapporte du ravitaillement|Yields supplies
-H_ZONE2|Rapporte du carburant|Yields fuel
-H_FORD|Infanterie seulement, sans abri ni tir|Infantry only, no cover, no firing
-H_DEEP|Infranchissable sans pont|Impassable without a bridge
-H_BRIDGE|Travées intactes : %d / %d|Intact spans: %d / %d
-H_TRENCH|Tranchée|Trench
-H_SHELTER|Abri pour l'infanterie|Cover for infantry
-H_WIRE|Ralentit l'infanterie, arrête cavalerie et roues|Slows infantry, stops cavalry and wheels
-H_HEDGEHOG|Bloque les véhicules|Blocks vehicles
-SHAPE_3|Halle d'usine|Factory hall
-SHAPE_5|Cheminée|Chimney
-SHAPE_6|Château d'eau|Water tower
-SHAPE_7|Moulin|Windmill
-SHAPE_8|Haut fourneau|Blast furnace
-SHAPE_9|Silo|Silo
-SHAPE_10|Gazomètre|Gasometer
-SHAPE_11|Fontaine|Fountain
-PLAN_1|Commerce|Shop
-PLAN_2|Atelier|Workshop
-PLAN_3|Grange|Barn
-PLAN_4|Édifice public|Public building
-PLAN_7|Basilique|Basilica
-PLAN_8|Immeuble mansardé|Mansard building
