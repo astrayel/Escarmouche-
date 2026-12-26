@@ -1,6 +1,6 @@
 class_name Icons
 ## Vignettes des unités, photographiées au premier lancement à partir des modèles du jeu.
-static var tex := {}
+static var tex := {}; static var gray := {}  # en gris : troupes d'un autre joueur, dont la couleur diffère
 static func make(host: Node) -> void:
 	if not tex.is_empty() or DisplayServer.get_name() == "headless": return
 	var im := Image.create(4, 4, false, Image.FORMAT_R8); im.fill(Color.WHITE); var white := ImageTexture.create_from_image(im); World3.gset("g_fog", white)
@@ -15,5 +15,5 @@ static func make(host: Node) -> void:
 		elif u == 8: fr = int(Assets.info.horse.clips.ridle[0])
 		mm.set_instance_custom_data(0, Color(fr, fr, 0, 0)); mi.multimesh = mm; mi.material_override = Assets.material(n, 0)
 		var b := Vector3(0, .95 if foot else (1.3 if horse else clampf(r.radius * .008, .45, 1.4)), .1); var d := 4.3 if foot else (7.2 if horse else 4.4 + maxf(0., r.radius - 70.) * .083); cam.look_at_from_position(b + Vector3(.85, .42, .8).normalized() * d, b)
-		vp.render_target_update_mode = SubViewport.UPDATE_ONCE; await RenderingServer.frame_post_draw; tex[u] = ImageTexture.create_from_image(vp.get_texture().get_image())
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE; await RenderingServer.frame_post_draw; var ph := vp.get_texture().get_image(); tex[u] = ImageTexture.create_from_image(ph); ph.adjust_bcs(1., 1., 0.); gray[u] = ImageTexture.create_from_image(ph)
 	vp.queue_free()

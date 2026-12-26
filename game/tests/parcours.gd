@@ -40,6 +40,7 @@ func pose(g: Game) -> void:
 func _btn(p: Vector2, down: bool, b := MOUSE_BUTTON_LEFT) -> InputEventMouseButton: var e := InputEventMouseButton.new(); e.button_index = b; e.pressed = down; e.position = p; return e
 func armee() -> void:
 	var g := await begin(0, 1); await shot("depart"); var all: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); ok(all.size() > 100, "armée : %d unités" % all.size()); g._set_sel(PackedInt64Array([all[0]]), false); var one := g.sel.size(); g._set_sel(g.core.squad_of(g.sel), false); ok(g.sel.size() > one, "escouade complétée : %d" % g.sel.size())
+	await solo(g)
 	var r := g.w.get_viewport().get_visible_rect(); click(r.size * .2, MOUSE_BUTTON_LEFT, r.size * .8); ok(g.sel.size() > 5, "cadre de sélection : %d" % g.sel.size()); await shot("selection")
 	g._set_sel(all, false); var c0: Vector3 = g.core.centroid(all); var goal := Vector3(g.w.size.x / 2., 0, g.w.size.y / 2.); g.rpick = {"t": "none"}; g._wheel(r.size / 2., goal); ok(g.wheel.visible and g.wheel.items.size() > 8, "roue d'actions : %d entrées" % g.wheel.items.size()); g.wheel.t = 1.; await shot("roue"); g.wheel.hit = 1; g._wheel_done(); var t := tick(); Bench.skip(g.core, g.w, t + 100); ok(g.core.centroid(all).distance_to(c0) > 3., "l'armée avance de %.1f m" % g.core.centroid(all).distance_to(c0))
 	for k in [KEY_Z, KEY_X, KEY_C, KEY_E, KEY_R]: var e := InputEventKey.new(); e.physical_keycode = k; e.pressed = true; g._unhandled_input(e)
@@ -55,6 +56,18 @@ func armee() -> void:
 	var t1 := tick(); g._save(); var f: String = App.files("user://saves", ".sauv").reduce(func(a, b): return b if a == "" or FileAccess.get_modified_time(b) >= FileAccess.get_modified_time(a) else a, ""); g._replay("test"); await wait(3); main.menu(); await wait(2)
 	var s := App.read(f); ok(s.size() > 1000, "sauvegarde %d Ko" % (s.size() / 1024)); ok(main.core.load(s), "rechargement"); main.game(main.core.saved_marks()); ok(await until(func(): return tick() > t1 + 10, 20.), "reprise au tick %d" % tick()); await wait(2); await shot("recharge"); DirAccess.remove_absolute(f)
 	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); Bench.skip(main.core, main.screen.w, 220); ok(tick() > 200, "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true
+## Sélection soldat par soldat, ordre à un seul homme, fiches de survol et recul maximal.
+func solo(g: Game) -> void:
+	var u := g.sel; g._detail(); ok(g.crew.get_child_count() == u.size(), "portraits : %d" % g.crew.get_child_count()); g.crew.get_child(1).pressed.emit(); ok(g.sel.size() == 1 and g.crew.get_child_count() == u.size(), "un seul soldat par son portrait")
+	ok(g._whole(g.sel, false).size() == u.size() and g._whole(g.sel, true).size() == 1, "clic : escouade, Alt : soldat"); g._solo_mode(true); ok(g._whole(g.sel, false).size() == 1 and g._whole(g.sel, true).size() == u.size(), "mode par soldat"); g._solo_mode(false)
+	var one := g.sel; var rest := PackedInt64Array(Array(u).filter(func(i): return i != one[0])); var a: Vector3 = g.core.centroid(one); var b: Vector3 = g.core.centroid(rest); g._order(Game.O.MOVE, a + (Vector3(g.w.size.x / 2., 0, g.w.size.y / 2.) - a).normalized() * 12.); Bench.skip(g.core, g.w, tick() + 80); g.core.set_speed(1.)
+	ok(g.core.centroid(one).distance_to(a) > 5. and g.core.centroid(rest).distance_to(b) < 2., "un homme détaché : %.1f m, escouade : %.1f m" % [g.core.centroid(one).distance_to(a), g.core.centroid(rest).distance_to(b)])
+	var c: Vector3 = g.core.centroid(one); var p := {"t": "unit", "id": one[0], "x": c.x, "y": 0., "z": c.z, "own": true, "foe": false}; var o := {}; await until(func(): o.assign(Tip.world(g, p)); return not o.has("busy"), 5.); ok(o.get("col") == Tip.SIDE[0] and o.lines.size() > 1, "fiche d'unité : " + o.get("title", "")); g.tip.show_at(o, Vector2(400, 300)); ok(g.tip.visible, "fiche affichée")
+	g._detail(); g.crew.get_child(0).add_child(Popup.new()); g._detail(); var seen := {}; var hits := range(4096).map(func(i): return g.core.pick(Vector3(i % 64 + .5, 60, i / 64 + .5) * Vector3(g.w.size.x / 64., 1, g.w.size.y / 64.), Vector3.DOWN, false))
+	for q in hits: var x := {}; await until(func(): x.assign(Tip.world(g, q)); return not x.has("busy"), 5.); if x: seen[x.title] = x.pills[0][0]
+	print("fiches ", seen); ok(["CAT_building", "CAT_ground"].all(func(k): return tr(k) in seen.values()) and seen.keys().all(func(n): return n != "" and "_" not in n), "fiches du terrain : %d" % seen.size())
+	for k in ["O_amove|Q", "unit:3", "B_hq", "SOLO|L", "D_wire"]: var n := Tip.of(k); ok(n.get_child_count() > 0 and Tip.title(k) != k, "infobulle " + Tip.title(k)); n.free()
+	g._dist(9.); ok(g.w.dist == World3.FAR, "recul maximal : %d m" % g.w.dist); g.w.dist = 45.
 ## Ordres récents, sauvegarde automatique, entraînement.
 func recents() -> void:
 	var g := await begin(0, 1, 200); var k := func(n: int) -> PackedInt64Array: return PackedInt64Array(Array(g.core.gather(Game.ANY, 2, 0)).filter(func(i): var d: Array = JSON.parse_string(g.core.detail(PackedInt64Array([i]), 0)).kinds; return d.size() > 0 and d[0][0] == n))

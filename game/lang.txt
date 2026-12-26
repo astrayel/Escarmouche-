@@ -167,17 +167,17 @@ TIP_AIR|Frappe aérienne|Air strike
 TIP_ZONE|Zones tenues. Trois quarts des zones pendant 3 minutes : victoire|Zones held. Three quarters of the zones for 3 minutes: victory
 TIP_TIME|Durée de la bataille|Battle time
 TIP_UNIT|Escouade de %d · Vie %d · Blindage %d · %.1f m/s|Squad of %d · Health %d · Armour %d · %.1f m/s
-TIP_WEAPON|dégâts %d, perforation %d, portée %d m|damage %d, penetration %d, range %d m
-O_amove|Avancer en combattant\nLe curseur fixe la cible ; glisser pour orienter|Attack-move\nClick a target; drag to set facing
-O_stop|Arrêter|Stop
-O_hold|Tenir la position : tire sans poursuivre|Hold position: fires without chasing
-O_patrol|Patrouiller|Patrol
-O_ground|Tirer sur un point : mur, toit, arbre, pont|Fire at a point: wall, roof, tree, bridge
-O_unload|Débarquer ou quitter le bâtiment|Disembark or leave the building
-O_mine|Poser des mines (sapeurs)|Lay mines (sappers)
-O_bridge|Poser ou reprendre un pont d'assaut ; sapeurs : réparer un pont coupé|Lay or recover an assault bridge; sappers: repair a cut bridge
-O_air|Bombardement aérien : cliquer et glisser pour donner l'axe|Air strike: click and drag to set the axis
-O_cancel|Annuler la dernière production|Cancel last production
+TIP_WEAPON|%d dégâts · perforation %d · %d m|%d damage · penetration %d · %d m
+O_amove|Assaut\nAvancer et combattre tout ennemi rencontré. Glisser pour orienter la ligne.|Assault\nAdvance and fight any enemy met. Drag to set the facing.
+O_stop|Stop\nAnnuler les ordres en cours.|Stop\nCancel current orders.
+O_hold|Tenir\nRester sur place : tire sans poursuivre.|Hold\nStay in place: fires without chasing.
+O_patrol|Patrouille\nAller et venir entre ici et le point choisi.|Patrol\nGo back and forth between here and the chosen point.
+O_ground|Tir au sol\nTirer sur un point : mur, toit, arbre ou pont, même sans ennemi.|Fire at\nFire at a point: wall, roof, tree or bridge, even with no enemy.
+O_unload|Sortir\nDébarquer du camion ou quitter le bâtiment.|Exit\nDisembark or leave the building.
+O_mine|Mines\nPoser des mines. Sapeurs seulement.|Mines\nLay mines. Sappers only.
+O_bridge|Pont\nPoseur de pont : poser ou reprendre un pont d'assaut. Sapeurs : réparer un pont coupé.|Bridge\nBridge layer: lay or recover an assault bridge. Sappers: repair a cut bridge.
+O_air|Avion\nBombardement aérien. Cliquer et glisser pour donner l'axe.|Air strike\nBombing run. Click and drag to set the axis.
+O_cancel|Annuler\nRetirer la dernière production.|Cancel\nRemove the last production.
 U_sabre|Fantassins au sabre|Sabre infantry
 UD_sabre|Corps à corps, efficaces en ville et contre les tireurs isolés.|Melee, strong in towns and against isolated shooters.
 U_rifle|Fusiliers|Riflemen
@@ -219,8 +219,8 @@ B_stable|Écurie|Stable
 BD_stable|Produit la cavalerie.|Produces cavalry.
 B_factory|Usine|Factory
 BD_factory|Produit les véhicules.|Produces vehicles.
-D_wire|Barbelés : glisser pour tracer une ligne près de votre infanterie|Barbed wire: drag to draw a line near your infantry
-D_sandbag|Sacs de sable : abri à tracer près de votre infanterie|Sandbags: cover, drawn near your infantry
+D_wire|Barbelés\nRalentissent l'infanterie et la cavalerie. Glisser pour tracer une ligne près de votre infanterie.|Barbed wire\nSlows infantry and cavalry. Drag to draw a line near your infantry.
+D_sandbag|Sacs de sable\nAbri. Glisser pour tracer une ligne près de votre infanterie.|Sandbags\nCover. Drag to draw a line near your infantry.
 NEW_MAP|Nouvelle carte|New map
 ED_GEN|Créer|Create
 ED_OPEN|Modifier une carte|Edit a map
@@ -302,7 +302,7 @@ CHK_STARTS|Il faut au moins deux départs|At least two starts are required
 CHK_ZONES|Il faut au moins une zone|At least one zone is required
 CHK_FOOT|L'infanterie ne peut pas relier tous les départs|Infantry cannot reach every start
 CHK_TANK|Les véhicules ne peuvent pas relier tous les départs|Vehicles cannot reach every start
-HELP_TEXT|[b]But[/b]\nÉliminer les armées adverses, ou tenir les trois quarts des zones (drapeaux) pendant 3 minutes.\n\n[b]Déploiement[/b]\nAvant le combat, glissez vos escouades (Alt : un seul soldat) où vous voulez dans la zone, la molette les fait pivoter. Placez les obstacles, puis appuyez sur PRÊT.\n\n[b]Sélection[/b]\nClic : l'escouade. Alt + clic : un seul soldat. Double clic : toutes les unités du même type à l'écran. Cadre : plusieurs escouades (avec Alt : soldats isolés). Maj : ajouter ou retirer. {army} : toute l'armée. {idle} : une escouade inactive. {squad} : compléter les escouades. Ctrl + 0-9 : créer un groupe ; 0-9 : le rappeler, deux fois pour centrer la vue. Un clic sur une vignette ne garde que ce type d'unité.\n\n[b]Ordres[/b]\nClic droit : se déplacer, attaquer, occuper un bâtiment ou monter dans un camion. Glisser avec le clic droit : ligne orientée. Ctrl + clic droit : avancer en combattant. Depuis un bâtiment, Ctrl + clic droit : tenir ce secteur sous le feu. Maj : enchaîner les ordres. {mute} : ne tirer que sur ordre. {retreat} : repli. Grille d'ordres : {card}. Maintenir le clic droit ou {wheel} : roue d'actions.\n\n[b]Terrain[/b]\nMurs, toits, ponts et arbres se détruisent. Murets, sacs de sable, cratères et bâtiments abritent. Les barbelés ralentissent l'infanterie et la cavalerie ; les chars les écrasent. L'ordre de tir sur un point sert à percer un mur, couper un pont ou abattre un arbre. Seule l'infanterie passe les gués, sans abri ni tir possible ; les véhicules ont besoin d'un pont. Le char poseur de pont franchit les rivières et peut reprendre son pont, les sapeurs réparent les ponts coupés. Les sapeurs piègent bâtiments et ponts avec des charges, puis les font sauter à distance. L'effectif d'un bâtiment occupé s'affiche au-dessus ; un étage détruit peut tuer ses occupants. Mortiers, canons et mitrailleuses lourdes se mettent en batterie avant de tirer.\n\n[b]Vue et moral[/b]\nCollines, murs et bois masquent la vue. Une troupe immobile en forêt, en tranchée ou dans un bâtiment reste cachée tant qu'elle ne tire pas. {smoke} : écran de fumée. {dig} : tranchée. Sous le feu et les pertes, le moral baisse jusqu'à la fuite ; officiers, abris et calme le rétablissent. Les pièces antiaériennes, mitrailleuses lourdes et automitrailleuses tirent sur les avions.\n\n[b]Ressources[/b]\nLes dépôts capturés rapportent vivres et carburant. {build} ouvre les constructions ; molette pour pivoter. Un clic droit fixe le point de ralliement d'un bâtiment. Maj + clic produit 5 escouades.\n\n[b]Vue[/b]\nFlèches ou bord d'écran : déplacer (ou Maj + clic molette). Molette : zoom. Clic molette maintenu, Ctrl + molette, {rl} et {rr}, ou boutons près de la mini-carte : pivoter. {event} : dernière alerte. {home} : départ. {score} : scores. {save} : sauvegarde rapide.|[b]Goal[/b]\nEliminate enemy armies, or hold three quarters of the zones (flags) for 3 minutes.\n\n[b]Deployment[/b]\nBefore the fight, drag your squads (Alt: a single soldier) anywhere in the zone, the wheel rotates them. Place obstacles, then press READY.\n\n[b]Selection[/b]\nClick: the squad. Alt + click: a single soldier. Double click: all units of that type on screen. Box: several squads (with Alt: single soldiers). Shift: add or remove. {army}: whole army. {idle}: an idle squad. {squad}: complete squads. Ctrl + 0-9: create a group; 0-9: recall it, twice to centre the view. Clicking a portrait keeps only that unit type.\n\n[b]Orders[/b]\nRight click: move, attack, garrison a building or board a truck. Right drag: facing line. Ctrl + right click: attack-move. From a building, Ctrl + right click: keep that sector under fire. Shift: queue orders. {mute}: fire only on order. {retreat}: fall back. Order grid: {card}. Hold right click or {wheel}: action wheel.\n\n[b]Terrain[/b]\nWalls, roofs, bridges and trees can be destroyed. Low walls, sandbags, craters and buildings give cover. Wire slows infantry and cavalry; tanks crush it. Fire at a point to breach a wall, cut a bridge or fell a tree. Only infantry can wade fords, with no cover and unable to fire; vehicles need a bridge. The bridge-laying tank crosses rivers and can recover its bridge, sappers repair cut bridges. Sappers rig buildings and bridges with charges, then detonate them remotely. The number of occupants shows above a held building; a destroyed floor may kill them. Mortars, guns and heavy machine guns must set up before firing.\n\n[b]Sight and morale[/b]\nHills, walls and woods block sight. Troops standing still in a forest, trench or building stay hidden until they fire. {smoke}: smoke screen. {dig}: trench. Fire and losses lower morale until troops rout; officers, cover and quiet restore it. Anti-aircraft guns, heavy machine guns and armoured cars fire at aircraft.\n\n[b]Resources[/b]\nCaptured depots yield supplies and fuel. {build} opens construction; wheel to rotate. Right click sets a building's rally point. Shift + click produces 5 squads.\n\n[b]View[/b]\nArrows or screen edges: move (or Shift + middle button). Wheel: zoom. Held middle button, Ctrl + wheel, {rl} and {rr}, or the buttons by the minimap: rotate. {event}: last alert. {home}: start. {score}: scores. {save}: quick save.
+HELP_TEXT|[b]But[/b]\nÉliminer les armées adverses, ou tenir les trois quarts des zones (drapeaux) pendant 3 minutes.\n\n[b]Déploiement[/b]\nAvant le combat, glissez vos escouades (Alt : un seul soldat) où vous voulez dans la zone, la molette les fait pivoter. Placez les obstacles, puis appuyez sur PRÊT.\n\n[b]Sélection[/b]\nClic : l'escouade. Alt + clic : un seul soldat. {solo} : inverser les deux, le clic prend alors un soldat et Alt + clic l'escouade. Une escouade sélectionnée s'affiche en bas homme par homme ; cliquer un portrait ne garde que ce soldat, Maj + clic l'ajoute ou le retire. Double clic : toutes les unités du même type à l'écran. Cadre : plusieurs escouades (avec Alt : soldats isolés). Maj : ajouter ou retirer. {army} : toute l'armée. {idle} : une escouade inactive. {squad} : compléter les escouades. Ctrl + 0-9 : créer un groupe ; 0-9 : le rappeler, deux fois pour centrer la vue. Un clic sur une vignette ne garde que ce type d'unité.\n\n[b]Ordres[/b]\nClic droit : se déplacer, attaquer, occuper un bâtiment ou monter dans un camion. Glisser avec le clic droit : ligne orientée. Ctrl + clic droit : avancer en combattant. Depuis un bâtiment, Ctrl + clic droit : tenir ce secteur sous le feu. Maj : enchaîner les ordres. {mute} : ne tirer que sur ordre. {retreat} : repli. Grille d'ordres : {card}. Maintenir le clic droit ou {wheel} : roue d'actions.\n\n[b]Terrain[/b]\nMurs, toits, ponts et arbres se détruisent. Murets, sacs de sable, cratères et bâtiments abritent. Les barbelés ralentissent l'infanterie et la cavalerie ; les chars les écrasent. L'ordre de tir sur un point sert à percer un mur, couper un pont ou abattre un arbre. Seule l'infanterie passe les gués, sans abri ni tir possible ; les véhicules ont besoin d'un pont. Le char poseur de pont franchit les rivières et peut reprendre son pont, les sapeurs réparent les ponts coupés. Les sapeurs piègent bâtiments et ponts avec des charges, puis les font sauter à distance. L'effectif d'un bâtiment occupé s'affiche au-dessus ; un étage détruit peut tuer ses occupants. Mortiers, canons et mitrailleuses lourdes se mettent en batterie avant de tirer.\n\n[b]Vue et moral[/b]\nCollines, murs et bois masquent la vue. Une troupe immobile en forêt, en tranchée ou dans un bâtiment reste cachée tant qu'elle ne tire pas. {smoke} : écran de fumée. {dig} : tranchée. Sous le feu et les pertes, le moral baisse jusqu'à la fuite ; officiers, abris et calme le rétablissent. Les pièces antiaériennes, mitrailleuses lourdes et automitrailleuses tirent sur les avions.\n\n[b]Ressources[/b]\nLes dépôts capturés rapportent vivres et carburant. {build} ouvre les constructions ; molette pour pivoter. Un clic droit fixe le point de ralliement d'un bâtiment. Maj + clic produit 5 escouades.\n\n[b]Vue[/b]\nFlèches ou bord d'écran : déplacer (ou Maj + clic molette). Molette : zoom. Clic molette maintenu, Ctrl + molette, {rl} et {rr}, ou boutons près de la mini-carte : pivoter. {event} : dernière alerte. {home} : départ. {score} : scores. {save} : sauvegarde rapide.|[b]Goal[/b]\nEliminate enemy armies, or hold three quarters of the zones (flags) for 3 minutes.\n\n[b]Deployment[/b]\nBefore the fight, drag your squads (Alt: a single soldier) anywhere in the zone, the wheel rotates them. Place obstacles, then press READY.\n\n[b]Selection[/b]\nClick: the squad. Alt + click: a single soldier. {solo}: swap the two, so a click takes one soldier and Alt + click the squad. A selected squad is shown man by man at the bottom; click a portrait to keep only that soldier, Shift + click to add or remove. Double click: all units of that type on screen. Box: several squads (with Alt: single soldiers). Shift: add or remove. {army}: whole army. {idle}: an idle squad. {squad}: complete squads. Ctrl + 0-9: create a group; 0-9: recall it, twice to centre the view. Clicking a portrait keeps only that unit type.\n\n[b]Orders[/b]\nRight click: move, attack, garrison a building or board a truck. Right drag: facing line. Ctrl + right click: attack-move. From a building, Ctrl + right click: keep that sector under fire. Shift: queue orders. {mute}: fire only on order. {retreat}: fall back. Order grid: {card}. Hold right click or {wheel}: action wheel.\n\n[b]Terrain[/b]\nWalls, roofs, bridges and trees can be destroyed. Low walls, sandbags, craters and buildings give cover. Wire slows infantry and cavalry; tanks crush it. Fire at a point to breach a wall, cut a bridge or fell a tree. Only infantry can wade fords, with no cover and unable to fire; vehicles need a bridge. The bridge-laying tank crosses rivers and can recover its bridge, sappers repair cut bridges. Sappers rig buildings and bridges with charges, then detonate them remotely. The number of occupants shows above a held building; a destroyed floor may kill them. Mortars, guns and heavy machine guns must set up before firing.\n\n[b]Sight and morale[/b]\nHills, walls and woods block sight. Troops standing still in a forest, trench or building stay hidden until they fire. {smoke}: smoke screen. {dig}: trench. Fire and losses lower morale until troops rout; officers, cover and quiet restore it. Anti-aircraft guns, heavy machine guns and armoured cars fire at aircraft.\n\n[b]Resources[/b]\nCaptured depots yield supplies and fuel. {build} opens construction; wheel to rotate. Right click sets a building's rally point. Shift + click produces 5 squads.\n\n[b]View[/b]\nArrows or screen edges: move (or Shift + middle button). Wheel: zoom. Held middle button, Ctrl + wheel, {rl} and {rr}, or the buttons by the minimap: rotate. {event}: last alert. {home}: start. {score}: scores. {save}: quick save.
 ARMY_4|Artillerie|Artillery
 FILL_AI|Compléter avec des ordinateurs|Fill with computers
 TWO_TEAMS|Deux camps|Two sides
@@ -332,12 +332,12 @@ UPSCALE|Mise à l'échelle|Upscaling
 ADAPT|Résolution adaptative|Adaptive resolution
 TARGET|Images par seconde visées|Target frames per second
 MSG_5|Le combat commence !|The battle begins!
-O_move|Se déplacer|Move
-O_attack|Attaquer la cible|Attack target
-O_garrison|Occuper le bâtiment|Garrison the building
-O_charge|Poser une charge (sapeurs) : contre un bâtiment, un pont ou au sol|Plant a charge (sappers): on a building, a bridge or the ground
-O_detonate|Faire sauter toutes les charges|Detonate all charges
-O_form|Changer de formation : ligne, colonne, bloc|Cycle formation: line, column, box
+O_move|Aller\nSe déplacer sans chercher le combat.|Move\nMove without seeking a fight.
+O_attack|Attaquer\nPrendre cet ennemi pour cible.|Attack\nTarget this enemy.
+O_garrison|Occuper\nEntrer dans le bâtiment et tirer par les fenêtres.|Garrison\nEnter the building and fire from its windows.
+O_charge|Dynamite\nPoser une charge contre un bâtiment, un pont ou au sol. Sapeurs seulement.|Dynamite\nPlant a charge on a building, a bridge or the ground. Sappers only.
+O_detonate|Mise à feu\nFaire sauter toutes les charges posées.|Detonate\nBlow all planted charges.
+O_form|Formation\nChanger de disposition : bloc, ligne, colonne.|Formation\nCycle layout: box, line, column.
 U_mortar|Mortier|Mortar
 UD_mortar|Tir courbe par-dessus les obstacles. Se met en batterie avant de tirer.|Indirect fire over obstacles. Must set up before firing.
 U_gun|Canon de campagne|Field gun
@@ -392,10 +392,10 @@ KEYS_NOTE|Cliquer sur une touche puis presser la nouvelle. Une touche déjà pri
 CLOSE|Fermer|Close
 U_flak|Pièce antiaérienne|Anti-aircraft gun
 UD_flak|Deux tubes à tir rapide : abat ou disperse les avions à 110 m, redoutable contre l'infanterie et les blindés légers. Se met en batterie avant de tirer.|Twin rapid-fire barrels: downs or disrupts aircraft within 110 m, deadly against infantry and light armour. Must set up before firing.
-O_retreat|Repli vers la base, sans tirer|Fall back to base without firing
-O_smoke|Écran de fumée : masque la vue 28 s (grenadiers, mortiers, chars)|Smoke screen: blocks sight for 28 s (grenadiers, mortars, tanks)
-O_dig|Creuser une tranchée : glisser pour orienter le parapet|Dig a trench: drag to face the parapet
-O_mute|Consigne de tir : tirer à volonté ou seulement sur ordre|Rules of engagement: fire at will or only on order
+O_retreat|Repli\nRentrer vers la base, sans tirer.|Retreat\nFall back to base without firing.
+O_smoke|Fumée\nÉcran qui masque la vue pendant 28 s. Grenadiers, mortiers et chars.|Smoke\nScreen that blocks sight for 28 s. Grenadiers, mortars and tanks.
+O_dig|Tranchée\nCreuser un abri. Glisser pour orienter le parapet.|Trench\nDig cover. Drag to face the parapet.
+O_mute|Tir retenu\nNe tirer que sur ordre. Cliquer de nouveau : tir à volonté.|Hold fire\nFire only on order. Click again to fire at will.
 MORALE|Moral|Morale
 ROUTED|En fuite|Routed
 MUTED|Tir retenu|Holding fire
@@ -414,7 +414,7 @@ TUTO_SKIP|Passer|Skip
 TUTO_CAM|Déplacez la vue avec les flèches ou les bords de l'écran, puis zoomez à la molette.|Move the view with the arrows or the screen edges, then zoom with the wheel.
 TUTO_PLACE|Phase de déploiement : saisissez une escouade avec le clic gauche et posez-la ailleurs dans la zone claire. La molette la fait pivoter.|Deployment: grab a squad with the left button and drop it elsewhere in the lit zone. The wheel rotates it.
 TUTO_READY|Appuyez sur PRÊT ou {ready} pour lancer le combat.|Press READY or {ready} to start the battle.
-TUTO_SELECT|Clic gauche sur un soldat : toute son escouade est sélectionnée. Un cadre en prend plusieurs.|Left click a soldier: the whole squad is selected. Drag a box for several squads.
+TUTO_SELECT|Clic gauche sur un soldat : toute son escouade est sélectionnée. Un cadre en prend plusieurs. Alt + clic, ou un portrait en bas, prend un seul soldat.|Left click a soldier: the whole squad is selected. Drag a box for several squads. Alt + click, or a portrait below, takes one soldier.
 TUTO_MOVE|Clic droit sur le sol : les troupes s'y rendent. En glissant, vous choisissez leur orientation.|Right click the ground: troops move there. Drag to set their facing.
 TUTO_AMOVE|Ctrl + clic droit : avancer en combattant. C'est l'ordre d'assaut normal.|Ctrl + right click: attack-move. This is the usual assault order.
 TUTO_WHEEL|Maintenez le clic droit ou {wheel} : la roue propose toutes les actions au point visé. Relâchez sur un secteur.|Hold right click or {wheel}: the wheel offers every action at that point. Release over a sector.
@@ -479,3 +479,64 @@ QRT_FONDERIE|Fonderie et ateliers|Foundry and workshops
 QRT_SCIERIE|Scierie et dépôt de bois|Sawmill and timber yard
 QRT_GARE|Quartier de la gare|Station district
 QRT_VILLE|Ville entière|Whole town
+K_SOLO|Sélection par soldat|Select single soldiers
+SOLO_0|Clic : escouade|Click: squad
+SOLO_1|Clic : soldat|Click: soldier
+SOLO|Sélection\nPar escouade ou soldat par soldat. Alt + clic fait l'inverse du mode affiché.|Selection\nBy squad or soldier by soldier. Alt + click does the opposite of the mode shown.
+ONE_OF|%d sur %d de l'escouade|%d of %d in squad
+CAT_foot|Infanterie|Infantry
+CAT_support|Soutien|Support
+CAT_gun|Artillerie|Artillery
+CAT_horse|Cavalerie|Cavalry
+CAT_track|Blindé|Armour
+CAT_wheel|Véhicule|Vehicle
+CAT_building|Bâtiment|Building
+CAT_zone|Objectif|Objective
+CAT_ground|Terrain|Terrain
+CAT_order|Ordre|Order
+SIDE_0|À vous|Yours
+SIDE_1|Allié|Ally
+SIDE_2|Ennemi|Enemy
+SIDE_3|Neutre|Neutral
+H_SQUAD|Escouade : %d / %d|Squad: %d / %d
+H_ARMOR|Blindage %d|Armour %d
+H_ORDER|Ordre : %s|Order: %s
+H_PINNED|Cloué par le feu|Pinned by fire
+H_ROUT|En fuite, n'obéit plus|Routed, ignores orders
+H_MUTE|Ne tire que sur ordre|Fires only on order
+H_MORALE|Moral bas : %d %%|Low morale: %d %%
+H_COVER|Abri %d %%|Cover %d %%
+H_INSIDE|En garnison|Garrisoned
+H_BURN|En feu|On fire
+H_CAP|Occupants : %d / %d|Occupants: %d / %d
+H_ROOM|%d places|Room for %d
+H_ATTACK|Clic droit : attaquer|Right click: attack
+H_ENTER|Clic droit : occuper|Right click: garrison
+H_FULL|Complet|Full
+H_BOARD|Clic droit : monter|Right click: board
+H_PICK_0|Clic : escouade · Alt + clic : ce soldat|Click: squad · Alt + click: this soldier
+H_PICK_1|Clic : ce soldat · Alt + clic : escouade|Click: this soldier · Alt + click: squad
+H_ZONE|À tenir pour gagner|Hold it to win
+H_ZONE1|Rapporte du ravitaillement|Yields supplies
+H_ZONE2|Rapporte du carburant|Yields fuel
+H_FORD|Infanterie seulement, sans abri ni tir|Infantry only, no cover, no firing
+H_DEEP|Infranchissable sans pont|Impassable without a bridge
+H_BRIDGE|Travées intactes : %d / %d|Intact spans: %d / %d
+H_TRENCH|Tranchée|Trench
+H_SHELTER|Abri pour l'infanterie|Cover for infantry
+H_WIRE|Ralentit infanterie et cavalerie|Slows infantry and cavalry
+H_HEDGEHOG|Bloque les véhicules|Blocks vehicles
+SHAPE_3|Halle d'usine|Factory hall
+SHAPE_5|Cheminée|Chimney
+SHAPE_6|Château d'eau|Water tower
+SHAPE_7|Moulin|Windmill
+SHAPE_8|Haut fourneau|Blast furnace
+SHAPE_9|Silo|Silo
+SHAPE_10|Gazomètre|Gasometer
+SHAPE_11|Fontaine|Fountain
+PLAN_1|Commerce|Shop
+PLAN_2|Atelier|Workshop
+PLAN_3|Grange|Barn
+PLAN_4|Édifice public|Public building
+PLAN_7|Basilique|Basilica
+PLAN_8|Immeuble mansardé|Mansard building
