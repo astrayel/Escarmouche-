@@ -1,6 +1,6 @@
 //! Du monde simulé vers des lots d'instances : tri par visibilité, niveaux de détail, animations.
 use crate::body::*;
-use godot::{classes::{MultiMesh, RenderingServer}, prelude::*};
+use godot::{classes::{MultiMesh, MultiMeshInstance3D, RenderingServer}, prelude::*};
 use sim::{build::*, catalog::Model, fx::*, map::{g, o}, nav::BLOCK, rules::*, world::*};
 use std::collections::HashMap;
 pub const F: f32 = 1.0 / M as f32;
@@ -9,7 +9,7 @@ const STRIDE: usize = 20;
 pub fn rgb(i: u8) -> [f32; 3] { [[0.16, 0.34, 0.78], [0.72, 0.13, 0.09], [0.16, 0.52, 0.17], [0.86, 0.58, 0.06], [0.46, 0.18, 0.62], [0.05, 0.52, 0.55], [0.82, 0.34, 0.08], [0.42, 0.44, 0.46]][i as usize % 8] }
 /// Teinte de tissu ou de peinture : couleur du joueur désaturée.
 fn cloth(i: u8) -> [f32; 3] { let c = rgb(i); let g = (c[0] + c[1] + c[2]) / 3.0 * 1.15; c.map(|v| v + (g - v) * 0.38) }
-pub struct Lod { mm: Gd<MultiMesh>, /* jumeau simplifié qui ne sert qu'aux ombres */ shade: Option<Gd<MultiMesh>>, dist: f32, data: Vec<f32>, key: Vec<u32>, stamp: Vec<u32>, used: usize, free: usize, cap: usize, loose: bool }
+pub struct Lod { /* le modèle, puis son jumeau simplifié qui ne sert qu'aux ombres */ mms: Vec<(Gd<MultiMeshInstance3D>, Gd<MultiMesh>)>, dist: f32, data: Vec<f32>, key: Vec<u32>, stamp: Vec<u32>, used: usize, free: usize, cap: usize, loose: bool, shown: bool }
 impl Lod {
     /// Rang stable d'une image à l'autre pour une même clé : les vecteurs de mouvement restent justes.
     fn slot(&mut self, key: u32, at: &mut u32, now: u32) -> &mut [f32] {
@@ -19,11 +19,13 @@ impl Lod {
     /// Ordre d'arrivée conservé (particules triées, surimpressions).
     fn next(&mut self) -> &mut [f32] { self.loose = true; let i = self.used; self.used += 1; if self.data.len() < self.used * STRIDE { self.data.resize(self.used * STRIDE, 0.0); } &mut self.data[i * STRIDE..][..STRIDE] }
     fn flush(&mut self, rs: &mut RenderingServer, now: u32) {
+        if self.used == 0 && !self.shown { self.key.clear(); self.stamp.clear(); self.data.clear(); self.free = 0; return; }
         let mut n = self.used; if !self.loose {
             let mut l = self.key.len(); let thin = l > self.used * 2 + 32; let mut i = 0; while i < l { if self.stamp[i] == now { i += 1; continue; } while l > i && self.stamp[l - 1] != now { l -= 1; } if i >= l { break; } if thin { l -= 1; self.key[i] = self.key[l]; self.stamp[i] = now; self.data.copy_within(l * STRIDE..(l + 1) * STRIDE, i * STRIDE); } else { self.data[i * STRIDE..][..STRIDE].fill(0.0); } i += 1; }
             self.key.truncate(l); self.stamp.truncate(l); n = l; }
         if n > self.cap { self.cap = (n * 3 / 2).max(16); } self.data.resize(self.cap * STRIDE, 0.0); let buf = (n > 0).then(|| PackedFloat32Array::from(self.data.as_slice())); self.data.truncate(n * STRIDE); self.used = 0; self.free = 0;
-        for mm in std::iter::once(&mut self.mm).chain(self.shade.as_mut()) { if let Some(b) = &buf { if mm.get_instance_count() != self.cap as i32 { mm.set_instance_count(self.cap as i32); } rs.multimesh_set_buffer(mm.get_rid(), b); } mm.set_visible_instance_count(n as i32); }
+        let show = n > 0; let turn = show != self.shown; self.shown = show; // un lot vide coûte ses appels de dessin s'il reste visible
+        for (node, mm) in &mut self.mms { if turn { node.set_visible(show); } if let Some(b) = &buf { if mm.get_instance_count() != self.cap as i32 { mm.set_instance_count(self.cap as i32); } rs.multimesh_set_buffer(mm.get_rid(), b); } mm.set_visible_instance_count(n as i32); }
     }
 }
 pub struct Batch { lods: Vec<Lod>, pub radius: f32 }
@@ -66,7 +68,8 @@ fn turret(kind: u8) -> Option<f32> { match kind { k::TANK => Some(1.52), k::LTAN
 const LIE: f32 = std::f32::consts::FRAC_PI_2;
 impl Scene {
     pub fn reset(&mut self) { self.fixed.iter_mut().for_each(|f| f.clear()); self.grid.clear(); self.beasts.clear(); self.extra.clear(); self.falling.clear(); self.bodies.clear(); self.thuds.clear(); self.corpses.clear(); self.an.clear(); self.clips = FC.iter().map(|c| self.tabs.get("foot").and_then(|t| t.clips.get(*c)).copied().unwrap_or([0, 1])).chain(HC.iter().map(|c| self.tabs.get("horse").and_then(|t| t.clips.get(*c)).copied().unwrap_or([0, 1]))).collect(); }
-    pub fn add_batch(&mut self, name: String, lods: impl Iterator<Item = (Gd<MultiMesh>, f32, Option<Gd<MultiMesh>>)>, radius: f32) { if let Some((n, k)) = name.rsplit_once('-').and_then(|(n, k)| Some((n, k.parse::<u32>().ok()?))) { let a = self.alts.entry(n.into()).or_default(); *a = (*a).max(k); } self.names.insert(name, self.batches.len() as u16); self.batches.push(Batch { lods: lods.map(|(mm, dist, shade)| Lod { mm, shade, dist, data: vec![], key: vec![], stamp: vec![], used: 0, free: 0, cap: 0, loose: false }).collect(), radius }); }
+    pub fn drop_batches(&mut self) { self.batches.clear(); self.names.clear(); self.alts.clear(); }
+    pub fn add_batch(&mut self, name: String, lods: impl Iterator<Item = (Vec<Gd<MultiMeshInstance3D>>, f32)>, radius: f32) { if let Some((n, k)) = name.rsplit_once('-').and_then(|(n, k)| Some((n, k.parse::<u32>().ok()?))) { let a = self.alts.entry(n.into()).or_default(); *a = (*a).max(k); } self.names.insert(name, self.batches.len() as u16); self.batches.push(Batch { lods: lods.map(|(l, dist)| Lod { mms: l.into_iter().filter_map(|mut i| { i.set_visible(false); let m = i.get_multimesh()?; Some((i, m)) }).collect(), dist, data: vec![], key: vec![], stamp: vec![], used: 0, free: 0, cap: 0, loose: false, shown: false }).collect(), radius }); }
     fn inst(&self, n: &str, m: [f32; 12], col: [f32; 4]) -> Option<Inst> { self.names.get(n).map(|&b| Inst { b, m, col, cus: [0.0, 0.0, 0.0, 0.5], spin: 0.0, key: 0, at: 0, src: 0 }) }
     /// Variante tirée par `seed`, stable d'une reconstruction à l'autre.
     fn vary(&self, n: &str, seed: u32, m: [f32; 12], col: [f32; 4]) -> Option<Inst> { let k = (hash(seed ^ 0x5bd1) * 1023.0) as u32 % (self.alts.get(n).copied().unwrap_or(0) + 1); let q = if k > 0 { self.inst(&format!("{n}-{k}"), m, col) } else { self.inst(n, m, col) }; q.map(|q| Inst { cus: [0.0, 0.0, (seed % 251) as f32, hash(seed ^ 0x2f)], ..q }) }

@@ -76,7 +76,7 @@ static func names() -> Array:
 
 ## Crée tous les MultiMesh sous `root`.
 static func batches(core: Object, root: Node, detail: float) -> void:
-	bones("foot"); core.set_tables(FileAccess.get_file_as_string(DIR + "anims.json"))  # texte brut : JSON.stringify changerait les entiers en flottants
+	bones("foot"); core.drop_batches(); core.set_tables(FileAccess.get_file_as_string(DIR + "anims.json"))  # texte brut : JSON.stringify changerait les entiers en flottants
 	for n: String in names():
 		if n.begins_with("grass"): continue
 		var ms: Array = mesh(n)[0]; var unit := not rig(n).is_empty() or n.begins_with("mortar") or n.begins_with("hmg"); var d := []
@@ -98,16 +98,16 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 	_add(core, root, "bar", [q], [900.], func(_l): return smat("overlay", {"kind": 1}), 1., 3)
 
 static func _add(core: Object, root: Node, n: String, ms: Array, d: Array, mat: Callable, radius: float, overlay := 0) -> void:
-	var mms: Array[MultiMesh] = []
+	var mms: Array[MultiMeshInstance3D] = []
 	for l in ms.size():
-		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms[l]; mms.append(mm)
-		var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.custom_aabb = AABB(Vector3(-100, -50, -100), Vector3(1000, 250, 1000)); i.name = "%s_%d" % [n, l]
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms[l]
+		var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.custom_aabb = AABB(Vector3(-100, -50, -100), Vector3(1000, 250, 1000)); i.name = "%s_%d" % [n, l]; mms.append(i)
 		var m: ShaderMaterial = mat.call(l)
 		if overlay: m.render_priority = overlay
 		i.material_override = m; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if overlay or n in ["mine", "chunk_d", "chunk_b"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		root.add_child(i)
-	var shade: MultiMesh = null
+	var shade: MultiMeshInstance3D = null
 	if ms.size() > 1 and not overlay:  # le modèle fin ne projette pas d'ombre : son niveau suivant s'en charge
-		var a: MultiMeshInstance3D = root.get_node("%s_0" % n); a.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; shade = MultiMesh.new(); shade.transform_format = MultiMesh.TRANSFORM_3D; shade.use_colors = true; shade.use_custom_data = true; shade.mesh = ms[1]
-		var i := MultiMeshInstance3D.new(); i.multimesh = shade; i.custom_aabb = a.custom_aabb; i.material_override = mat.call(1); i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; root.add_child(i)
+		mms[0].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms[1]
+		shade = MultiMeshInstance3D.new(); shade.multimesh = mm; shade.custom_aabb = mms[0].custom_aabb; shade.material_override = mat.call(1); shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; root.add_child(shade)
 	core.add_batch(n, mms, PackedFloat32Array(d.slice(0, ms.size())), radius, shade)

@@ -2,8 +2,9 @@ class_name Editor
 extends Node
 ## Éditeur de cartes : relief, sols, végétation, bâtiments, ouvrages, zones et départs.
 const G := ["GRASS", "DRY", "MUD", "ROAD", "FORD", "DEEP", "ROCK", "FIELD", "COBBLE", "SAND", "MARSH", "PATH"]
-const T := {"RELIEF": [["RAISE", 0], ["LOWER", 1], ["SMOOTH", 2], ["FLAT", 3]], "NATURE": [["TREE0", 0], ["TREE1", 1], ["TREE2", 2], ["TREE3", 3], ["TREE4", 4], ["BOULDER", 16], ["HAY", 15]], "BUILDINGS": [["HOUSE", 20], ["NAVE", 21], ["TOWER", 22], ["FACTORY", 23], ["BUNKER", 24], ["STACK", 25], ["WATERTOWER", 26], ["MILL", 27]], "WORKS": [["BRIDGE", 40], ["WALL", 12], ["WIRE", 10], ["SANDBAG", 11], ["HEDGEHOG", 13], ["FENCE", 14], ["LAMP", 17], ["CART", 18], ["FUEL", 19], ["CRATER", 50]], "RULES": [["ZONE0", 100], ["ZONE1", 101], ["ZONE2", 102], ["START", 110]]}
-var main: Node; var core: Object; var w: World3; var data: PackedByteArray; var ui := Control.new(); var tool := ["RELIEF", 0]; var radius := 6.; var force := 12.; var rot := 0.; var opt := {"len": 5, "floors": 2, "skin": 0, "roof": 0, "spans": 5, "dens": .5}; var undo := []; var painting := false; var tick := 0.; var brush := MeshInstance3D.new(); var marks := Node3D.new(); var props := VBoxContainer.new(); var note: Label; var last := Vector3.INF; var dirty := false; var name_ed := LineEdit.new(); var testing := false
+const T := {"RELIEF": [["RAISE", 0], ["LOWER", 1], ["SMOOTH", 2], ["FLAT", 3]], "NATURE": [["TREE0", 0], ["TREE1", 1], ["TREE2", 2], ["TREE3", 3], ["TREE4", 4], ["BOULDER", 16], ["HAY", 15]], "BUILDINGS": [["HOUSE", 20], ["NAVE", 21], ["TOWER", 22], ["FACTORY", 23], ["BUNKER", 24], ["STACK", 25], ["WATERTOWER", 26], ["MILL", 27]], "TOWN": [["maison", 200], ["ouvrier", 201], ["immeuble", 202], ["commerce", 203], ["ecole", 204], ["public", 205], ["industrie", 206], ["fonderie", 207], ["scierie", 208], ["ferme", 209], ["quarters", 120]], "WORKS": [["BRIDGE", 40], ["WALL", 12], ["WIRE", 10], ["SANDBAG", 11], ["HEDGEHOG", 13], ["FENCE", 14], ["LAMP", 17], ["CART", 18], ["FUEL", 19], ["LOGS", 5], ["PLANKS", 6], ["COAL", 7], ["CASTINGS", 8], ["STALL", 9], ["CRATER", 50]], "RULES": [["ZONE0", 100], ["ZONE1", 101], ["ZONE2", 102], ["START", 110]]}
+var cat: Dictionary = JSON.parse_string(ClassDB.class_call_static("Core", "catalog"))  ## modèles par catégorie, noms des quartiers
+var main: Node; var core: Object; var w: World3; var data: PackedByteArray; var ui := Control.new(); var tool := ["RELIEF", 0]; var radius := 6.; var force := 12.; var rot := 0.; var opt := {"len": 5, "floors": 2, "skin": 0, "roof": 0, "spans": 5, "pick": 0, "dens": .5}; var undo := []; var painting := false; var tick := 0.; var brush := MeshInstance3D.new(); var marks := Node3D.new(); var props := VBoxContainer.new(); var note: Label; var last := Vector3.INF; var dirty := false; var name_ed := LineEdit.new(); var testing := false
 func _init(m: Node, b: PackedByteArray) -> void: main = m; core = m.core; data = b
 func _ready() -> void:
 	core.ed_open(data); w = World3.new(core); w.dist = 90.; add_child(w); w.rebuild(); w.snap_cam(w.focus); w.ground_mat.set_shader_parameter("grid", 1.); w.add_child(marks); w.add_child(brush); var rm := PlaneMesh.new(); rm.size = Vector2(2, 2); brush.mesh = rm; brush.material_override = Assets.smat("overlay", {"kind": 0}); Snd.music("jeu"); Snd.want = 0.
@@ -11,9 +12,9 @@ func _ready() -> void:
 func _build() -> void:
 	var p := PanelContainer.new(); ui.add_child(p); p.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE); var v := VBoxContainer.new(); v.custom_minimum_size.x = 250; p.add_child(v); v.add_child(App.text("EDITOR", 24, App.GOLD, true)); name_ed.text = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).name; name_ed.max_length = 40; name_ed.text_changed.connect(func(t): core.ed_name(t)); v.add_child(name_ed)
 	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL; sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; v.add_child(sc); var b := VBoxContainer.new(); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(b); var bg := ButtonGroup.new()
-	for c: String in ["RELIEF", "SOIL", "NATURE", "BUILDINGS", "WORKS", "RULES", "ERASE"]:
+	for c: String in ["RELIEF", "SOIL", "NATURE", "BUILDINGS", "TOWN", "WORKS", "RULES", "ERASE"]:
 		b.add_child(App.text("ED_" + c, 15, App.GOLD)); var g := GridContainer.new(); g.columns = 2; b.add_child(g); var l: Array = range(G.size()).map(func(i): return [G[i], i]) if c == "SOIL" else ([["ERASER", 5]] if c == "ERASE" else T[c])
-		for t in l: var q := App.button("ED_" + t[0], func(): tool = [c, t[1]]; _props(), 118); q.toggle_mode = true; q.button_group = bg; q.add_theme_font_size_override("font_size", 13); g.add_child(q); if c == "RELIEF" and t[1] == 0: q.set_pressed_no_signal(true)
+		for t in l: var q := App.button("ED_" + t[0], func(): tool = [c, t[1], t[0]]; opt.pick = 0; _props(), 118); q.toggle_mode = true; q.button_group = bg; q.add_theme_font_size_override("font_size", 13); g.add_child(q); if c == "RELIEF" and t[1] == 0: q.set_pressed_no_signal(true)
 	v.add_child(HSeparator.new()); v.add_child(props); note = App.text("", 14, Color.WHITE); note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(note); var src: String = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).credit; if src: v.add_child(App.credit(src))
 	for r in [["ED_UNDO", _undo], ["ED_CHECK", _check], ["SAVE", _save], ["ED_TEST", _test], ["QUIT_MENU", _quit]]: v.add_child(App.button(r[0], r[1]))
 	_props()
@@ -23,9 +24,13 @@ func _props() -> void:
 	if tool[0] == "RELIEF": props.add_child(App.slider(2., 160., 2., force, func(x): force = x, tr("ED_FORCE") + " %d"))
 	if tool[0] == "NATURE": props.add_child(App.slider(.1, 1., .05, opt.dens, func(x): opt.dens = x, tr("ED_DENS") + " %d", 100.))
 	if tool[0] == "BUILDINGS":
-		props.add_child(App.row("ED_LEN", App.choice(range(2, 11), opt.len - 2, func(i): opt.len = i + 2))); props.add_child(App.row("ED_FLOORS", App.choice(range(1, 8), opt.floors - 1, func(i): opt.floors = i + 1))); props.add_child(App.row("ED_SKIN", App.choice(["SKIN0", "SKIN1", "SKIN2", "SKIN3", "SKIN4", "SKIN5"], opt.skin, func(i): opt.skin = i))); props.add_child(App.row("ED_ROOF", App.choice(["ROOF0", "ROOF1", "ROOF2"], opt.roof, func(i): opt.roof = i)))
+		props.add_child(App.row("ED_LEN", App.choice(range(2, 11), opt.len - 2, func(i): opt.len = i + 2))); props.add_child(App.row("ED_FLOORS", App.choice(range(1, 8), opt.floors - 1, func(i): opt.floors = i + 1))); props.add_child(App.row("ED_SKIN", App.choice(["SKIN0", "SKIN1", "SKIN2", "SKIN3", "SKIN4", "SKIN5", "SKIN6", "SKIN7"], opt.skin, func(i): opt.skin = i))); props.add_child(App.row("ED_ROOF", App.choice(["ROOF0", "ROOF1", "ROOF2", "ROOF3", "ROOF4", "ROOF5"], opt.roof, func(i): opt.roof = i)))
 	if tool[1] == 40 and tool[0] == "WORKS": props.add_child(App.row("ED_SPANS", App.choice(range(2, 11), opt.spans - 2, func(i): opt.spans = i + 2)))
+	if tool[0] == "TOWN":
+		var l := OptionButton.new(); for m in _models(): l.add_item(tr("QRT_" + m[0]) if tool[1] == 120 else m[2 if App.opt.lang == "en" else 1])
+		l.clip_text = true; l.item_selected.connect(func(i): opt.pick = i); props.add_child(l)
 	props.add_child(App.text("ED_TIP", 13, App.DIM))
+func _models() -> Array: return cat.quarters if tool[1] == 120 else cat.cats[tool[2]]
 func _push() -> void: undo.append(core.ed_bytes()); dirty = true; if undo.size() > 40: undo.pop_front()
 func _undo() -> void:
 	if undo: core.ed_open(undo.pop_back()); w.refresh_ground(); _marks()
@@ -47,7 +52,7 @@ func _process(dt: float) -> void:
 			if n[0] == "start": testing = false; core.begin(); main.game(); return
 		return
 	var v := Vector2(int(Input.is_physical_key_pressed(KEY_RIGHT)) - int(Input.is_physical_key_pressed(KEY_LEFT)), int(Input.is_physical_key_pressed(KEY_DOWN)) - int(Input.is_physical_key_pressed(KEY_UP))); if v: w.focus += Vector3(v.x, 0, v.y).normalized().rotated(Vector3.UP, w.yaw) * dt * (12. + w.dist)
-	var m := get_viewport().get_mouse_position(); var g: Vector3 = core.hit_ground(w.cam.project_ray_origin(m), w.cam.project_ray_normal(m)); brush.visible = g.y > -100.; var r := radius if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] else 3.; if brush.visible: brush.position = g + Vector3.UP * .2; brush.scale = Vector3(r, 1, r)
+	var m := get_viewport().get_mouse_position(); var g: Vector3 = core.hit_ground(w.cam.project_ray_origin(m), w.cam.project_ray_normal(m)); brush.visible = g.y > -100.; var r := radius if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] else 3.; if brush.visible: brush.position = g + Vector3.UP * .2; var h: Array = cat.quarters[opt.pick][1] if tool[1] is int and tool[1] == 120 else [r, r]; brush.scale = Vector3(h[0], 1, h[1])
 	tick -= dt; if painting and tick <= 0. and brush.visible: tick = .05; _paint(g)
 	core.events(); w.frame(dt, [])
 func _paint(g: Vector3) -> void:
@@ -61,7 +66,12 @@ func _paint(g: Vector3) -> void:
 		_:
 			var step := 2.1 if tool[1] in [10, 11, 12, 14] else INF; if last != Vector3.INF and g.distance_to(last) < step: return
 			var a := rot; if last != Vector3.INF: a = atan2(g.x - last.x, g.z - last.z) - PI / 2
-			last = g; var h: bool = tool[0] == "BUILDINGS"; var ok: bool = core.ed_add(tool[1], g.x, g.z, a, (opt.len | opt.floors << 4) if h else (opt.spans if tool[1] == 40 else 3), (opt.skin | opt.roof << 4) if h else 0); note.modulate = Color("ffb08a"); note.text = "" if ok else tr("ED_BAD"); core.ed_refresh(); _marks()
+			if tool[0] == "TOWN":  # habillage et toit tirés parmi ceux du modèle
+				if last != Vector3.INF: return
+				last = g; var q: bool = tool[1] == 120; _place(core.ed_add(tool[1] if q else 28, g.x, g.z, a, opt.pick if q else int(_models()[opt.pick][0]), randi() & 255)); if q: w.refresh_ground()
+				return
+			last = g; var h: bool = tool[0] == "BUILDINGS"; _place(core.ed_add(tool[1], g.x, g.z, a, (opt.len | opt.floors << 4) if h else (opt.spans if tool[1] == 40 else 3), (opt.skin | opt.roof << 4) if h else 0))
+func _place(ok: bool) -> void: note.modulate = Color("ffb08a"); note.text = "" if ok else tr("ED_BAD"); core.ed_refresh(); _marks()
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_LEFT:

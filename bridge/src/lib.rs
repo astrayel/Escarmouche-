@@ -2,7 +2,7 @@
 mod body;
 mod fx;
 mod scene;
-use godot::{classes::{image::Format, Image, MultiMesh}, prelude::*};
+use godot::{classes::{image::Format, Image, MultiMeshInstance3D}, prelude::*};
 use net::{Ev as Nev, Finder, Kind, Replay, Session};
 use body::Blast;
 use scene::*;
@@ -58,7 +58,9 @@ fn mi(x: f32) -> i32 { (x * M as f32) as i32 }
 #[godot_api]
 impl Core {
     // ------------------------------------------------------------ rendu
-    #[func] fn add_batch(&mut self, name: GString, mms: Array<Gd<MultiMesh>>, dist: PackedFloat32Array, radius: f32, shade: Option<Gd<MultiMesh>>) { let mut shade = shade; self.scene.add_batch(name.to_string(), mms.iter_shared().zip(dist.as_slice().iter().copied()).map(|(m, d)| (m, d, shade.take())), radius); }
+    #[func] fn add_batch(&mut self, name: GString, mms: Array<Gd<MultiMeshInstance3D>>, dist: PackedFloat32Array, radius: f32, shade: Option<Gd<MultiMeshInstance3D>>) { let mut shade = shade; self.scene.add_batch(name.to_string(), mms.iter_shared().zip(dist.as_slice().iter().copied()).map(|(m, d)| (std::iter::once(m).chain(shade.take()).collect(), d)), radius); }
+    /// À appeler avant de recréer les lots : ceux de l'écran précédent sont libérés avec lui.
+    #[func] fn drop_batches(&mut self) { self.scene.drop_batches(); }
     #[func] fn set_tables(&mut self, j: GString) { match serde_json::from_str(&j.to_string()) { Ok(t) => self.scene.tabs = t, Err(e) => godot_error!("tables d'animation : {e}") } }
     #[func] fn color_of(&self, i: i32) -> Color { let c = rgb(i as u8); Color::from_rgb(c[0], c[1], c[2]).linear_to_srgb() }
     #[func] fn rules() -> GString { GString::from(JSON) }
@@ -208,7 +210,7 @@ impl Core {
     #[func] fn ed_blank(name: GString, w: i32) -> PackedByteArray { let w = w.clamp(96, 768) / 4 * 4; let mut m = MapData::blank(&name.to_string(), w, w); m.starts = vec![(2400, w * 50), (w * 100 - 2400, w * 50)]; m.zones = vec![ZoneDef { k: 0, x: w * 50 + 50, y: w * 50 + 50 }]; PackedByteArray::from(m.to_bytes().as_slice()) }
     #[func] fn ed_bytes(&self) -> PackedByteArray { self.ed.as_ref().map_or(PackedByteArray::new(), |m| PackedByteArray::from(m.to_bytes().as_slice())) }
     /// Catalogue et quartiers pour l'éditeur : {cat: [[rang, fr, en], …]}, puis la liste des quartiers.
-    #[func] fn catalog() -> GString { let mut c = std::collections::BTreeMap::<&str, Vec<(usize, &str, &str)>>::new(); for (i, m) in sim::catalog::catalog().iter().enumerate() { c.entry(&m.cat).or_default().push((i, &m.fr, &m.en)); } js(json!({"cats": c, "quarters": sim::quarter::QUARTERS.map(|q| q.0)})) }
+    #[func] fn catalog() -> GString { let mut c = std::collections::BTreeMap::<&str, Vec<(usize, &str, &str)>>::new(); for (i, m) in sim::catalog::catalog().iter().enumerate() { c.entry(&m.cat).or_default().push((i, &m.fr, &m.en)); } js(json!({"cats": c, "quarters": (0..sim::quarter::QUARTERS.len()).map(|i| (sim::quarter::QUARTERS[i].0, sim::quarter::half(i))).collect::<Vec<_>>()})) }
     #[func] fn ed_name(&mut self, n: GString) { if let Some(m) = &mut self.ed { m.name = n.to_string().chars().take(40).collect(); } }
     #[func] fn ed_refresh(&mut self) { if let Some(m) = &self.ed { let w = World::new(Setup { mode: 0, players: vec![], size: 20, fog: false, res: [0, 0], seed: 1, minutes: 0, deploy: false, share: 0 }, m.clone()); self.scene.build_all(&w); self.colors = (0..8).collect(); self.dirty = vec![[0, 0, w.w, w.h]]; self.land = Land::of(&w); self.world = Some(Arc::new(Mutex::new(w))); } }
     /// Pinceaux : 0 élever, 1 creuser, 2 lisser, 3 aplanir, 4 sol (v = type), 5 gomme.

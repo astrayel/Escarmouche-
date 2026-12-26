@@ -441,3 +441,37 @@ OSM_EMPTY|Presque rien n'est cartographié ici. Choisissez un autre lieu.|Almost
 OSM_SEA|Trop d'eau ici. Décalez le point vers la terre.|Too much water here. Move the point inland.
 OSM_ROOM|Pas assez de place pour ces joueurs. Agrandissez la carte ou réduisez leur nombre.|Not enough room for these players. Enlarge the map or lower their number.
 OSM_NOTE|Une carte = un carré à l'échelle 1, tourné pour suivre l'orientation des rues. Données © contributeurs OpenStreetMap, licence ODbL (openstreetmap.org/copyright). Relief : Mapzen Terrain Tiles, d'après ArcticDEM, Geoscience Australia, offene Daten Österreichs, Gouvernement du Canada, Copernicus EU-DEM, NOAA ETOPO1, INEGI, LINZ, Kartverket, Environment Agency (UK) et USGS.|One map = a 1:1 scale square, rotated to follow the street grid. Data © OpenStreetMap contributors, ODbL licence (openstreetmap.org/copyright). Elevation: Mapzen Terrain Tiles, from ArcticDEM, Geoscience Australia, offene Daten Österreichs, Government of Canada, Copernicus EU-DEM, NOAA ETOPO1, INEGI, LINZ, Kartverket, Environment Agency (UK) and USGS.
+GEN_TOWNS|Quartiers|Town quarters
+GEN_CITY|Ville|City
+ED_TOWN|Ville et industrie|Town and industry
+ED_maison|Maisons|Houses
+ED_ouvrier|Cités ouvrières|Workers' housing
+ED_immeuble|Immeubles|Tenements
+ED_commerce|Magasins|Shops
+ED_ecole|Écoles|Schools
+ED_public|Édifices publics|Public buildings
+ED_industrie|Industries|Industry
+ED_fonderie|Fonderies|Foundries
+ED_scierie|Scieries|Sawmills
+ED_ferme|Fermes|Farms
+ED_quarters|Quartiers|Quarters
+ED_LOGS|Grumes|Logs
+ED_PLANKS|Planches|Planks
+ED_COAL|Charbon|Coal
+ED_CASTINGS|Pièces de fonte|Castings
+ED_STALL|Étal|Market stall
+SKIN6|Colombage|Half-timber
+SKIN7|Béton|Concrete
+ROOF3|Terrasse|Flat
+ROOF4|Sheds|Sawtooth
+ROOF5|Mansarde|Mansard
+QRT_CENTRE|Centre-ville|Town centre
+QRT_COMMERCES|Rues commerçantes|Shopping streets
+QRT_RESIDENTIEL|Quartier résidentiel|Residential district
+QRT_OUVRIER|Cité ouvrière|Workers' district
+QRT_ECOLES|Quartier des écoles|School district
+QRT_INDUSTRIE|Zone industrielle|Industrial zone
+QRT_FONDERIE|Fonderie et ateliers|Foundry and workshops
+QRT_SCIERIE|Scierie et dépôt de bois|Sawmill and timber yard
+QRT_GARE|Quartier de la gare|Station district
+QRT_VILLE|Ville entière|Whole town

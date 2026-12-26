@@ -12,7 +12,7 @@ RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèl
 - Ordres au soldat, à l'escouade, au groupe ou à l'armée, par clic droit, grille ou roue d'actions ; formations, file d'ordres, garnisons, transport.
 - Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement) ; ruines variées selon les appuis perdus (tas, façade, angle, pignon, murs calcinés, affaissement latéral), tours et cheminées qui basculent du côté sapé et écrasent ce qui s'y trouve, incendies ; ponts par travées, arbres, murets ; cratères, brûlures, ornières et empreintes persistants.
 - Deux modes : armée fixe, ou ressources et production.
-- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à trois niveaux, 12 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines), générateur et éditeur de cartes, import de lieux réels, entraînement guidé, sauvegardes manuelles et automatiques, replays, français et anglais.
+- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à trois niveaux, 17 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines, villes), générateur et éditeur de cartes, import de lieux réels, entraînement guidé, sauvegardes manuelles et automatiques, replays, français et anglais.
 
 ## Architecture
 
@@ -47,7 +47,7 @@ python3 assetgen/icon.py   # icon.svg vers game/icon.png et game/icon.ico
 tools/test.sh
 ```
 
-Lance les tests Rust, le parcours complet de l'interface sans affichage et une partie LAN entre deux instances. Équilibrage par IA contre IA : `cargo run --release -p sim --bin arena <carte 0-11> <mode> <effectif> <niveaux> [graines] [armées]`.
+Lance les tests Rust, le parcours complet de l'interface sans affichage et une partie LAN entre deux instances. Équilibrage par IA contre IA : `cargo run --release -p sim --bin arena <carte 0-16> <mode> <effectif> <niveaux> [graines] [armées]`.
 
 ## Performances
 
@@ -56,6 +56,22 @@ Rendu Vulkan, FSR 2.2 par défaut (67 % de la résolution). La résolution adapt
 ## Réseau
 
 Ouvrir sur l'hôte TCP 47800 (partie) et UDP 47801 (découverte). La découverte exige le même domaine de diffusion ; sinon, saisir l'adresse IP. Un joueur déconnecté revient par le même menu, grâce à un jeton local. Si l'hôte disparaît, un autre joueur prend la relève sur TCP 47810 à 47817 (port de l'hôte + 10 + place) : ouvrir aussi ces ports sur les postes. Une sauvegarde peut être rechargée à plusieurs. Le trafic n'est ni chiffré ni authentifié : à réserver à un LAN de confiance.
+
+## Bâtiments et quartiers
+
+`sim/batiments.json` décrit 121 modèles : maisons, cités ouvrières, immeubles, magasins, écoles, édifices publics, industries, fonderies, scieries, fermes. Une façade est une suite de lettres, une par panneau de 2 m, vue de l'extérieur ; la dernière ligne vaut pour les étages au-dessus.
+
+| Lettre | Panneau | Lettre | Panneau |
+|---|---|---|---|
+| s | mur plein | v | vitrine |
+| w | fenêtre | D | porte de magasin |
+| f | fenêtre à balcon | d | porte |
+| a | haute fenêtre | g | portail |
+| b | travée vitrée | o | poteaux, sans mur |
+
+Une carte désigne un modèle par son rang : ajouter à la fin du fichier, sans réordonner. Le modèle nouveau apparaît seul dans l'éditeur ; son enseigne se génère avec `assetgen/build.py sign_<id>`.
+
+Les quartiers (`sim/src/quarter.rs`) sont des trames d'îlots de 32 × 26 m, une lettre par îlot. Ils se posent dans l'éditeur ou par le réglage « Quartiers » du générateur.
 
 ## Cartes de lieux réels
 
