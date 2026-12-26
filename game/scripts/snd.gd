@@ -73,6 +73,7 @@ func battle(core: Object, cam: Vector3, evs: Array, hot: int) -> void:
 			0:
 				var g: Array = GUN.get(int(e[1]), GUN[1]); at(g[0], g[1], p, {6: 5., 7: 2., 5: 0., 4: 0., 9: -3.}.get(int(e[1]), -5.), .02 if int(e[1]) == 6 else (.3 if int(e[1]) == 8 else .035))
 				if e[8] < .5 and randf() < .06: at("ricochet", 2, Vector3(e[5], e[6], e[7]), -10., .3)
+			1 when e[1] == 5: at("collapse", 2, p, 6., .15)
 			1: at("boom_l" if e[5] > 3.4 else "boom_s", 2, p, 9. if e[5] > 3.4 else 5., .04)
 			2: at("neigh" if e[1] >= 7. else "cry", 1 if e[1] >= 7. else 3, p, -7., .12) if e[1] < 9. else at("boom_s", 2, p, 4., .1)
 			3, 12: at("collapse", 2, p, -9., .12, .2)

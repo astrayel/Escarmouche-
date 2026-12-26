@@ -10,7 +10,7 @@ RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèl
 - Déploiement dans une zone limitée avant le combat, avec pose libre des troupes au glisser-déposer, lancé quand tous les joueurs ont pressé PRÊT.
 - Garnisons tirant depuis les fenêtres, mines, charges posées sur les bâtiments et les ponts, mises à feu à distance.
 - Ordres au soldat, à l'escouade, au groupe ou à l'armée, par clic droit, grille ou roue d'actions ; formations, file d'ordres, garnisons, transport.
-- Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement), ponts par travées, arbres, murets ; cratères, brûlures, ornières et empreintes persistants.
+- Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement) ; ruines variées selon les appuis perdus (tas, façade, angle, pignon, murs calcinés, affaissement latéral), tours et cheminées qui basculent du côté sapé et écrasent ce qui s'y trouve, incendies ; ponts par travées, arbres, murets ; cratères, brûlures, ornières et empreintes persistants.
 - Deux modes : armée fixe, ou ressources et production.
 - 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à trois niveaux, 12 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines), générateur et éditeur de cartes, import de lieux réels, entraînement guidé, sauvegardes manuelles et automatiques, replays, français et anglais.
 
@@ -20,7 +20,7 @@ RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèl
 |---|---|
 | `sim/` | Simulation Rust déterministe, en entiers, 20 ticks/s. `rules.json` contient tout l'équilibrage. |
 | `net/` | Lockstep en étoile sur TCP, découverte UDP, contrôle de hachage, replays. |
-| `bridge/` | GDExtension : fil de simulation, lots d'instances, particules, requêtes de l'interface. |
+| `bridge/` | GDExtension : fil de simulation, lots d'instances, particules, solides en chute (visuels seulement), requêtes de l'interface. |
 | `game/` | Projet Godot 4.5 : nuanceurs, interface, éditeur, son. |
 | `assetgen/` | Génération Python des modèles (SDF), animations, textures et audio. |
 
