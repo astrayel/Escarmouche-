@@ -1,0 +1,5 @@
+# Version figée : Rust 1.101.0 produit pour Windows (cible gnu) une DLL que le système refuse de charger (erreur 998).
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+targets = ["x86_64-pc-windows-gnu"]
