@@ -22,6 +22,7 @@ varying flat vec4 inst;
 mat4 row_mat(int b, float f) { int y = int(f + 0.5); vec4 a = texelFetch(bones, ivec2(b * 3, y), 0), c = texelFetch(bones, ivec2(b * 3 + 1, y), 0), d = texelFetch(bones, ivec2(b * 3 + 2, y), 0); return transpose(mat4(a, c, d, vec4(0.0, 0.0, 0.0, 1.0))); }
 mat4 bone(int b, vec4 k) {
 	mat4 m = row_mat(b, k.x) * (1.0 - k.z) + row_mat(b, k.y) * k.z;
+	if (k.w < -50.0) { if (b != spin_bone) return mat4(vec4(0.0), vec4(0.0), vec4(0.0), vec4(pivot, 1.0)); k.w += 100.0; } // tourelle seule
 	if (b == spin_bone) { float s = sin(k.w), c = cos(k.w), z = k.w > 50.0 ? 0.0 : 1.0; m = mat4(vec4(c * z, 0.0, -s * z, 0.0), vec4(0.0, z, 0.0, 0.0), vec4(s * z, 0.0, c * z, 0.0), vec4(pivot - vec3(c * pivot.x + s * pivot.z, pivot.y, c * pivot.z - s * pivot.x), 1.0)); }
 	return m;
 }

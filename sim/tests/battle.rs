@@ -78,3 +78,18 @@ fn river(m: &mut MapData, k: u8) { for y in 0..128 { for x in 60..68 { m.ground[
     let down = |n: i32| (0..20).filter(|s| { let mut w = World::new(Setup { fog: false, ..setup(2, 0, 0, 0, *s) }, flat()); far(&mut w, 0); for i in 0..n { w.squad(k::FLAK, 1, (50 + i * 8) * M, 64 * M, 0); } if n == 0 { w.squad(k::RIFLE, 1, 64 * M, 64 * M, 0); } far(&mut w, 1); run(&mut w, 60); w.players[0].air_at = 0; w.players[0].air_left = 1; w.begun = 1; w.tick = 700; w.apply(0, Cmd::Air { x: 64 * M, y: 64 * M, dir: 0 }); let mut d = false; for _ in 0..200 { w.step(&[]); d |= w.ev.iter().any(|e| matches!(e, Ev::Flak { down: true, .. })); } d }).count();
     let (a, b, c) = (down(0), down(1), down(3)); assert!(a == 0 && b > 4 && b < 18 && c > 17, "{a} {b} {c}");
 }
+fn site(k: u8, v: u8, w: u8) -> World { let mut m = flat(); m.objs.push(Obj { k, x: 6400, y: 6400, rot: 0, v, w }); let mut w = World::new(Setup { fog: false, ..setup(2, 0, 0, 0, 5) }, m); far(&mut w, 0); far(&mut w, 1); w }
+#[test] fn cheminee_abattue_sur_l_ennemi() {
+    let mut w = site(o::STACK, 1, 0); let near = w.squad(k::RIFLE, 1, 64 * M, 74 * M, 0); let safe = w.squad(k::SAPPER, 1, 64 * M, 50 * M, 0); for u in [&near, &safe] { w.apply(1, Cmd::Mute { units: u.clone(), on: true }); } w.step(&[]);
+    // appui conservé du seul côté sud (y décroissant) : la chute se fait vers y croissant
+    for e in &mut w.buildings[0].elems { if e.side != 2 { e.hp = 1; } } w.explode(64 * M, 65 * M, 130, cm(300), 40, 100, 0, 1);
+    assert!(w.buildings[0].down && w.falls.len() == 1, "{:?}", w.falls); let n = w.falls[0].at - w.tick; run(&mut w, n - 1); assert!(near.iter().filter(|i| w.get(**i).is_some()).count() >= 7, "avant l'impact"); let mut c = World::restore(&w.save()).unwrap(); run(&mut w, 2); run(&mut c, 2); assert_eq!(w.hash(), c.hash());
+    assert!(near.iter().filter(|i| w.get(**i).is_none()).count() >= 2, "écrasés"); assert!(safe.iter().all(|i| w.get(*i).is_some())); assert!(w.falls.is_empty());
+}
+#[test] fn incendie() {
+    let run_ = |v, wd| { let mut w = site(o::HOUSE, v, wd); w.buildings[0].burn = 90; run(&mut w, 6000); w.buildings[0].clone() }; let b = run_(4 | 2 << 4, 3); assert!(!b.down && b.burn == 0 && b.soot > 60 && b.elems.iter().all(|e| !e.wall() || e.st == 0) && b.elems.iter().filter(|e| e.st == 2).count() > 3, "pierre : {} {}", b.burn, b.integrity());
+    let b = run_(4 | 2 << 4, 3 | 2 << 4); assert!(b.elems.iter().all(|e| e.k != sim::build::Ek::Roof || e.st == 0), "la tôle ne brûle pas"); let mut w = site(o::BUNKER, 1, 0); for _ in 0..20 { w.explode(64 * M, 64 * M, 100, cm(100), 1, 1, NONE, 4); } assert_eq!(w.buildings[0].burn, 0);
+}
+#[test] fn mur_protege_du_souffle() {
+    let hurt = |wall: bool| { let mut w = site(o::HOUSE, 6 | 2 << 4, 3); if !wall { w.buildings[0].down = true; } let s = w.squad(k::RIFLE, 1, 64 * M, 69 * M, 0); w.step(&[]); let hp = |w: &World| s.iter().filter_map(|i| w.get(*i)).map(|u| u.hp).sum::<i32>(); let a = hp(&w); w.explode(64 * M, 59 * M, 100, cm(1400), 200, 1, 0, 0); w.step(&[]); a - hp(&w) }; let (a, b) = (hurt(true), hurt(false)); assert!(a > 0 && a * 2 < b, "{a} {b}");
+}
