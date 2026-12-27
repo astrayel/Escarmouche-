@@ -20,6 +20,8 @@ func tap(p: Vector2, frames := 3) -> void:
 	for d in [true, false]: var e := _btn(get_window().get_final_transform() * p, d); Input.parse_input_event(e); await wait(frames)
 func hold(a: String, frames := 6) -> void:
 	for d in [true, false]: var e := InputEventKey.new(); e.physical_keycode = App.key(a); e.pressed = d; Input.parse_input_event(e); await wait(frames)
+## Aucun bâtiment de l'éditeur en ce point.
+func core_free(x: float, z: float, k: Object) -> bool: return k.ed_can(10, x, z, 0., 0, 0)
 func at(g: Game, p: Vector3) -> Vector2: return g.w.cam.unproject_position(Vector3(p.x, g.core.ground_y(p.x, p.z), p.z))
 func _ready() -> void:
 	for u in OS.get_cmdline_user_args():
@@ -103,6 +105,7 @@ func base() -> void:
 	var a: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); var c: Vector3 = g.core.centroid(a); g.lground = c + Vector3(3, 0, 6); g.mode = "def:0"; for p in g._line(c + Vector3(15, 0, 6)): g.core.cmd(JSON.stringify({"Defense": {"k": 0, "x": p[0].x, "y": p[0].z, "rot": 0}}))
 	var free := range(900).map(func(i): return h + Vector3(i % 30 * 3 - 45, 0, i / 30 * 3 - 45)).filter(func(p): return g.core.can_place(3, p.x, p.z, 1)); ok(not free.is_empty(), "place pour une usine"); g.w.dist = 60.; g.w.snap_cam(free[0]); await wait(3); g.set_process(false)
 	g.set_process(true); g.core.set_speed(1.); g._refresh(); var own: int = g.hud.own.size(); g.mode = "build:3"; g.rot = 0; await mouse(at(g, free[0])); await hold("rot_l"); ok((g.ghost.visible or headless) and g.rot == 1, "touche de rotation pendant la pose"); await tap(at(g, free[0])); ok(await until(func(): g._refresh(); return g.hud.own.size() == own + 1, 10.), "usine posée au clic"); g.set_process(false)
+	g.mode = "build:1"; g.rot = 0; var near := range(24).map(func(i): return put + Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 24) * 9.).filter(func(p): return g._site(p).distance_to(p) > 1.5 and g.core.can_place(1, g._site(p).x, g._site(p).z, 0)); ok(not near.is_empty(), "bataille : bâtiment serré contre la caserne"); await hold("magnet"); ok(not App.opt.magnet and g._site(put) == put, "bataille : touche de collage"); await hold("magnet")
 	for m in ["build:3", "def:1"]:
 		g.mode = m; g.rot = 0; var e := InputEventKey.new(); e.physical_keycode = App.key("rot_l"); e.pressed = true; g._key(e); g._ghost(at(g, free[0])); ok(g.rot == 1 and g.ghost.visible and not g.ghost.empty() and g.mode == m, "aperçu et rotation de " + m); await shot("apercu_" + m.get_slice(":", 0))
 	g.set_process(true)
@@ -113,6 +116,9 @@ func editeur() -> void:
 	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 192)); e = main.screen; await wait(3); e.w.dist = 60.; e.w.snap_cam(Vector3(60, 0, 60)); await wait(3)
 	for t in [["BUILDINGS", 20, "HOUSE"], ["TOWN", 206, "industrie"], ["WORKS", 40, "BRIDGE"], ["RULES", 110, "START"]]:
 		e.tool = t; e._props(); var n: int = k.ed_bytes().size(); await tap(e.w.cam.unproject_position(Vector3(60, 0, 60))); ok(k.ed_bytes().size() > n and e.note.text == "", "posé au clic : " + t[2]); e._undo(); ok(k.ed_bytes().size() == n, "annulé : " + t[2])
+	# collage : la seconde maison, posée à 2 m et de biais, vient contre la première ; touche pour le couper
+	e.tool = ["BUILDINGS", 20, "HOUSE"]; e.rot = 0.; e._props(); await tap(e.w.cam.unproject_position(Vector3(60.5, 0, 60.5))); await tap(e.w.cam.unproject_position(Vector3(72.5, 0, 61.5))); var s := core_free.bind(k)
+	ok(not s.call(64.5, 60) and not s.call(65.5, 60) and not s.call(74.5, 57.5) and s.call(75.5, 60) and s.call(74.5, 56.5), "maisons mitoyennes, façades alignées"); await shot("collage"); await hold("magnet"); ok(not App.opt.magnet, "éditeur : touche de collage"); await tap(e.w.cam.unproject_position(Vector3(72.5, 0, 69.5))); ok(s.call(72.5, 64.5) and not s.call(72.5, 69.5), "pose libre sans collage"); await hold("magnet"); ok(App.opt.magnet, "collage rétabli"); for i in 3: e._undo()
 	e.tool = ["BUILDINGS", 20, "HOUSE"]; e.rot = 0.; e._props(); await hold("rot_l"); ok(e.rot > 0. and e.w.yaw == 0., "éditeur : rotation de l'élément"); e.tool = ["RELIEF", 0]; e._props(); await hold("rot_l"); ok(e.w.yaw > 0., "éditeur : rotation de la vue"); await hold("north"); ok(e.w.yaw == 0., "éditeur : vue au nord")
 	App.opt.keys = {"right": KEY_D, "zoom_out": KEY_KP_SUBTRACT}; var x: float = e.w.focus.x; await hold("right"); ok(e.w.focus.x > x, "éditeur : touche de défilement reconfigurée"); var far: float = e.w.dist; await hold("zoom_out"); ok(e.w.dist > far, "éditeur : touche de recul reconfigurée"); e.name_ed.grab_focus(); x = e.w.focus.x; await hold("right"); ok(e.w.focus.x == x, "éditeur : saisie du nom sans défilement"); e.name_ed.release_focus(); e.name_ed.text = "Essai"; App.opt.keys = {}
 	e.w.dist = 110.; e.w.snap_cam(Vector3(62, 0, 62)); await wait(2); e.set_process(false)  # la souris ne déplace plus l'aperçu
