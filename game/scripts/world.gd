@@ -137,6 +137,36 @@ func _shade(pitch: float) -> void:
 	# vue de haut : la profondeur varie peu, une seule cascade suffit et chaque objet n'est dessiné qu'une fois dans les ombres
 	if _dist > 130. or _dist < 110.: var one := DirectionalLight3D.SHADOW_ORTHOGONAL if _dist > 120. else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS; if sun.directional_shadow_mode != one: sun.directional_shadow_mode = one
 	if far != _reach: _reach = far; sun.directional_shadow_max_distance = far; sun.directional_shadow_split_1 = clampf((near * .8 + far) / 2. / far, .2, .8)
+# Commandes de la vue, communes à la bataille et à l'éditeur ; touches réglées dans les options.
+static func held(a: String) -> int: return int(Input.is_physical_key_pressed(App.key(a)))
+func ground(p: Vector2) -> Vector3: return core.hit_ground(cam.project_ray_origin(p), cam.project_ray_normal(p))
+func zoom(k: float) -> void: dist = clampf(dist * exp(k), 10., FAR)
+## Touches maintenues et bords de l'écran. `turn` : les touches de rotation font pivoter la vue, et non l'objet à poser.
+func steer(dt: float, turn: bool, edge: bool) -> void:
+	var win := get_window(); if win.gui_get_focus_owner() is LineEdit: return
+	var v := Vector2(held("right") - held("left"), held("down") - held("up"))
+	if edge and App.opt.edge and win.has_focus():
+		var m := win.get_mouse_position(); var s := win.get_visible_rect().size
+		if Rect2(Vector2(-2, -2), s + Vector2(4, 4)).has_point(m): v += Vector2(int(m.x > s.x - 4) - int(m.x < 4), int(m.y > s.y - 4) - int(m.y < 4))
+	if turn: yaw += (held("rot_l") - held("rot_r")) * dt * 1.8
+	zoom((held("zoom_out") - held("zoom_in")) * dt * 1.6)
+	if v: _slide(v.normalized() * dt * (12. + dist * .95) * App.opt.scroll)
+func _slide(d: Vector2) -> void: focus += Vector3(d.x, 0, d.y).rotated(Vector3.UP, yaw)
+## Glissement de la souris : déplace la vue, ou la pivote et l'incline.
+func drag(e: InputEventMouseMotion, move: bool) -> void:
+	if move: _slide(-e.relative * dist * .0011)
+	else: yaw -= e.relative.x * .005; tilt = clampf(tilt + e.relative.y * .12, -14., 16.)
+## Molette : recul, vers le curseur en approchant ; Ctrl : pivoter.
+func wheel(e: InputEventMouseButton) -> void:
+	var up := e.button_index == MOUSE_BUTTON_WHEEL_UP; if e.ctrl_pressed: yaw += PI / 12 * (1 if up else -1); return
+	var a := ground(e.position); zoom(-.14 if up else .14); if up and a.y > -100.: focus = focus.lerp(Vector3(a.x, 0, a.z), .12)
+## Actions ponctuelles : nord, interface masquée, capture. Renvoie le message à afficher.
+func act(a: String, ui: Control) -> String:
+	match a:
+		"north": yaw = 0.; tilt = 0.
+		"hide": ui.visible = not ui.visible
+		"shot": var p := "user://captures/%s.png" % App.stamp(); get_viewport().get_texture().get_image().save_png(p); return ProjectSettings.globalize_path(p)
+	return ""
 func snap_cam(p: Vector3) -> void: _ground = maxf(0., core.ground_y(p.x, p.z)); focus = p; _focus = p; _dist = dist; _yaw = yaw
 
 ## Avion et bombes : purement visuels, calés sur les impacts calculés par la simulation (9 bombes, 5 m et 3 ticks d'écart).
