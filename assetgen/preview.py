@@ -26,6 +26,6 @@ def pose(L, tab, fr):
 if __name__ == '__main__':
     name, clips, out = sys.argv[1:4]; L = load(name); tex = [np.array(Image.open(f'{OUT}/{name}_{k}.png')) for k in 'an'] if os.path.exists(f'{OUT}/{name}_a.png') else None; meta = json.load(open(f'{OUT}/anims.json')); k = 'horse' if 'cav' in name else (lambda n: 'horse' if n in ('cow','sheep','deer') else 'tank' if n == 'bridger' else n if n in meta else 'foot')(name.split('_')[0]); m = meta[k]; tab = np.fromfile(f'{OUT}/{k}.bones', 'f4').reshape(-1, m['bones'], 3, 4); s = {'foot':110,'horse':75}.get(k, 62); cs = clips.split(','); W, H = 1500, 260*len(cs); img = np.full((H, W, 3), 120, 'u1'); zb = np.full((H, W), -1e9)
     for r, c in enumerate(cs):
-        a, n = m['clips'][c]
+        a, n = m['clips'][c][:2]
         for i in range(7 if k != 'tank' else 5): l = 0 if i < 5 else i-4; draw(img, zb, *pose(L[l], tab, a+int(i*n/7)), tex if l == 0 else None, 110+i*(210 if k in ('foot','horse') else 280), 215+260*r, s, ay=float(sys.argv[4]) if len(sys.argv) > 4 else .7)
     Image.fromarray(img).save(out)
