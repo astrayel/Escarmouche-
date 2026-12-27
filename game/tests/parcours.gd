@@ -27,13 +27,26 @@ func _ready() -> void:
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if headless: get_window().size = Vector2i(1280, 720); App.opt.edge = false  # le curseur y reste en (0, 0)
 	await wait(1)
-	for p in ["menus", "armee", "recents", "base", "editeur", "lieu"]:
+	for p in ["menus", "lecons", "armee", "recents", "base", "editeur", "lieu"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
 	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
 func menus() -> void:
 	main.menu(); ok(await until(func(): return main.screen.page != null), "menu affiché"); await wait(3); await shot("menu"); var m: Menu = main.screen
 	for f in [m._skirmish, m._lan, m._saves, m._replays, m._editor, m._sub.bind(Options), m._sub.bind(Help)]: f.call(); await wait(2)
 	await shot("aide"); m._skirmish(); await wait(3); await shot("escarmouche"); m._sub(Options); await wait(2); await shot("options"); m.home(); done = true
+## Une leçon ouverte par unité, puis la première suivie jusqu'au bilan par le bouton « Montrer ».
+func lecons() -> void:
+	App.opt.learnt = []; main.drills(); await wait(3); await shot("lecons"); var pics: Array = main.screen.page.find_children("*", "Button", true, false).filter(func(b): return b is Tip.Btn); ok(pics.size() == Rules.units.size(), "%d leçons proposées" % pics.size())
+	for k in Rules.units.size():
+		main.drill(k); var d := lesson(); ok(await until(func(): return not d.st.is_empty(), 5.), "leçon " + Rules.units[k].id); await wait(3); ok(d.body.text != "" and not "{" in d.body.text and not d.st.fail, "consigne : " + d.body.text.left(60)); await shot("lecon_" + Rules.units[k].id)
+	main.drill(0)
+	for p in 2:
+		var d := lesson(); await until(func(): return not d.st.is_empty(), 5.); await wait(3); var s := [-1]; main.core.set_speed(8.); var play := func() -> bool:
+			if not d.over and s[0] != int(d.st.step): s[0] = int(d.st.step); d._solve(); ok(s[0] > 0 or not main.screen.sel.is_empty(), "consigne %d montrée" % (s[0] + 1))
+			return d.over
+		ok(await until(play, 40.), "exercice %d réussi%s" % [p + 1, "" if d.over else " : %s, tour %d" % [d.body.text, tick()]]); await wait(3); if p == 0: d._next(); await wait(2)
+	ok(App.opt.learnt == ["sabre"] and lesson().over, "bilan affiché, leçon retenue"); await shot("bilan"); var g: Game = main.screen; g._menu(); await wait(2); ok(g.veil.find_children("*", "Button", true, false).filter(func(b): return b.text in ["SAVE", "SURRENDER", "SAVE_REPLAY"]).is_empty(), "menu sans sauvegarde"); g._close(); main.drills(); await wait(2); done = true
+func lesson() -> Drill: return main.screen.ui.get_children().filter(func(n): return n is Drill)[0]
 func begin(mode: int, map: int, size := 150) -> Game:
 	var c: Object = main.core; c.solo("Test"); c.use_map(FileAccess.get_file_as_bytes("res://maps/%02d.rtsmap" % map)); c.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 2, "mode": mode, "size": size, "rich": 2})); ok(c.start(5) == 0, "démarrage mode %d" % mode)
 	c.advance(.01); ok(c.begin(), "monde créé"); main.game(); ok(await until(func(): return tick() > 5), "simulation en marche"); var g: Game = main.screen; g._refresh(); g._deploying(); print("zone ", g.hud.zone, " ", g.hud.begun, " prêts ", g.hud.players.map(func(p): return p.ready)); ok(g.ready_btn.is_visible_in_tree() and g.hud.zone[2] > 0, "déploiement ouvert")

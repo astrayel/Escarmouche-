@@ -12,7 +12,7 @@ RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèl
 - Ordres au soldat, à l'escouade, au groupe ou à l'armée, par clic droit, grille ou roue d'actions ; formations, file d'ordres, garnisons, transport.
 - Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement) ; ruines variées selon les appuis perdus (tas, façade, angle, pignon, murs calcinés, affaissement latéral), tours et cheminées qui basculent du côté sapé et écrasent ce qui s'y trouve, incendies ; ponts par travées, arbres, murets ; cratères, brûlures, ornières et empreintes persistants.
 - Deux modes : armée fixe, ou ressources et production.
-- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à trois niveaux, 17 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines, villes), générateur et éditeur de cartes, import de lieux réels, aperçu et rotation des éléments posés, entraînement guidé, sauvegardes manuelles et automatiques, replays, français et anglais.
+- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à trois niveaux, 17 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines, villes), générateur et éditeur de cartes, import de lieux réels, aperçu et rotation des éléments posés, entraînement guidé et une leçon jouable par unité, sauvegardes manuelles et automatiques, replays, français et anglais.
 
 ## Architecture
 
@@ -74,6 +74,19 @@ Une carte désigne un modèle par son rang : ajouter à la fin du fichier, sans 
 Les règles de pose sont dans `sim/src/edit.rs`, communes à l'aperçu (`game/scripts/ghost.gd`, aussi utilisé en bataille) et à la pose. Bâtiments, ponts et quartiers pivotent par quarts de tour, la basilique et le mobilier par huitièmes.
 
 Les quartiers (`sim/src/quarter.rs`) sont des trames d'îlots de 32 × 26 m, une lettre par îlot. Ils se posent dans l'éditeur ou par le réglage « Quartiers » du générateur.
+
+## Leçons d'entraînement
+
+`sim/lecons.json` contient une leçon par type d'unité, dans l'ordre de `rules.json` : deux ou trois exercices (`parts`), puis le bilan (`plus`, `minus`). `sim/src/drill.rs` les déroule ; l'interface est dans `game/scripts/drill.gd`. Les coordonnées sont en mètres sur un terrain plat de 128 × 128 m. Un groupe en minuscules est au joueur, en majuscules à l'ennemi. Un texte peut citer les règles : `{range}` pour l'unité de la leçon, `{tank.armor}` pour une autre, `{k_smoke}` pour la touche d'un ordre.
+
+| Champ | Contenu |
+|---|---|
+| `map` | `house x z [quarts de tour] [longueur] [étages]`, `wood` ou `thicket` `x z rayon`, `river x largeur`, `zone x z` ; `road`, `wire`, `sandbag`, `wall`, `hedgehog` `x0 z0 x1 z1` |
+| `units`, `add` | `groupe type x z`, puis au besoin `dir=`, `n=` (effectif), `hp=`, `mor=`, `mute`, `in` (en garnison), `ordre=x,z` ; types à part : `mine`, `plane` |
+| `ok` | Conditions séparées par `&` : `gone B`, `at a x z rayon`, `did a ordre`, `in a`, `out a`, `aboard a`, `ready a`, `seen B`, `hid a`, `empty x z`, `down x z`, `zone`, `wait s`… (liste complète : `Drill::holds`) |
+| `go` | Solution, jouée par le bouton « Montrer » et par les tests : `ordre groupe x z [cap]`, `attack a B`, `board a b`, `mute a`, `detonate`, séparés par `;`, `+` pour ajouter à la file |
+
+`cargo test --release -p sim --test lecons` joue chaque solution avec quatre graines ; `BAVARD=60` en joue soixante et affiche les durées. À relancer après tout changement de `rules.json`.
 
 ## Cartes de lieux réels
 

@@ -7,7 +7,7 @@ use net::{Ev as Nev, Finder, Kind, Replay, Session};
 use body::Blast;
 use scene::*;
 use serde_json::{json, Value};
-use sim::{build::foot, edit::{under, Put}, fx::*, map::*, mapgen, osm, rules::*, world::*};
+use sim::{build::foot, drill::*, edit::{under, Put}, fx::*, map::*, mapgen, osm, rules::*, world::*};
 use std::{collections::{HashSet, VecDeque}, sync::{mpsc::{channel, Receiver, Sender}, Arc, Mutex}};
 struct Ext;
 #[gdextension]
@@ -27,7 +27,7 @@ fn spawn(w: Shared, team: u8) -> Worker {
 struct Save { ver: u32, world: Vec<u8>, marks: Vec<u8>, me: u8 }
 #[derive(GodotClass)]
 #[class(base = RefCounted, init)]
-struct Core { base: Base<RefCounted>, ses: Option<Session>, find: Option<Finder>, world: Option<Shared>, work: Option<Worker>, scene: Scene, fx: fx::Fx, prev: Vec<Us>, cur: Vec<Us>, next: VecDeque<Frame>, alpha: f32, acc: f32, tick: u32, #[init(val = 1.0)] speed: f32, me: u8, team: u8, colors: Vec<u8>, ev: Vec<Ev>, rep: Replay, play: Option<(Replay, usize, u32)>, pos: Vec<(u32, f32, f32, f32, f32)>, sel: HashSet<u32>, /* unités sur le point d'être sélectionnées */ hint: HashSet<u32>, /* joueurs que je peux commander */ pals: Vec<bool>, teams: Vec<u8>, /* copie du relief : jamais d'attente du simulateur pour la caméra */ land: Land, haze: Haze, pend: Vec<Ev>, miss: u32, fresh: bool, ms: f32, memo: [GString; 2], asked: (Vec<i64>, i64), /* troupe saisie : unité, écart au curseur, cap */ held: Vec<(u32, f32, f32, u16)>, ed: Option<MapData>, dirty: Vec<[i32; 4]>, marks: Vec<u8> }
+struct Core { base: Base<RefCounted>, ses: Option<Session>, find: Option<Finder>, world: Option<Shared>, work: Option<Worker>, scene: Scene, fx: fx::Fx, prev: Vec<Us>, cur: Vec<Us>, next: VecDeque<Frame>, alpha: f32, acc: f32, tick: u32, #[init(val = 1.0)] speed: f32, me: u8, team: u8, colors: Vec<u8>, ev: Vec<Ev>, rep: Replay, play: Option<(Replay, usize, u32)>, pos: Vec<(u32, f32, f32, f32, f32)>, sel: HashSet<u32>, /* unités sur le point d'être sélectionnées */ hint: HashSet<u32>, /* joueurs que je peux commander */ pals: Vec<bool>, teams: Vec<u8>, /* copie du relief : jamais d'attente du simulateur pour la caméra */ land: Land, haze: Haze, pend: Vec<Ev>, miss: u32, fresh: bool, ms: f32, memo: [GString; 2], asked: (Vec<i64>, i64), /* troupe saisie : unité, écart au curseur, cap */ held: Vec<(u32, f32, f32, u16)>, drill: Option<Drill>, ed: Option<MapData>, dirty: Vec<[i32; 4]>, marks: Vec<u8> }
 /// Brouillard de guerre lissé dans l'espace (maille de 2 m) et dans le temps.
 #[derive(Default)]
 struct Haze { w: usize, h: usize, raw: Vec<u8>, goal: Vec<f32>, now: Vec<f32> }
@@ -74,7 +74,7 @@ impl Core {
     #[func] fn join(&mut self, addr: GString, name: GString, token: i64) -> GString { self.quit(); match Session::join(&addr.to_string(), &name.to_string(), token as u64) { Ok(s) => { self.ses = Some(s); GString::new() } Err(e) => GString::from(e.to_string().as_str()) } }
     /// Jeton de la partie en cours : permet d'y revenir après une coupure.
     #[func] fn token(&self) -> i64 { self.ses.as_ref().map_or(0, |s| s.token as i64) }
-    #[func] fn quit(&mut self) { self.ses = None; self.work = None; self.world = None; self.next.clear(); self.prev.clear(); self.cur.clear(); self.sel.clear(); self.hint.clear(); self.pend.clear(); self.land = Land::default(); self.haze = Haze::default(); self.pos.clear(); self.play = None; self.ed = None; self.speed = 1.0; self.scene.reset(); self.fx.clear(); }
+    #[func] fn quit(&mut self) { self.ses = None; self.work = None; self.world = None; self.next.clear(); self.prev.clear(); self.cur.clear(); self.sel.clear(); self.hint.clear(); self.pend.clear(); self.land = Land::default(); self.haze = Haze::default(); self.pos.clear(); self.play = None; self.drill = None; self.ed = None; self.speed = 1.0; self.scene.reset(); self.fx.clear(); }
     #[func] fn search(&mut self, on: bool) -> GString { if !on { self.find = None; return GString::new(); } if self.find.is_none() { self.find = Finder::new().ok(); } js(json!(self.find.as_mut().map(|f| f.poll().iter().map(|i| json!({"title": i.title, "map": i.map, "players": i.players, "max": i.max, "live": i.live, "addr": i.addr})).collect::<Vec<_>>()).unwrap_or_default())) }
     #[func] fn lobby(&self) -> GString { let Some(s) = &self.ses else { return GString::from("{}") }; let mut v = serde_json::to_value(&s.lobby).unwrap(); v["me"] = json!(s.me); v["host"] = json!(s.is_host()); v["port"] = json!(s.port()); v["starts"] = json!(s.map.as_ref().map_or(0, |m| m.starts.len())); v["credit"] = json!(s.map.as_ref().map_or("", |m| &m.credit)); js(v) }
     #[func] fn edit_lobby(&mut self, j: GString) { if let (Some(s), Ok(v)) = (&mut self.ses, serde_json::from_str::<Value>(&j.to_string())) { let me = s.me as usize; s.edit(|l| {
@@ -103,10 +103,21 @@ impl Core {
     #[func] fn preview(&self, b: PackedByteArray) -> Option<Gd<Image>> { let own; let m = if b.is_empty() { if let Some(m) = self.ses.as_ref().and_then(|s| s.map.as_ref()) { m } else { own = self.world.as_ref()?.lock().unwrap().map.clone(); &own } } else { own = MapData::from_bytes(b.as_slice())?; &own }; Some(paint(m)) }
     // ------------------------------------------------------------ partie
     fn launch(&mut self, w: World) { self.colors = w.setup.players.iter().map(|p| p.color).collect(); if self.colors.is_empty() { self.colors = (0..8).collect(); } self.team = w.team(self.me); self.teams = w.players.iter().map(|p| p.team).collect(); self.pals = (0..w.players.len() as u8).map(|i| w.may(self.me, i)).collect(); self.land = Land::of(&w); self.cur = snap(&w, self.team); self.prev = self.cur.clone(); self.scene.build_all(&w); for s in &w.smokes { self.fx.screen([s.x as f32 * F, w.z(s.x, s.y) as f32 / 100.0, s.y as f32 * F], s.end.saturating_sub(w.tick) as f32 / TPS as f32); } self.memo = Default::default(); self.tick = w.tick; self.alpha = 0.0; self.acc = 0.0; self.ev.clear(); self.next.clear(); self.dirty = vec![[0, 0, w.w, w.h]]; let s: Shared = Arc::new(Mutex::new(w)); self.work = Some(spawn(s.clone(), self.team)); self.world = Some(s); }
+    /// Entre seul dans un monde déjà formé.
+    fn enter(&mut self, w: World, me: u8) { self.solo(GString::from("")); let q = self.ses.as_mut().unwrap(); q.map = Some(w.map.clone()); q.me = w.setup.players.get(me as usize).map_or(254, |p| p.start); q.begin(w.setup.clone()); q.poll(); q.loaded(); self.me = me; self.rep = Replay::default(); self.launch(w); }
+    /// Exercice `part` de l'unité `kind` (voir sim::drill).
+    #[func] fn drill(&mut self, kind: i32, part: i32, seed: i64) -> bool { let Some((w, d)) = Drill::open(kind as u8, part as usize, seed as u64) else { return false }; self.enter(w, 0); self.drill = Some(d); true }
+    /// Vérifie la consigne en cours ; renvoie l'état de l'exercice, ou vide si le simulateur est occupé.
+    #[func] fn drill_poll(&mut self) -> GString {
+        let Some(w) = self.peek(false) else { return GString::new() }; let mut w = w.lock().unwrap(); let Some(d) = &mut self.drill else { return GString::new() }; d.poll(&mut w); let (l, p) = (&lessons()[d.lesson], d.part());
+        js(json!({"step": d.step, "steps": p.steps.len(), "parts": l.parts.len(), "title": p.title, "text": d.step().map(|s| &s.text), "mark": d.mark(), "fail": d.fail, "view": d.view(&w), "plus": l.plus, "minus": l.minus}))
+    }
+    /// Joue la solution de la consigne ; renvoie les ordres donnés : unités, x, z.
+    #[func] fn drill_solve(&mut self) -> GString { let Some(w) = self.world.clone() else { return GString::from("[]") }; let l = self.drill.as_ref().map_or(vec![], |d| d.solve(&w.lock().unwrap())); let v: Vec<_> = l.iter().filter_map(|c| if let Cmd::Order { units, x, y, .. } = c { Some(json!([units, *x as f32 * F, *y as f32 * F])) } else { None }).collect(); if let Some(s) = &mut self.ses { for c in l { s.send(c); } } js(json!(v)) }
     /// À appeler après l'événement « start ».
     #[func] fn begin(&mut self) -> bool { let Some(s) = &mut self.ses else { return false }; let (Some(st), Some(m)) = (s.setup.clone(), s.map.clone()) else { return false }; self.me = s.player(); let w = s.world.take(); s.loaded(); self.rep = if w.is_some() { Replay::default() } else { Replay { ver: net::VERSION, setup: Some(st.clone()), map: m.clone(), turns: vec![], len: 0 } }; self.launch(w.unwrap_or_else(|| World::new(st, m))); true }
     #[func] fn save(&self, marks: PackedByteArray) -> PackedByteArray { let Some(w) = &self.world else { return PackedByteArray::new() }; PackedByteArray::from(postcard::to_stdvec(&Save { ver: net::VERSION, world: w.lock().unwrap().save(), marks: marks.to_vec(), me: self.me }).unwrap().as_slice()) }
-    #[func] fn load(&mut self, b: PackedByteArray) -> bool { let Some((s, w)) = open(&b) else { return false }; self.solo(GString::from("")); let q = self.ses.as_mut().unwrap(); q.map = Some(w.map.clone()); q.me = w.setup.players.get(s.me as usize).map_or(254, |p| p.start); q.begin(w.setup.clone()); q.poll(); q.loaded(); self.me = s.me; self.marks = s.marks; self.rep = Replay::default(); self.launch(w); true }
+    #[func] fn load(&mut self, b: PackedByteArray) -> bool { let Some((s, w)) = open(&b) else { return false }; self.enter(w, s.me); self.marks = s.marks; true }
     /// Ouvre une sauvegarde dans le salon LAN déjà hébergé.
     #[func] fn load_lan(&mut self, b: PackedByteArray) -> bool { let (Some((s, w)), Some(q)) = (open(&b), &mut self.ses) else { return false }; q.restore(w, s.me); self.marks = s.marks; true }
     #[func] fn saved_marks(&mut self) -> PackedByteArray { PackedByteArray::from(std::mem::take(&mut self.marks).as_slice()) }

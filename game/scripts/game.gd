@@ -16,6 +16,7 @@ var press := Vector2.INF; var rpress := Vector2.INF; var rground := Vector3.ZERO
 var ui := Control.new(); var box := Control.new(); var mm: Minimap; var cards := []; var log_box := VBoxContainer.new(); var chat := LineEdit.new(); var info := HBoxContainer.new(); var top := HBoxContainer.new(); var lab := {}; var veil: Control; var score: Control; var wait := Label.new(); var info_sig := ""; var bar_build: Button; var wheel := Wheel.new(); var rpick := {}; var rtime := 0.; var ready_box: VBoxContainer; var ready_btn: Button; var ready_txt: Label; var held := PackedFloat32Array(); var t_held := 0.; var hints := false; var take := PackedInt64Array(); var grab := false; var spin := 0.; var t_place := 0.; var t_auto := 0.; var n_auto := 0; var task := -1; var last_rout := -99.; var crew := HBoxContainer.new(); var troops := GridContainer.new(); var army := []; var face := 0; var tip := Tip.new(); var tip_key := ""; var tip_o := {}; var t_tip := 0.; var bar_solo: Button  # pose libre : troupe visée, saisie en cours, rotation
 
 func _init(m: Node, k: PackedByteArray) -> void: main = m; core = m.core; marks = k
+func drill() -> bool: return hud.get("mode", 0) == 2  # exercice d'entraînement : ni sauvegarde, ni replay
 func mine() -> bool: return hud.get("me", 255) < 8 and not core.watching()
 
 func _ready() -> void:
@@ -81,7 +82,7 @@ func _refresh() -> void:
 	lab.time.text = "%d:%02d" % [s / 60, s % 60] + ("" if hud.minutes == 0 else " / %d" % hud.minutes); lab.pop.text = ("%d / %d" % [hud.pop, hud.popmax] if hud.mode == 1 else str(int(hud.pop))) if me else str(int(hud.players.reduce(func(a, p): return a + p.pop, 0)))
 	if hud.mode == 1: for r in 2: lab[["supply", "fuel"][r]].text = str(int(hud.res[r])) + (" (%d)" % hud.funds[r] if int(hud.share) & 2 and hud.funds[r] != hud.res[r] else "")
 	_deploying()
-	lab.air.text = "—" if not me else ("%d s" % hud.air_in if hud.air_in > 0 else (tr("READY") if hud.mode == 1 else "×%d" % maxi(0, hud.air_left))); var own: int = hud.zones.filter(func(z): return z[3] == hud.team and me).size(); lab.zone.text = "%d / %d" % [own, hud.zones.size()]
+	lab.air.text = "—" if not me or drill() else ("%d s" % hud.air_in if hud.air_in > 0 else (tr("READY") if hud.mode == 1 else "×%d" % maxi(0, hud.air_left))); var own: int = hud.zones.filter(func(z): return z[3] == hud.team and me).size(); lab.zone.text = "%d / %d" % [own, hud.zones.size()]
 	if hud.hold[0] != 255 and hud.hold[1] > 0: lab.zone.text += "  %d s" % maxi(0, 180 - int(hud.hold[1]))
 	lab.zone.add_theme_color_override("font_color", App.INK if hud.hold[0] == 255 or hud.hold[1] == 0 else (Color("7ddc6a") if hud.hold[0] == hud.team else Color("ff6a4a")))
 	if hud.winner != 255 and not ended: _end()
@@ -124,10 +125,10 @@ func _info(men := 0) -> void:
 	elif army:
 		var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; info.add_child(v); v.add_child(App.text("K_ARMY", 18, App.GOLD, true)); v.add_child(App.text(tr("ARMY_N") % army.reduce(func(a, k): return a + k[1], 0), 14, App.DIM))
 	else: info.add_child(App.text("NO_SEL" if mine() else "SPECTATE", 16, App.DIM))
-func _pic(k: int, t: String, hp: float, s: int, f: Callable) -> Button:
+static func _pic(k: int, t: String, hp: float, s: int, f: Callable) -> Button:
 	var b := Tip.Btn.new("unit:%d" % k); b.custom_minimum_size = Vector2(s, s + 8); b.pressed.connect(f); var i := TextureRect.new(); i.texture = Icons.tex.get(k); i.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; i.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; i.set_anchors_preset(Control.PRESET_FULL_RECT); i.offset_bottom = -6; i.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(i)
 	var l := App.text(t, 15, Color.WHITE, true); l.position = Vector2(5, 1); l.add_theme_constant_override("outline_size", 4); l.add_theme_color_override("font_outline_color", Color.BLACK); b.add_child(l); var c := ColorRect.new(); _gauge(c, hp, s, Tip.health(hp) if t else App.GOLD); c.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(c); return b
-func _gauge(c: ColorRect, k: float, s: int, col: Color) -> void: c.color = col; c.position = Vector2(4, s + 1); c.size = Vector2((s - 8) * k, 4)
+static func _gauge(c: ColorRect, k: float, s: int, col: Color) -> void: c.color = col; c.position = Vector2(4, s + 1); c.size = Vector2((s - 8) * k, 4)
 func _keep(k: int) -> void:
 	if sel.is_empty(): _set_sel(core.of_kind(k), false); return
 	var l := core.gather(ANY, 1, k) as PackedInt64Array; var o := PackedInt64Array(); var other := Input.is_key_pressed(KEY_CTRL)
@@ -438,13 +439,14 @@ func _menu() -> void:
 	if veil: _close(); return
 	if _solo(): core.pause(true)
 	var v := _window("MENU"); v.add_child(App.button("RESUME", _close))
-	if not core.watching():
+	if drill(): v.add_child(App.button("TUTO_ALL", main.drills))
+	elif not core.watching():
 		if hosting(): v.add_child(App.button("SAVE", func(): _save(); _close()))
 		v.add_child(App.button("SAVE_REPLAY", func(): _replay(App.stamp()); _close()))
 	v.add_child(App.button("OPTIONS", func(): veil.hide(); var o := Options.new(); o.closed.connect(func(): o.queue_free(); veil.show()); ui.add_child(o)))
 	v.add_child(App.button("HELP", func(): veil.hide(); var o := Help.new(); o.closed.connect(func(): o.queue_free(); veil.show()); ui.add_child(o)))
-	if mine() and hud.alive and not ended: v.add_child(App.button("SURRENDER", func(): core.cmd("\"Surrender\""); _close()))
-	v.add_child(App.button("QUIT_MENU", func(): Snd.quiet(); if not core.watching(): _replay("dernière partie"); main.menu()))
+	if mine() and hud.alive and not ended and not drill(): v.add_child(App.button("SURRENDER", func(): core.cmd("\"Surrender\""); _close()))
+	v.add_child(App.button("QUIT_MENU", func(): Snd.quiet(); if not core.watching() and not drill(): _replay("dernière partie"); main.menu()))
 func hosting() -> bool: return JSON.parse_string(core.lobby()).get("host", false)
 ## Nouvel état reçu de l'hôte (relève ou resynchronisation) : même vue, même sol.
 func _resume() -> void:
@@ -452,14 +454,14 @@ func _resume() -> void:
 	main.game(m); var g: World3 = main.screen.w; g.dist = v[1]; g.yaw = v[2]; g.snap_cam(v[0])
 ## Sauvegarde automatique tournante, compressée hors du fil de rendu.
 func _autosave(dt: float) -> void:
-	if App.opt.auto == 0 or core.watching() or ended or not hud.get("begun", false) or frozen: return
+	if App.opt.auto == 0 or drill() or core.watching() or ended or not hud.get("begun", false) or frozen: return
 	t_auto += dt; if t_auto < App.opt.auto * 60. or not hosting(): return
 	t_auto = 0.; var b: PackedByteArray = core.save(w.marks_bytes()); var p := "user://saves/%s %d.sauv" % [tr("AUTOSAVE"), n_auto % AUTO + 1]; n_auto += 1; _written(); task = WorkerThreadPool.add_task(func(): App.write(p, b))
 func _written() -> void:
 	if task >= 0: WorkerThreadPool.wait_for_task_completion(task); task = -1
 func _exit_tree() -> void: _written()
 func _save() -> void:
-	if core.watching(): return
+	if drill() or core.watching(): return
 	var n: String = hud.players[int(hud.me)].name if hud.me < 8 else ""; var p := "user://saves/%s %s.sauv" % [App.clean(n), App.stamp()]; say(tr("SAVED") if App.write(p, core.save(w.marks_bytes())) else tr("SAVE_FAIL"), App.GOLD)
 func _replay(n: String) -> void: var b: PackedByteArray = core.replay(); if b: App.write("user://replays/%s.replay" % App.clean(n), b); say(tr("SAVED"), App.GOLD)
 func _score(on: bool) -> void:
