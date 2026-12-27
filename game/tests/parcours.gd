@@ -27,7 +27,7 @@ func _ready() -> void:
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if headless: get_window().size = Vector2i(1280, 720); App.opt.edge = false  # le curseur y reste en (0, 0)
 	await wait(1)
-	for p in ["menus", "armee", "recents", "base", "editeur", "lieu"]:
+	for p in ["menus", "armee", "recents", "base", "editeur", "boutons", "lieu"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
 	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
 func menus() -> void:
@@ -121,6 +121,43 @@ func editeur() -> void:
 		if t[1] == 29:
 			e._paint(g); ok(e.note.text == "" and not k.ed_can(20, g.x, g.z, 0., 5 | 2 << 4, 4), "basilique posée"); e.set_process(true); await wait(3); e.set_process(false); await shot("basilique"); e.last = Vector3.INF; e._ghost(g + Vector3(8, 0, 0)); await shot("apercu_refus"); k.ed_brush(5, g.x + 9, g.z + 9, 2., 0.); ok(k.ed_can(20, g.x, g.z, 0., 5 | 2 << 4, 4), "basilique effacée"); k.ed_refresh(); e.w.refresh_ground(); e.set_process(true); await wait(2); e.set_process(false)
 	e.set_process(true); e.last = Vector3.INF; e.tool = ["TOWN", 120, "quarters"]; e.opt.pick = 1; e._props(); e._paint(Vector3(96, 0, 96)); ok(e.note.text == "", "quartier posé"); e.tool = ["NATURE", 0]; e._paint(Vector3(90, 0, 40)); e._check(); ok(k.ed_check().is_empty(), "carte jouable : " + e.note.text); k.ed_refresh(); e.w.refresh_ground(); e.w.dist = 75.; await wait(3); await shot("editeur"); e._test(); ok(await until(func(): return main.screen is Game and tick() > 10, 30.), "essai de la carte"); DirAccess.remove_absolute("user://maps/Essai.rtsmap"); done = true
+## Vrai clic sur chaque commande visible sous `root` : bouton pressé, choix ouvert puis modifié, curseur déplacé. `skip` : textes des boutons à laisser.
+func press_all(root: Control, skip := []) -> void:
+	for id in root.find_children("*", "Control", true, false).map(func(c): return c.get_instance_id()):
+		var c := instance_from_id(id) as Control; if c == null or not c.is_visible_in_tree() or not (c is BaseButton or c is Slider) or c is BaseButton and (c.disabled or c.text in skip): continue
+		var what: String = "%s « %s »" % [c.get_class(), tr(c.text) if c is Button else ""]; await reveal(c)
+		var hit := [false]; var note := func(_v = null) -> void: hit[0] = true
+		if c is Slider: c.value_changed.connect(note); await tap(c.get_global_rect().position + c.size * Vector2(.9 if c.value < (c.min_value + c.max_value) / 2. else .1, .5))
+		elif c is OptionButton:
+			if c.item_count < 2: continue
+			c.item_selected.connect(note); await tap(c.get_global_rect().get_center(), 1); var m: PopupMenu = c.get_popup(); if not m.visible: ok(false, what + " : liste fermée"); continue
+			await tap(Vector2(m.position) + Vector2(m.size.x / 2., m.size.y * ((1 if c.selected == 0 else 0) + .5) / c.item_count)); if m.visible: m.hide()
+		else: c.pressed.connect(note); await tap(c.get_global_rect().get_center())
+		ok(hit[0], what)
+## Écran de création de carte, puis tous les boutons de l'éditeur, outil par outil.
+func boutons() -> void:
+	main.menu(); await until(func(): return main.screen.page != null); var m: Menu = main.screen; m._editor(); await wait(3); await press_all(m.page, ["GENERATE", "OSM_TITLE", "BLANK", "ED_LOAD", "BACK"])
+	for t in ["GENERATE", "OSM_TITLE", "BLANK", "ED_LOAD", "BACK"]:
+		main.menu(); await until(func(): return main.screen.page != null); m = main.screen; m._editor(); await wait(3); var old := m.page.get_instance_id(); await press(m.page, t); ok(await until(func(): return main.screen is Editor or main.screen.page.get_instance_id() != old, 30.), "création de carte : " + tr(t))
+		if t == "OSM_TITLE": await wait(2); await press_all(main.screen.page, ["OSM_SEARCH", "OSM_IMPORT", "BACK"])
+	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 128)); var e: Editor = main.screen; await wait(3)
+	await press_all(e.ui, ["ED_TEST", "QUIT_MENU"])
+	for t in [["BUILDINGS", 20, "HOUSE"], ["TOWN", 206, "industrie"], ["WORKS", 40, "BRIDGE"], ["NATURE", 0, "TREE0"], ["SOIL", 0, "GRASS"]]: e.tool = t; e._props(); await wait(2); print("-- ", t[2]); await press_all(e.props)
+	for c in Editor.T: for t in Editor.T[c]: await press(e.ui, "ED_" + t[0]); ok(e.tool == [c, t[1], t[0]], "outil choisi : " + tr("ED_" + t[0]))
+	ok(e.core.ed_add(100, 64., 64., 0., 0, 0), "zone posée"); await press(e.ui, "ED_TEST"); ok(await until(func(): return main.screen is Game, 30.), "essai de la carte")
+	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 128)); e = main.screen; await wait(3); await press(e.ui, "QUIT_MENU"); ok(await until(func(): return main.screen is Menu), "retour au menu"); DirAccess.remove_absolute("user://maps/Essai.rtsmap"); done = true
+## Amène une commande à l'écran dans sa liste défilante.
+func reveal(c: Control) -> void:
+	var up := c.get_parent()
+	while up and not up is ScrollContainer: up = up.get_parent()
+	if up: up.ensure_control_visible(c); await wait(2)
+## Vrai clic sur le bouton de ce texte.
+func press(root: Control, t: String) -> void:
+	for c: Button in root.find_children("*", "Button", true, false):
+		if c.text != t or not c.is_visible_in_tree(): continue
+		await reveal(c)
+		await tap(c.get_global_rect().get_center()); return
+	ok(false, "bouton absent : " + t)
 ## Import d'un lieu réel, services remplacés par un serveur HTTP local : aucune requête ne sort.
 func lieu() -> void:
 	ok(Place.coords("https://www.openstreetmap.org/#map=15/49.4400/1.0900").get("lon") == 1.09 and Place.coords("49.44, -1.09").get("lat") == 49.44 and Place.coords("Rouen").is_empty(), "coordonnées reconnues")
