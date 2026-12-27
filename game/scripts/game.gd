@@ -13,7 +13,7 @@ var main: Node; var core: Object; var w: World3; var marks: PackedByteArray
 var sel := PackedInt64Array(); var bld := 0; var groups := {}; var form := 0; var mode := ""; var ghost: Ghost; var flash := MeshInstance3D.new(); var rot := 0
 var hud := {}; var det := {}; var t_hud := 0.; var t_det := 0.; var frozen := false; var ended := false; var alert := Vector3.INF; var last_alert := -99.; var last_click := [0., "", -1]; var last_group := [0., -1]
 var press := Vector2.INF; var rpress := Vector2.INF; var rground := Vector3.ZERO; var lground := Vector3.ZERO; var pan := false; var over := false; var speed := 1.; var playing := false
-var ui := Control.new(); var box := Control.new(); var mm: Minimap; var cards := []; var log_box := VBoxContainer.new(); var chat := LineEdit.new(); var info := HBoxContainer.new(); var top := HBoxContainer.new(); var lab := {}; var veil: Control; var score: Control; var wait := Label.new(); var info_sig := ""; var bar_build: Button; var wheel := Wheel.new(); var rpick := {}; var rtime := 0.; var ready_box: VBoxContainer; var ready_btn: Button; var ready_txt: Label; var held := PackedFloat32Array(); var t_held := 0.; var hints := false; var take := PackedInt64Array(); var grab := false; var spin := 0.; var t_place := 0.; var t_auto := 0.; var n_auto := 0; var task := -1; var last_rout := -99.; var crew := HBoxContainer.new(); var crew_sig := ""; var face := 0; var tip := Tip.new(); var tip_key := ""; var tip_o := {}; var t_tip := 0.; var bar_solo: Button  # pose libre : troupe visée, saisie en cours, rotation
+var ui := Control.new(); var box := Control.new(); var mm: Minimap; var cards := []; var log_box := VBoxContainer.new(); var chat := LineEdit.new(); var info := HBoxContainer.new(); var top := HBoxContainer.new(); var lab := {}; var veil: Control; var score: Control; var wait := Label.new(); var info_sig := ""; var bar_build: Button; var wheel := Wheel.new(); var rpick := {}; var rtime := 0.; var ready_box: VBoxContainer; var ready_btn: Button; var ready_txt: Label; var held := PackedFloat32Array(); var t_held := 0.; var hints := false; var take := PackedInt64Array(); var grab := false; var spin := 0.; var t_place := 0.; var t_auto := 0.; var n_auto := 0; var task := -1; var last_rout := -99.; var crew := HBoxContainer.new(); var troops := GridContainer.new(); var army := []; var face := 0; var tip := Tip.new(); var tip_key := ""; var tip_o := {}; var t_tip := 0.; var bar_solo: Button  # pose libre : troupe visée, saisie en cours, rotation
 
 func _init(m: Node, k: PackedByteArray) -> void: main = m; core = m.core; marks = k
 func mine() -> bool: return hud.get("me", 255) < 8 and not core.watching()
@@ -34,7 +34,8 @@ func _build_ui() -> void:
 	top.add_child(App.button("MENU", _menu)); mm = Minimap.new(w); var mp := _panel(Control.PRESET_BOTTOM_LEFT, 6); var mv := HBoxContainer.new(); mp.add_child(mv); mv.add_child(mm); var tb := VBoxContainer.new(); mv.add_child(tb)
 	for r in [["turn", "rot_l", func(): w.yaw += PI / 4], ["north", "", func(): w.yaw = 0.; w.tilt = 0.], ["turn_r", "rot_r", func(): w.yaw -= PI / 4]]: var b := App.button("", r[2], 38); b.focus_mode = Control.FOCUS_NONE; b.tooltip_text = tr("TURN_TIP") + ("  [%s]" % App.label(r[1]) if r[1] else ""); var g := Glyph.new(r[0], 24); g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6); b.add_child(g); tb.add_child(b)
 	mm.go.connect(func(p): w.focus = p); mm.act.connect(func(p): if sel and mine(): _order(O.AMOVE if mode == "amove" else O.MOVE, p); mode = "")
-	var ip := _panel(Control.PRESET_CENTER_BOTTOM); var ir := HBoxContainer.new(); ip.add_child(ir); ir.add_child(crew); ir.add_child(info); crew.add_theme_constant_override("separation", 4); crew.size_flags_vertical = Control.SIZE_SHRINK_CENTER; info.custom_minimum_size = Vector2(470, 104); info.alignment = BoxContainer.ALIGNMENT_CENTER
+	var ip := _panel(Control.PRESET_CENTER_BOTTOM); var ir := HBoxContainer.new(); ip.add_child(ir); ir.add_child(crew); ir.add_child(troops); ir.add_child(info); troops.columns = 10; troops.size_flags_vertical = Control.SIZE_SHRINK_CENTER; for n in ["h_separation", "v_separation"]: troops.add_theme_constant_override(n, 4)
+	crew.add_theme_constant_override("separation", 4); crew.size_flags_vertical = Control.SIZE_SHRINK_CENTER; info.custom_minimum_size = Vector2(470, 104); info.alignment = BoxContainer.ALIGNMENT_CENTER
 	if not core.watching():
 		var cp := _panel(Control.PRESET_BOTTOM_RIGHT, 6); var v := VBoxContainer.new(); cp.add_child(v); var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 4); g.add_theme_constant_override("v_separation", 4)
 		bar_build = App.button("", func(): _build_menu()); bar_build.toggle_mode = true; bar_build.focus_mode = Control.FOCUS_NONE; v.add_child(bar_build); bar_solo = Tip.Btn.new("SOLO"); bar_solo.toggle_mode = true; bar_solo.custom_minimum_size.y = 34; bar_solo.pressed.connect(func(): _solo_mode(bar_solo.button_pressed)); v.add_child(bar_solo); _solo_mode(App.opt.solo)
@@ -87,16 +88,25 @@ func _refresh() -> void:
 	if score: _fill_score(score.get_meta("grid"))
 func _detail() -> void:
 	sel = core.alive(sel); det = JSON.parse_string(core.detail(sel, bld)); if bld and (det.get("b") == null or not (det.b.own or det.b.mine)): bld = 0
-	var men: Array = det.get("men", []); det.erase("men"); core.select(sel); _crew(men if bld == 0 else []); _info(men.size()); if cards: _cards()
+	var men: Array = det.get("men", []); det.erase("men"); army = det.get("army", []); det.erase("army"); if bld: men = []; army = []
+	core.select(sel); _crew(men); _troops([] if bld or men.size() > 1 else (det.get("kinds", []) if sel else army)); info.custom_minimum_size.x = 170 if crew.visible or troops.visible else 470; _info(men.size()); if cards: _cards()
+## Vignettes [clé, type d'unité, texte, santé], recréées seulement si leur liste change : un clic ou une infobulle survit aux rafraîchissements. Rend vrai si elles viennent d'être recréées.
+func _tiles(g: Container, l: Array, s: int, f: Callable) -> bool:
+	var k := str(l.map(func(e): return [e[0], e[1]]), s); g.visible = not l.is_empty(); var anew: bool = g.get_meta("k", "") != k
+	if anew: g.set_meta("k", k); for c in g.get_children(): g.remove_child(c); c.queue_free()
+	if anew: for e in l: g.add_child(_pic(e[1], " ", 1., s, f.bind(e[0])))
+	for i in l.size(): var b := g.get_child(i); b.get_child(1).text = l[i][2]; _gauge(b.get_child(2), l[i][3], s, Tip.health(l[i][3]))
+	return anew
 ## Escouade sélectionnée, homme par homme : un clic ne garde que lui, Maj l'ajoute ou le retire.
 func _crew(men: Array) -> void:
-	crew.visible = men.size() > 1; info.custom_minimum_size.x = 170 if crew.visible else 470; var sig := str(men.map(func(m): return m[0])) if crew.visible else ""
-	if sig != crew_sig:
-		crew_sig = sig; face = 0; for c in crew.get_children(): crew.remove_child(c); c.queue_free()
-		if crew.visible: for m in men: var id := int(m[0]); var b := _pic(int(m[1]), " ", 1., 50, func(): _set_sel(PackedInt64Array([id]), Input.is_key_pressed(KEY_SHIFT))); b.toggle_mode = true; b.mouse_entered.connect(func(): face = id); b.mouse_exited.connect(func(): if face == id: face = 0); crew.add_child(b)
-	if crew.visible: for i in men.size(): var b: Button = crew.get_child(i); b.set_pressed_no_signal(int(men[i][0]) in sel); b.modulate.a = 1. if b.button_pressed else .6; _gauge(b.get_child(2), men[i][2], 50, Tip.health(men[i][2]))
+	if _tiles(crew, men.map(func(m): return [int(m[0]), int(m[1]), " ", m[2]]) if men.size() > 1 else [], 50, func(id): _set_sel(PackedInt64Array([id]), Input.is_key_pressed(KEY_SHIFT))):
+		face = 0; for i in crew.get_child_count(): var b: Button = crew.get_child(i); var id := int(men[i][0]); b.toggle_mode = true; b.mouse_entered.connect(func(): face = id); b.mouse_exited.connect(func(): if face == id: face = 0)
+	for i in crew.get_child_count(): var b: Button = crew.get_child(i); b.set_pressed_no_signal(int(men[i][0]) in sel); b.modulate.a = 1. if b.button_pressed else .6
+## Types d'unités de la sélection ou, sans sélection, de toute l'armée : effectif et santé moyenne. Un clic ne garde que ce type.
+func _troops(l: Array) -> void:
+	_tiles(troops, l.map(func(k): return [int(k[0]), int(k[0]), str(int(k[1])), k[2]]), 66 if l.size() < 8 else 50, _keep)
 func _info(men := 0) -> void:
-	var sig := JSON.stringify([det, App.opt.lang, men]); if sig == info_sig: return
+	var sig := JSON.stringify([det, App.opt.lang, men, army.map(func(k): return k[1])]); if sig == info_sig: return
 	info_sig = sig; for c in info.get_children(): c.queue_free()
 	if det.get("b") != null:
 		var b: Dictionary = det.b; var v := VBoxContainer.new(); info.add_child(v); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(App.text("B_" + Rules.builds[int(b.def)].id if b.def != 255 else "HELD", 20, App.GOLD, true)); v.add_child(App.text(tr("INTEGRITY") + " %d %%" % b.hp if b.done >= 1. else tr("BUILDING") + " %d %%" % (b.done * 100), 15, App.DIM)); if b.cap > 0: v.add_child(App.text(tr("INSIDE") + " %d / %d" % [b.inside, b.cap], 15, Color("7fb8ea") if b.inside else App.DIM))
@@ -105,20 +115,21 @@ func _info(men := 0) -> void:
 			for i in b.queue.size(): h.add_child(_pic(int(b.queue[i]), "", b.prog if i == 0 else 0., 52, func(): core.cmd(JSON.stringify({"Cancel": {"b": bld}}))))
 		return
 	if det.get("kinds"):
-		var g := GridContainer.new(); g.visible = men < 2; g.columns = 10; g.size_flags_vertical = Control.SIZE_SHRINK_CENTER; info.add_child(g); for n in ["h_separation", "v_separation"]: g.add_theme_constant_override(n, 4)
-		for k in det.kinds: g.add_child(_pic(int(k[0]), str(int(k[1])), k[2], 66 if det.kinds.size() < 8 else 50, _keep.bind(int(k[0]))))
 		var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; info.add_child(v)
 		if det.kinds.size() == 1: v.add_child(App.text("U_" + Rules.units[int(det.kinds[0][0])].id, 18, App.GOLD, true))
 		if men > sel.size(): v.add_child(App.text(tr("ONE_OF") % [sel.size(), men], 14, Tip.SIDE[0]))
 		for r in [["SUPP", det.supp, det.supp > 25], ["COVER", det.cover, det.cover > 10], ["INSIDE", det.inside, det.inside > 0], ["MINES", det.mines, det.mines > 0], ["MORALE", det.mor, det.mor < 75], ["ROUTED", det.rout, det.rout > 0], ["MUTED", det.mute, det.mute > 0]]:
 			if r[2]: v.add_child(App.text(tr(r[0]) + " %d" % r[1], 14, Color("ff9a6a") if r[0] in ["SUPP", "MORALE", "ROUTED"] else App.DIM))
 		if det.cap > 0: v.add_child(App.text(tr("CARGO") + " %d / %d" % [det.cargo, det.cap], 14, App.DIM))
+	elif army:
+		var v := VBoxContainer.new(); v.alignment = BoxContainer.ALIGNMENT_CENTER; info.add_child(v); v.add_child(App.text("K_ARMY", 18, App.GOLD, true)); v.add_child(App.text(tr("ARMY_N") % army.reduce(func(a, k): return a + k[1], 0), 14, App.DIM))
 	else: info.add_child(App.text("NO_SEL" if mine() else "SPECTATE", 16, App.DIM))
 func _pic(k: int, t: String, hp: float, s: int, f: Callable) -> Button:
 	var b := Tip.Btn.new("unit:%d" % k); b.custom_minimum_size = Vector2(s, s + 8); b.pressed.connect(f); var i := TextureRect.new(); i.texture = Icons.tex.get(k); i.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; i.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; i.set_anchors_preset(Control.PRESET_FULL_RECT); i.offset_bottom = -6; i.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(i)
 	var l := App.text(t, 15, Color.WHITE, true); l.position = Vector2(5, 1); l.add_theme_constant_override("outline_size", 4); l.add_theme_color_override("font_outline_color", Color.BLACK); b.add_child(l); var c := ColorRect.new(); _gauge(c, hp, s, Tip.health(hp) if t else App.GOLD); c.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(c); return b
 func _gauge(c: ColorRect, k: float, s: int, col: Color) -> void: c.color = col; c.position = Vector2(4, s + 1); c.size = Vector2((s - 8) * k, 4)
 func _keep(k: int) -> void:
+	if sel.is_empty(): _set_sel(core.of_kind(k), false); return
 	var l := core.gather(ANY, 1, k) as PackedInt64Array; var o := PackedInt64Array(); var other := Input.is_key_pressed(KEY_CTRL)
 	for i in sel:
 		if (i in l) != other: o.append(i)

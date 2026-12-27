@@ -86,24 +86,24 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 	for n: String in names():
 		if n.begins_with("grass"): continue
 		var ms: Array = mesh(n)[0]; var unit := not rig(n).is_empty() or n.begins_with("mortar") or n.begins_with("hmg"); var d := []
-		if n.begins_with("tree"): d = [85., 190., 700.]
+		if n.begins_with("tree"): d = [85., 190., World3.END]
 		elif n in ["mine", "grenade", "bomb"]: d = [140., 140.]
-		elif unit: d = [90., 200., 600.] if rig(n).is_empty() or rig(n)[0] in ["foot", "horse"] else [130., 260., 600.]
+		elif unit: d = [90., 200., World3.END] if rig(n).is_empty() or rig(n)[0] in ["foot", "horse"] else [130., 260., World3.END]
 		elif n.begins_with("sign"): d = [260.]
 		else:
-			d = [95., 240., 700.] if ms.size() > 2 else [95., 170., 700.]
+			d = [95., 240., World3.END] if ms.size() > 2 else [95., 170., World3.END]
 			if ms.size() == 2: ms = ms + [far(ms[1])]
 		_add(core, root, n, ms, d.map(func(v): return v * detail if v < 500. else v), func(l): return material(n, mini(l, mesh(n)[0].size() - 1)), ms[0].get_aabb().size.length())
 	var q := QuadMesh.new(); q.size = Vector2(2, 2)
 	var fl := PlaneMesh.new(); fl.size = Vector2(1.5, .95); fl.subdivide_width = 10; fl.orientation = PlaneMesh.FACE_Z; fl.center_offset = Vector3(.78, 2.95, 0)
 	var ch := BoxMesh.new(); ch.size = Vector3(.24, .16, .2); var dc := SphereMesh.new(); dc.radius = .11; dc.height = .19; dc.radial_segments = 6; dc.rings = 3
 	var rg := PlaneMesh.new(); rg.size = Vector2(2, 2)
-	_add(core, root, "flag", [fl], [400.], func(_l): return smat("flag"), 4.)
+	_add(core, root, "flag", [fl], [World3.END], func(_l): return smat("flag"), 4.)
 	_add(core, root, "chunk_b", [ch], [140.], func(_l): return smat("chunk"), 1.)
 	_add(core, root, "chunk_d", [dc], [140.], func(_l): return smat("chunk", {"base": Vector3(.17, .1, .05)}), 1.)
-	_add(core, root, "ring", [rg], [500.], func(_l): return smat("overlay", {"kind": 0}), 1., 1)
-	_add(core, root, "spr", [q], [900.], func(_l): return smat("sprite", {"smoke": tex("smoke"), "boom": tex("boom")}), 1., 2)
-	_add(core, root, "bar", [q], [900.], func(_l): return smat("overlay", {"kind": 1}), 1., 3)
+	_add(core, root, "ring", [rg], [World3.END], func(_l): return smat("overlay", {"kind": 0}), 1., 1)
+	_add(core, root, "spr", [q], [World3.END], func(_l): return smat("sprite", {"smoke": tex("smoke"), "boom": tex("boom")}), 1., 2)
+	_add(core, root, "bar", [q], [World3.END], func(_l): return smat("overlay", {"kind": 1}), 1., 3)
 
 static func _add(core: Object, root: Node, n: String, ms: Array, d: Array, mat: Callable, radius: float, overlay := 0) -> void:
 	var mms: Array[MultiMeshInstance3D] = []

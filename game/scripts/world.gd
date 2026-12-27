@@ -2,7 +2,8 @@ class_name World3
 extends Node3D
 ## Rendu du champ de bataille : relief, eau, herbe, lumière, brouillard de guerre, traces persistantes, caméra.
 const CH := 32
-const FAR := 350.  # recul maximal de la caméra
+const FAR := 700.  # recul maximal de la caméra
+const END := FAR * 2.3  # portée d'affichage : couvre les coins de l'image en 21:9 au recul maximal
 var core: Object
 var size := Vector2i.ZERO
 var cam := Camera3D.new()
@@ -31,7 +32,7 @@ class Stamps extends Node2D:
 func _init(c: Object) -> void: core = c
 
 func _ready() -> void:
-	add_child(land); add_child(cam); cam.fov = 34; cam.near = .5; cam.far = 1200; lens.layer = -1; var r := ColorRect.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.mouse_filter = Control.MOUSE_FILTER_IGNORE; r.material = Assets.smat("tilt"); lens.add_child(r); add_child(lens)
+	add_child(land); add_child(cam); cam.fov = 34; cam.near = .5; cam.far = END * 1.5; lens.layer = -1; var r := ColorRect.new(); r.set_anchors_preset(Control.PRESET_FULL_RECT); r.mouse_filter = Control.MOUSE_FILTER_IGNORE; r.material = Assets.smat("tilt"); lens.add_child(r); add_child(lens)
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
 	env.background_mode = Environment.BG_COLOR; env.background_color = Color("2b211a"); env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_sky_contribution = 1.; env.ambient_light_energy = .75
 	var sky := Sky.new(); var sm := ProceduralSkyMaterial.new(); sm.sky_top_color = Color("7f9bc0"); sm.sky_horizon_color = Color("e0cdb0"); sm.ground_bottom_color = Color("5a4630"); sm.ground_horizon_color = Color("b59a78"); sm.sun_angle_max = 20.; sky.sky_material = sm; sky.radiance_size = Sky.RADIANCE_SIZE_128; env.sky = sky; env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
@@ -133,6 +134,8 @@ func frame(dt: float, evs: Array) -> void:
 ## Cascades d'ombre calées sur la bande de terrain réellement vue : ni coupure au loin, ni résolution perdue devant la caméra.
 func _shade(pitch: float) -> void:
 	var half := deg_to_rad(cam.fov / 2.); var s := _dist * sin(pitch); var near := s / sin(minf(pitch + half, PI / 2)); var far := s / sin(maxf(pitch - half, .16)) * 1.12 + 14.; far = pow(1.12, ceilf(log(far) / log(1.12)))
+	# vue de haut : la profondeur varie peu, une seule cascade suffit et chaque objet n'est dessiné qu'une fois dans les ombres
+	if _dist > 130. or _dist < 110.: var one := DirectionalLight3D.SHADOW_ORTHOGONAL if _dist > 120. else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS; if sun.directional_shadow_mode != one: sun.directional_shadow_mode = one
 	if far != _reach: _reach = far; sun.directional_shadow_max_distance = far; sun.directional_shadow_split_1 = clampf((near * .8 + far) / 2. / far, .2, .8)
 func snap_cam(p: Vector3) -> void: _ground = maxf(0., core.ground_y(p.x, p.z)); focus = p; _focus = p; _dist = dist; _yaw = yaw
 

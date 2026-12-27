@@ -40,7 +40,7 @@ func pose(g: Game) -> void:
 func _btn(p: Vector2, down: bool, b := MOUSE_BUTTON_LEFT) -> InputEventMouseButton: var e := InputEventMouseButton.new(); e.button_index = b; e.pressed = down; e.position = p; return e
 func armee() -> void:
 	var g := await begin(0, 1); await shot("depart"); var all: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); ok(all.size() > 100, "armée : %d unités" % all.size()); g._set_sel(PackedInt64Array([all[0]]), false); var one := g.sel.size(); g._set_sel(g.core.squad_of(g.sel), false); ok(g.sel.size() > one, "escouade complétée : %d" % g.sel.size())
-	await solo(g)
+	await solo(g); troupes(g, all)
 	var r := g.w.get_viewport().get_visible_rect(); click(r.size * .2, MOUSE_BUTTON_LEFT, r.size * .8); ok(g.sel.size() > 5, "cadre de sélection : %d" % g.sel.size()); await shot("selection")
 	g._set_sel(all, false); var c0: Vector3 = g.core.centroid(all); var goal := Vector3(g.w.size.x / 2., 0, g.w.size.y / 2.); g.rpick = {"t": "none"}; g._wheel(r.size / 2., goal); ok(g.wheel.visible and g.wheel.items.size() > 8, "roue d'actions : %d entrées" % g.wheel.items.size()); g.wheel.t = 1.; await shot("roue"); g.wheel.hit = 1; g._wheel_done(); var t := tick(); Bench.skip(g.core, g.w, t + 100); ok(g.core.centroid(all).distance_to(c0) > 3., "l'armée avance de %.1f m" % g.core.centroid(all).distance_to(c0))
 	for k in [KEY_Z, KEY_X, KEY_C, KEY_E, KEY_R]: var e := InputEventKey.new(); e.physical_keycode = k; e.pressed = true; g._unhandled_input(e)
@@ -56,6 +56,11 @@ func armee() -> void:
 	var t1 := tick(); g._save(); var f: String = App.files("user://saves", ".sauv").reduce(func(a, b): return b if a == "" or FileAccess.get_modified_time(b) >= FileAccess.get_modified_time(a) else a, ""); g._replay("test"); await wait(3); main.menu(); await wait(2)
 	var s := App.read(f); ok(s.size() > 1000, "sauvegarde %d Ko" % (s.size() / 1024)); ok(main.core.load(s), "rechargement"); main.game(main.core.saved_marks()); ok(await until(func(): return tick() > t1 + 10, 20.), "reprise au tick %d" % tick()); await wait(2); await shot("recharge"); DirAccess.remove_absolute(f)
 	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); Bench.skip(main.core, main.screen.w, 220); ok(tick() > 200, "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true
+## Barre du bas sans sélection : toute l'armée par type, dont un clic prend toutes les unités.
+func troupes(g: Game, all: PackedInt64Array) -> void:
+	g._set_sel(PackedInt64Array(), false); ok(g.troops.visible and g.army.reduce(func(a, k): return a + k[1], 0) == all.size() and g.troops.get_child_count() == g.army.size() and not g.crew.visible, "armée dans la barre : %d types" % g.army.size())
+	ok(g.army.all(func(k): return k[2] > 0. and k[2] <= 1.) and g.cards.all(func(c): return c.f in ["", "air", "detonate"]), "santé moyenne, aucun ordre actif"); var b: Button = g.troops.get_child(0); g._detail(); ok(g.troops.get_child(0) == b, "vignettes conservées")
+	var n := int(g.army[0][1]); b.pressed.emit(); ok(g.sel.size() == n, "type choisi : %d" % g.sel.size()); g._set_sel(PackedInt64Array([all[0]]), false); g._set_sel(g.core.squad_of(g.sel), false)
 ## Sélection soldat par soldat, ordre à un seul homme, fiches de survol et recul maximal.
 func solo(g: Game) -> void:
 	var u := g.sel; g._detail(); ok(g.crew.get_child_count() == u.size(), "portraits : %d" % g.crew.get_child_count()); g.crew.get_child(1).pressed.emit(); ok(g.sel.size() == 1 and g.crew.get_child_count() == u.size(), "un seul soldat par son portrait")
