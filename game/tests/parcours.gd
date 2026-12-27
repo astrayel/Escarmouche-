@@ -11,12 +11,21 @@ func until(f: Callable, s := 40.) -> bool:
 func tick() -> int: return int(JSON.parse_string(main.core.hud()).get("tick", 0))
 func click(p: Vector2, b := MOUSE_BUTTON_LEFT, to := Vector2.INF) -> void:
 	for d in [true, false]: var e := InputEventMouseButton.new(); e.button_index = b; e.pressed = d; e.position = p if d or to == Vector2.INF else to; main.screen._unhandled_input(e)
+var headless := DisplayServer.get_name() == "headless"
+## Souris et clavier réels, par la file d'entrées du moteur : passe par l'interface, `_unhandled_input` et `_process`, comme chez le joueur.
+func mouse(p: Vector2) -> void:
+	var e := InputEventMouseMotion.new(); e.position = get_window().get_final_transform() * p; Input.warp_mouse(e.position); Input.parse_input_event(e); await wait(3)
+func tap(p: Vector2, frames := 3) -> void:
+	await mouse(p)
+	for d in [true, false]: var e := _btn(get_window().get_final_transform() * p, d); Input.parse_input_event(e); await wait(frames)
+func hold(a: String, frames := 6) -> void:
+	for d in [true, false]: var e := InputEventKey.new(); e.physical_keycode = App.key(a); e.pressed = d; Input.parse_input_event(e); await wait(frames)
 func at(g: Game, p: Vector3) -> Vector2: return g.w.cam.unproject_position(Vector3(p.x, g.core.ground_y(p.x, p.z), p.z))
 func _ready() -> void:
 	for u in OS.get_cmdline_user_args():
 		if u.begins_with("photos="): dir = u.trim_prefix("photos="); RenderingServer.render_loop_enabled = false
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
-	if DisplayServer.get_name() == "headless": get_window().size = Vector2i(1280, 720)
+	if headless: get_window().size = Vector2i(1280, 720); App.opt.edge = false  # le curseur y reste en (0, 0)
 	await wait(1)
 	for p in ["menus", "armee", "recents", "base", "editeur", "lieu"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
@@ -67,7 +76,7 @@ func solo(g: Game) -> void:
 	for q in hits: var x := {}; await until(func(): x.assign(Tip.world(g, q)); return not x.has("busy"), 5.); if x: seen[x.title] = x.pills[0][0]
 	print("fiches ", seen); ok(["CAT_building", "CAT_ground"].all(func(k): return tr(k) in seen.values()) and seen.keys().all(func(n): return n != "" and "_" not in n), "fiches du terrain : %d" % seen.size())
 	for k in ["O_amove|Q", "unit:3", "B_hq", "SOLO|L", "D_wire"]: var n := Tip.of(k); ok(n.get_child_count() > 0 and Tip.title(k) != k, "infobulle " + Tip.title(k)); n.free()
-	g._dist(9.); ok(g.w.dist == World3.FAR, "recul maximal : %d m" % g.w.dist); g.w.dist = 45.
+	g.w.zoom(9.); ok(g.w.dist == World3.FAR, "recul maximal : %d m" % g.w.dist); g.w.dist = 45.
 ## Ordres récents, sauvegarde automatique, entraînement.
 func recents() -> void:
 	var g := await begin(0, 1, 200); var k := func(n: int) -> PackedInt64Array: return PackedInt64Array(Array(g.core.gather(Game.ANY, 2, 0)).filter(func(i): var d: Array = JSON.parse_string(g.core.detail(PackedInt64Array([i]), 0)).kinds; return d.size() > 0 and d[0][0] == n))
@@ -88,6 +97,7 @@ func base() -> void:
 	ok(put != Vector3.INF, "emplacement trouvé"); g.core.cmd(JSON.stringify({"Build": {"def": 1, "x": put.x, "y": put.z, "rot": 0}})); Bench.skip(g.core, g.w, tick() + 600); g._refresh(); ok(g.hud.own.size() > 1 and g.hud.own[1][2], "caserne construite")
 	var a: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); var c: Vector3 = g.core.centroid(a); g.lground = c + Vector3(3, 0, 6); g.mode = "def:0"; for p in g._line(c + Vector3(15, 0, 6)): g.core.cmd(JSON.stringify({"Defense": {"k": 0, "x": p[0].x, "y": p[0].z, "rot": 0}}))
 	var free := range(900).map(func(i): return h + Vector3(i % 30 * 3 - 45, 0, i / 30 * 3 - 45)).filter(func(p): return g.core.can_place(3, p.x, p.z, 1)); ok(not free.is_empty(), "place pour une usine"); g.w.dist = 60.; g.w.snap_cam(free[0]); await wait(3); g.set_process(false)
+	g.set_process(true); g.core.set_speed(1.); g._refresh(); var own: int = g.hud.own.size(); g.mode = "build:3"; g.rot = 0; await mouse(at(g, free[0])); await hold("rot_l"); ok((g.ghost.visible or headless) and g.rot == 1, "touche de rotation pendant la pose"); await tap(at(g, free[0])); ok(await until(func(): g._refresh(); return g.hud.own.size() == own + 1, 10.), "usine posée au clic"); g.set_process(false)
 	for m in ["build:3", "def:1"]:
 		g.mode = m; g.rot = 0; var e := InputEventKey.new(); e.physical_keycode = App.key("rot_l"); e.pressed = true; g._key(e); g._ghost(at(g, free[0])); ok(g.rot == 1 and g.ghost.visible and not g.ghost.empty() and g.mode == m, "aperçu et rotation de " + m); await shot("apercu_" + m.get_slice(":", 0))
 	g.set_process(true)
@@ -95,11 +105,16 @@ func base() -> void:
 func editeur() -> void:
 	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 128)); var e: Editor = main.screen; await wait(3); var k: Object = main.core; for i in 6: k.ed_brush(0, 40, 40, 14, 40)
 	k.ed_brush(4, 64, 20, 9, 3); ok(k.ed_add(20, 64, 90, 0., 5 | 2 << 4, 4), "maison posée"); ok(not k.ed_add(20, 65, 90, 0., 5 | 2 << 4, 4), "superposition refusée"); e.tool = ["TOWN", 208, "scierie"]; ok(e._models().size() > 3, "catalogue : %d scieries" % e._models().size()); e._paint(Vector3(100, 0, 100)); ok(e.note.text == "", "scierie posée"); e.last = Vector3.INF; e.tool = ["TOWN", 120, "quarters"]; for i in e._models().size(): e.opt.pick = i; e._props()
-	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 192)); e = main.screen; await wait(3); e.w.dist = 110.; e.w.snap_cam(Vector3(62, 0, 62)); await wait(2); e.set_process(false)  # la souris ne déplace plus l'aperçu
+	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 192)); e = main.screen; await wait(3); e.w.dist = 60.; e.w.snap_cam(Vector3(60, 0, 60)); await wait(3)
+	for t in [["BUILDINGS", 20, "HOUSE"], ["TOWN", 206, "industrie"], ["WORKS", 40, "BRIDGE"], ["RULES", 110, "START"]]:
+		e.tool = t; e._props(); var n: int = k.ed_bytes().size(); await tap(e.w.cam.unproject_position(Vector3(60, 0, 60))); ok(k.ed_bytes().size() > n and e.note.text == "", "posé au clic : " + t[2]); e._undo(); ok(k.ed_bytes().size() == n, "annulé : " + t[2])
+	e.tool = ["BUILDINGS", 20, "HOUSE"]; e.rot = 0.; e._props(); await hold("rot_l"); ok(e.rot > 0. and e.w.yaw == 0., "éditeur : rotation de l'élément"); e.tool = ["RELIEF", 0]; e._props(); await hold("rot_l"); ok(e.w.yaw > 0., "éditeur : rotation de la vue"); await hold("north"); ok(e.w.yaw == 0., "éditeur : vue au nord")
+	App.opt.keys = {"right": KEY_D, "zoom_out": KEY_KP_SUBTRACT}; var x: float = e.w.focus.x; await hold("right"); ok(e.w.focus.x > x, "éditeur : touche de défilement reconfigurée"); var far: float = e.w.dist; await hold("zoom_out"); ok(e.w.dist > far, "éditeur : touche de recul reconfigurée"); e.name_ed.grab_focus(); x = e.w.focus.x; await hold("right"); ok(e.w.focus.x == x, "éditeur : saisie du nom sans défilement"); e.name_ed.release_focus(); e.name_ed.text = "Essai"; App.opt.keys = {}
+	e.w.dist = 110.; e.w.snap_cam(Vector3(62, 0, 62)); await wait(2); e.set_process(false)  # la souris ne déplace plus l'aperçu
 	for t in [["BUILDINGS", 29, "BASILICA", 2], ["TOWN", 206, "industrie", 1], ["WORKS", 40, "BRIDGE", 1], ["WORKS", 10, "WIRE", 1], ["TOWN", 120, "quarters", 1]]:
-		e.tool = t.slice(0, 3); e.rot = 0.; e._turn(0); e._props(); e._turn(t[3]); var g := Vector3(60, 0, 58); e.brush.visible = true; e.laid = Vector3.INF; e._ghost(g); ok(not e.ghost.empty() and not e.brush.visible and e.rot > 0., "aperçu : %s à %s" % [t[2], e.cap.text]); await shot("apercu_" + t[2])
+		e.tool = t.slice(0, 3); e.rot = 0.; e._turn(0); e._props(); e._turn(t[3]); var g := Vector3(60, 0, 58); e.laid = Vector3.INF; e._ghost(g); ok(not e.ghost.empty() and not e.brush.visible and e.rot > 0., "aperçu : %s à %s" % [t[2], e.cap.text]); await shot("apercu_" + t[2])
 		if t[1] == 29:
-			e._paint(g); ok(e.note.text == "" and not k.ed_can(20, g.x, g.z, 0., 5 | 2 << 4, 4), "basilique posée"); e.set_process(true); await wait(3); e.set_process(false); await shot("basilique"); e.last = Vector3.INF; e.brush.visible = true; e._ghost(g + Vector3(8, 0, 0)); await shot("apercu_refus"); k.ed_brush(5, g.x + 9, g.z + 9, 2., 0.); ok(k.ed_can(20, g.x, g.z, 0., 5 | 2 << 4, 4), "basilique effacée"); k.ed_refresh(); e.w.refresh_ground(); e.set_process(true); await wait(2); e.set_process(false)
+			e._paint(g); ok(e.note.text == "" and not k.ed_can(20, g.x, g.z, 0., 5 | 2 << 4, 4), "basilique posée"); e.set_process(true); await wait(3); e.set_process(false); await shot("basilique"); e.last = Vector3.INF; e._ghost(g + Vector3(8, 0, 0)); await shot("apercu_refus"); k.ed_brush(5, g.x + 9, g.z + 9, 2., 0.); ok(k.ed_can(20, g.x, g.z, 0., 5 | 2 << 4, 4), "basilique effacée"); k.ed_refresh(); e.w.refresh_ground(); e.set_process(true); await wait(2); e.set_process(false)
 	e.set_process(true); e.last = Vector3.INF; e.tool = ["TOWN", 120, "quarters"]; e.opt.pick = 1; e._props(); e._paint(Vector3(96, 0, 96)); ok(e.note.text == "", "quartier posé"); e.tool = ["NATURE", 0]; e._paint(Vector3(90, 0, 40)); e._check(); ok(k.ed_check().is_empty(), "carte jouable : " + e.note.text); k.ed_refresh(); e.w.refresh_ground(); e.w.dist = 75.; await wait(3); await shot("editeur"); e._test(); ok(await until(func(): return main.screen is Game and tick() > 10, 30.), "essai de la carte"); DirAccess.remove_absolute("user://maps/Essai.rtsmap"); done = true
 ## Import d'un lieu réel, services remplacés par un serveur HTTP local : aucune requête ne sort.
 func lieu() -> void:

@@ -294,7 +294,7 @@ SKIN5|Bois|Wood
 ROOF0|Tuiles|Tiles
 ROOF1|Ardoise|Slate
 ROOF2|Tôle|Iron
-ED_TIP|Pivoter : Maj + molette, [{rl}] ou [{rr}]\nClic droit : déplacer la vue\nCtrl+Z : annuler|Rotate: Shift + wheel, [{rl}] or [{rr}]\nRight drag: move view\nCtrl+Z: undo
+ED_TIP|Pivoter : Maj + molette, [{rl}] ou [{rr}]\nVue : touches et souris de la bataille (Options > Touches), ou clic droit\nCtrl+Z : annuler, [{s}] : enregistrer|Rotate: Shift + wheel, [{rl}] or [{rr}]\nView: same keys and mouse as in battle (Options > Keys), or right drag\nCtrl+Z: undo, [{s}]: save
 ED_UNDO|Annuler|Undo
 ED_CHECK|Vérifier|Check
 ED_TEST|Tester contre l'IA|Test vs AI

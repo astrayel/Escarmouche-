@@ -256,14 +256,8 @@ func _cursor(p: Dictionary) -> void:
 
 func _scroll(dt: float) -> void:
 	if chat.visible or veil: return
-	var v := Vector2(int(Input.is_physical_key_pressed(App.key("right"))) - int(Input.is_physical_key_pressed(App.key("left"))), int(Input.is_physical_key_pressed(App.key("down"))) - int(Input.is_physical_key_pressed(App.key("up")))); var win := get_window()
-	if App.opt.edge and win.has_focus() and press == Vector2.INF:
-		var m := win.get_mouse_position(); var s := win.get_visible_rect().size
-		if Rect2(Vector2(-2, -2), s + Vector2(4, 4)).has_point(m): v += Vector2(int(m.x > s.x - 4) - int(m.x < 4), int(m.y > s.y - 4) - int(m.y < 4))
-	if not placing(): w.yaw += (int(Input.is_physical_key_pressed(App.key("rot_l"))) - int(Input.is_physical_key_pressed(App.key("rot_r")))) * dt * 1.8
-	_dist((int(Input.is_physical_key_pressed(App.key("zoom_out"))) - int(Input.is_physical_key_pressed(App.key("zoom_in")))) * dt * 1.6)
-	if v: var d: Vector2 = v.normalized() * dt * (12. + w.dist * .95) * App.opt.scroll; w.focus += Vector3(d.x, 0, d.y).rotated(Vector3.UP, w.yaw)
-func ground(p: Vector2) -> Vector3: return core.hit_ground(w.cam.project_ray_origin(p), w.cam.project_ray_normal(p))
+	w.steer(dt, not placing(), press == Vector2.INF)
+func ground(p: Vector2) -> Vector3: return w.ground(p)
 func ok(p: Vector3) -> bool: return p.y > -100.
 func planes(r: Rect2) -> Array[Plane]:
 	var o := w.cam.global_position; var c := w.cam.project_ray_normal(r.get_center()); var d := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)].map(func(p): return w.cam.project_ray_normal(p)); var out: Array[Plane] = []
@@ -281,8 +275,7 @@ func _flash(p: Vector3, c: Color) -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
-		if pan and e.shift_pressed: w.focus += Vector3(-e.relative.x, 0, -e.relative.y).rotated(Vector3.UP, w.yaw) * w.dist * .0011
-		elif pan: w.yaw -= e.relative.x * .005; w.tilt = clampf(w.tilt + e.relative.y * .12, -14., 16.)
+		if pan: w.drag(e, e.shift_pressed)
 	elif e is InputEventMouseButton:
 		match e.button_index:
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN: if e.pressed: _zoom(e)
@@ -295,12 +288,10 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed: _key(e)
 ## Une construction ou un obstacle attend sa place.
 func placing() -> bool: return mode.begins_with("build") or mode.begins_with("def")
-func _dist(k: float) -> void: w.dist = clampf(w.dist * exp(k), 10., World3.FAR)
 func _zoom(e: InputEventMouseButton) -> void:
 	if grab: spin += PI / 12 * (1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1); t_place = 0.; return
 	if placing(): rot += 1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1; return
-	if e.ctrl_pressed: w.yaw += PI / 12 * (1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1); return
-	var a := ground(e.position); _dist(-.14 if e.button_index == MOUSE_BUTTON_WHEEL_UP else .14); if ok(a) and e.button_index == MOUSE_BUTTON_WHEEL_UP: w.focus = w.focus.lerp(Vector3(a.x, 0, a.z), .12)
+	w.wheel(e)
 func _left(e: InputEventMouseButton) -> void:
 	if wheel.visible:
 		if not e.pressed: _wheel_done()
@@ -416,7 +407,6 @@ func _key(e: InputEventKey) -> void:
 		"army": _set_sel(core.gather(ANY, 2, 0), false)
 		"event": if alert != Vector3.INF: w.focus = alert
 		"home": w.focus = core.home()
-		"north": w.yaw = 0.; w.tilt = 0.
 		"ready": if ready_btn.is_visible_in_tree(): ready_btn.pressed.emit()
 		"pause":
 			if core.watching(): frozen = not frozen
@@ -424,8 +414,7 @@ func _key(e: InputEventKey) -> void:
 		"score": _score(score == null)
 		"chat": chat.show(); chat.grab_focus()
 		"save": _save()
-		"hide": ui.visible = not ui.visible
-		"shot": var p := "user://captures/%s.png" % App.stamp(); get_viewport().get_texture().get_image().save_png(p); say(ProjectSettings.globalize_path(p), App.DIM)
+		"north", "hide", "shot": var m := w.act(a, ui); if m: say(m, App.DIM)
 
 # ---------------------------------------------------------------- fenêtres
 func _window(title: String, wd := 420) -> VBoxContainer:
