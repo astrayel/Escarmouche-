@@ -149,6 +149,7 @@ S_MADE|Engagés|Deployed
 S_LOST|Pertes|Losses
 S_KILLS|Éliminés|Kills
 S_RAZED|Bâtiments détruits|Buildings razed
+ARMY_N|%d unités|%d units
 NO_SEL|Aucune sélection|Nothing selected
 SPECTATE|Mode spectateur|Spectator mode
 INTEGRITY|Intégrité|Integrity
