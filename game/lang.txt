@@ -70,6 +70,7 @@ GAMEPLAY|Jeu|Game
 KEYS|Touches|Keys
 PRESET|Préréglage|Preset
 Q_OFF|Non|Off
+Q_ON|Oui|On
 Q_LOW|Bas|Low
 Q_MED|Moyen|Medium
 Q_HIGH|Élevé|High
@@ -265,6 +266,8 @@ ED_TREE4|Arbre mort|Dead tree
 ED_HOUSE|Maison|House
 ED_BASILICA|Basilique|Basilica
 ED_TURN|Orientation|Heading
+MAGNET|Coller aux voisins|Snap to neighbours
+K_MAGNET|Coller aux bâtiments voisins|Snap to neighbouring buildings
 PLACE_TIP|Pivoter : molette, [{rl}] ou [{rr}]|Rotate: wheel, [{rl}] or [{rr}]
 ED_NAVE|Église|Church
 ED_TOWER|Clocher|Bell tower
