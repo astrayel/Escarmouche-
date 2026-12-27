@@ -3,7 +3,7 @@ use crate::{build::*, catalog::catalog, fx::*, map::*, nav::*, rules::*};
 use serde::{Deserialize, Serialize};
 pub const NONE: u8 = 255;
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
-pub struct PSetup { pub name: String, pub team: u8, pub ai: u8, /* 0 humain, 1..3 niveau */ pub color: u8, pub army: u8, pub start: u8 }
+pub struct PSetup { pub name: String, pub team: u8, pub ai: u8, /* 0 humain, 1..10 niveau */ pub color: u8, pub army: u8, pub start: u8 }
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Setup { pub mode: u8, /* 0 armée fixe, 1 ressources */ pub players: Vec<PSetup>, pub size: u16, pub fog: bool, pub res: [i32; 2], pub seed: u64, pub minutes: u16, pub deploy: bool, /* phase de placement */ pub share: u8 /* 1 unités, 2 ressources */ }
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Debug, Default)]
@@ -183,7 +183,7 @@ impl World {
                 let Some(u) = self.get(id).filter(|u| self.may(p, u.owner) && u.in_u == 0) else { continue }; let cl = ci(unit(u.kind).class); let o = u.owner; self.leave(id); let (x, y) = self.zone(o, lim(x, self.w), lim(y, self.h)); let (x, y) = self.nav.snap(cl, x, y);
                 if self.zone(o, x, y) == (x, y) { let u = self.get_mut(id).unwrap(); (u.x, u.y, u.dir, u.tdir, u.wt, u.spd) = (x, y, dir, dir, 0, 0); u.q.clear(); }
             } },
-            Cmd::ToAi => self.players[p as usize].ai = 2, Cmd::Back => self.players[p as usize].ai = 0, Cmd::Ready { on } => if self.begun == 0 { self.players[p as usize].ready = on; if on && self.limit == 0 { self.limit = self.tick + 2400; } },
+            Cmd::ToAi => self.players[p as usize].ai = LEVEL, Cmd::Back => self.players[p as usize].ai = 0, Cmd::Ready { on } => if self.begun == 0 { self.players[p as usize].ready = on; if on && self.limit == 0 { self.limit = self.tick + 2400; } },
             Cmd::Give { to, res } => if to != p && self.players.get(to as usize).is_some_and(|q| q.alive) && self.team(to) == self.team(p) { for i in 0..2 { let v = (res[i].clamp(0, 100000) * 10).min(self.players[p as usize].res[i]); self.players[p as usize].res[i] -= v; self.players[to as usize].res[i] += v; } },
             Cmd::GiveUnits { units, to } => if to != p && self.players.get(to as usize).is_some_and(|q| q.alive) && self.team(to) == self.team(p) { for id in units { let Some(u) = self.get_mut(id).filter(|u| u.owner == p) else { continue }; u.owner = to; let (b, l) = (u.in_b, u.cargo.clone()); self.players[p as usize].pop -= 1; self.players[to as usize].pop += 1; if b != 0 { self.buildings[b as usize - 1].owner = to; } self.apply(p, Cmd::GiveUnits { units: l, to }); } },
             Cmd::Detonate => for c in &mut self.charges { if c.owner == p { c.at = c.at.min(self.tick); } },
@@ -281,19 +281,19 @@ impl World {
     }
     /// Un homme posté ne tire, et n'est visé, que devant sa façade.
     fn faces(&self, u: &Unit, x: i32, y: i32) -> bool { u.in_b == 0 || u.post > 0 && adiff(self.buildings[u.in_b as usize - 1].post_dir(u.post as usize - 1), heading(x - u.x, y - u.y)) < 13800 }
-    fn sees(&self, u: &Unit, t: &Unit) -> bool { u.in_b != 0 && u.in_b == t.in_b || self.faces(u, t.x, t.y) && self.faces(t, u.x, u.y) && self.los(u.x, u.y, self.eye(u), t.x, t.y, self.eye(t), [u.in_b, t.in_b]) }
+    pub fn sees(&self, u: &Unit, t: &Unit) -> bool { u.in_b != 0 && u.in_b == t.in_b || self.faces(u, t.x, t.y) && self.faces(t, u.x, u.y) && self.los(u.x, u.y, self.eye(u), t.x, t.y, self.eye(t), [u.in_b, t.in_b]) }
     pub fn cover_of(&self, u: &Unit) -> i32 {
         if u.in_b != 0 { return if u.post == 0 { 95 } else if self.buildings[u.in_b as usize - 1].shape == 4 { 90 } else { 82 }; } let d = unit(u.kind); if !d.class.foot() { return if d.class == Class::Gun { 20 } else { 0 }; } if self.wet(u.x, u.y) { return 0; } let mut c = 0; let (cx, cy) = (u.x.div_euclid(M), u.y.div_euclid(M));
         for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { if let Some(i) = self.cell((cx + dx) * M, (cy + dy) * M) { if self.pcell[i] > 0 { c = c.max(match self.props[self.pcell[i] as usize - 1].k { o::SANDBAG => 58, o::WALL | o::BOULDER => 52, o::LOGS | o::PLANKS | o::COAL | o::CASTINGS => 50, o::HAY | o::CART => 36, o::STALL => 18, o::FENCE => 12, _ => 0 }); } if dx == 0 && dy == 0 { c = c.max(self.cover[i] as i32); if self.tcell[i] > 0 { c = c.max(32); } if self.map.ground[i] == g::ROCK { c = c.max(26); } } } }
         if u.still > 40 { c += 12; } if u.supp > 70 { c += 14; } c.min(80)
     }
-    fn weapon_for(&self, u: &Unit, t: &Unit, d: i32) -> Option<usize> {
+    pub fn weapon_for(&self, u: &Unit, t: &Unit, d: i32) -> Option<usize> {
         let (df, dt) = (unit(u.kind), unit(t.kind)); let mut b = None; let mut bs = 0;
         for (i, w) in df.w.iter().enumerate() { if d > cm(w.range) + if w.k == Wk::Sabre { cm(dt.radius) } else { 0 } || d < cm(w.min) { continue; } let mut e = w.dmg * if w.pen >= dt.armor { 100 } else { w.pen * 50 / dt.armor.max(1) } * w.acc * 8 / w.reload.max(1) as i32; if w.splash > 0 && !dt.class.vehicle() { e = e * 3 / 2; } if dt.class.vehicle() && w.splash > 0 { e *= 3; } if u.cool[i] > 0 && w.reload > 20 { e = e * 2 / 3; } if e > bs { bs = e; b = Some(i); } } b
     }
     /// Tir courbe : passe au-dessus des obstacles.
     fn lobs(&self, u: &Unit, t: &Unit, d: i32) -> bool { u.in_b == 0 && self.weapon_for(u, t, d).is_some_and(|i| unit(u.kind).w[i].arc) }
-    fn reach(u: &Unit) -> i32 { unit(u.kind).w.iter().map(|w| cm(w.range)).max().unwrap_or(0) }
+    pub fn reach(u: &Unit) -> i32 { unit(u.kind).w.iter().map(|w| cm(w.range)).max().unwrap_or(0) }
     /// Voisins ennemis : les mailles grossières sans ennemi sont sautées.
     fn near_foe(&self, team: u8, x: i32, y: i32, r: i32, mut f: impl FnMut(&Unit, i64)) {
         let (gw, gh) = (self.w / 4 + 1, self.h / 4 + 1); let bw = gw / B + 1; let r2 = (r as i64).pow(2); let mask = !(1u8 << (team & 7)); let (x0, x1, y0, y1) = (((x - r) / G).max(0), ((x + r) / G).min(gw - 1), ((y - r) / G).max(0), ((y + r) / G).min(gh - 1));

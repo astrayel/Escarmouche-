@@ -43,7 +43,7 @@ func _map_list() -> Array: return maps + App.files("user://maps", ".rtsmap")
 func _map_name(p: String) -> String: var i: Variant = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", FileAccess.get_file_as_bytes(p))); return "%s  (%d)" % [i.name, i.players] if i else ""
 
 # ---------------------------------------------------------------- salon
-func _skirmish() -> void: core.solo(App.opt.name); core.use_map(FileAccess.get_file_as_bytes(maps[0])); core.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 2})); _lobby()
+func _skirmish() -> void: core.solo(App.opt.name); core.use_map(FileAccess.get_file_as_bytes(maps[0])); core.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 5})); _lobby()
 func _lobby() -> void:
 	var v := _page("LOBBY", 1120); var h := HBoxContainer.new(); v.add_child(h); h.add_theme_constant_override("separation", 24); var left := VBoxContainer.new(); left.custom_minimum_size.x = 690; h.add_child(left); var right := VBoxContainer.new(); right.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(right); var bar := HBoxContainer.new(); var err := App.text("", 15, Color("ff8a5a")); sig = ""
 	v.add_child(err); v.add_child(bar); bar.add_child(App.button("BACK", home, 160)); on_lobby = func(): _fill_lobby(left, right)
@@ -70,7 +70,7 @@ func _fill_lobby(left: VBoxContainer, right: VBoxContainer) -> void:
 		var cb := OptionButton.new(); for c in 8: var im := Image.create(28, 18, false, Image.FORMAT_RGB8); im.fill(colors[c]); cb.add_icon_item(ImageTexture.create_from_image(im), "")
 		cb.selected = int(s.color); cb.item_selected.connect(func(x): put.call("color", x)); cb.disabled = not can; r.add_child(cb); var tm := App.choice(range(8).map(func(x): return tr("TEAM") + " %d" % (x + 1)), int(s.team), func(x): put.call("team", x)); tm.disabled = not can; r.add_child(tm)
 		if l.mode == 0: var a := App.choice(range(5).map(func(x): return "ARMY_%d" % x), int(s.army), func(x): put.call("army", x)); a.disabled = not can; a.tooltip_text = "ARMY_TIP"; r.add_child(a)
-		if k == 2: var a := App.choice(["LEVEL_1", "LEVEL_2", "LEVEL_3"], int(s.level) - 1, func(x): put.call("level", x + 1)); a.disabled = not edit; r.add_child(a)
+		if k == 2: var a := App.choice(range(10).map(func(x): return tr("LEVEL") + " %d" % (x + 1)), int(s.level) - 1, func(x): put.call("level", x + 1)); a.disabled = not edit; a.tooltip_text = "LEVEL_TIP"; r.add_child(a)
 		if k == 3 and host and not mineq: r.add_child(App.button("KICK", func(): core.kick(i)))
 		if mineq and not host: r.add_child(App.button("READY" if not s.ready else "NOT_READY", func(): core.mine(int(s.team), int(s.color), int(s.army), not s.ready)))
 	if edit and l.starts > 2:

@@ -19,8 +19,17 @@ pub struct BuildDef { pub id: String, #[serde(default)] pub shape: u8, pub len: 
 pub struct DefDef { pub id: String, pub cost: [i32; 2] }
 #[derive(Deserialize, Clone)]
 pub struct Air { pub cost: [i32; 2], pub cooldown: u32, pub delay: u32, pub fixed_count: i32 }
+/// Un niveau d'IA : seule sa conduite change, jamais ses moyens.
 #[derive(Deserialize, Clone)]
-pub struct Rules { pub units: Vec<UnitDef>, pub buildings: Vec<BuildDef>, pub defenses: Vec<DefDef>, pub airstrike: Air }
+pub struct Skill {
+    /* tics entre deux décisions */ pub period: u32, /* escouades oubliées, sur 10 */ #[serde(default)] pub lazy: u32, /* zones visées à la fois */ pub zones: usize,
+    /* un assaut engage 1/split de l'armée fixe, ou `need` unités en mode ressources */ pub split: usize, pub need: usize, /* s entre deux assauts, puis assaut sans masse critique */ pub wait: u32, pub rest: u32,
+    /* bâtiments de production, effectif avant d'épargner pour eux */ pub works: usize, pub thrift: usize,
+    /* mines, pièges, travées réparées */ #[serde(default)] pub tactics: bool, /* escouades retranchées à chaque décision */ #[serde(default)] pub dig: usize, /* valeur que doit détruire une frappe aérienne, 0 : jamais */ #[serde(default)] pub raid: i32, /* valeur du groupe visé par l'artillerie, 0 : la cible la plus proche */ #[serde(default)] pub barrage: i32,
+    /* canons et mortiers à 80 m de l'objectif */ #[serde(default)] pub siege: bool, /* antichars et chars : cible la plus rentable */ #[serde(default)] pub hunt: bool, #[serde(default)] pub flank: bool, #[serde(default)] pub smoke: bool,
+}
+#[derive(Deserialize, Clone)]
+pub struct Rules { pub units: Vec<UnitDef>, pub buildings: Vec<BuildDef>, pub defenses: Vec<DefDef>, pub airstrike: Air, pub ai: Vec<Skill> }
 pub const JSON: &str = include_str!("../rules.json");
 pub fn rules() -> &'static Rules { static R: OnceLock<Rules> = OnceLock::new(); R.get_or_init(|| serde_json::from_str(JSON).expect("rules.json")) }
 impl UnitDef {
@@ -29,6 +38,10 @@ impl UnitDef {
     pub fn enters(&self, k: u8) -> bool { self.class.foot() && k != k::MORTAR }
     pub fn aim(&self) -> u16 { match (self.class, self.setup) { (Class::Foot, 0) => 6000, (Class::Foot, _) => 1100, (Class::Gun, _) => 260, _ => 3500 } }
 }
+/// Niveau d'IA par défaut, et du remplaçant d'un joueur parti.
+pub const LEVEL: u8 = 5;
+/// Niveau d'IA, de 1 à 10.
+pub fn skill(l: u8) -> &'static Skill { let v = &rules().ai; &v[(l.max(1) as usize).min(v.len()) - 1] }
 pub fn unit(k: u8) -> &'static UnitDef { &rules().units[k as usize] }
 pub fn kind(id: &str) -> u8 { rules().units.iter().position(|u| u.id == id).expect("unité inconnue") as u8 }
 /// Indices stables, dans l'ordre de rules.json.

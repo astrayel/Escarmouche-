@@ -33,9 +33,9 @@ func _ready() -> void:
 func menus() -> void:
 	main.menu(); ok(await until(func(): return main.screen.page != null), "menu affiché"); await wait(3); await shot("menu"); var m: Menu = main.screen
 	for f in [m._skirmish, m._lan, m._saves, m._replays, m._editor, m._sub.bind(Options), m._sub.bind(Help)]: f.call(); await wait(2)
-	await shot("aide"); m._skirmish(); await wait(3); await shot("escarmouche"); m._sub(Options); await wait(2); await shot("options"); m.home(); done = true
+	await shot("aide"); m._skirmish(); await wait(3); await shot("escarmouche"); var lv := m.page.find_children("*", "OptionButton", true, false).filter(func(b): return b.item_count == 10); ok(lv.size() == 1 and lv[0].selected == 4, "niveaux d'IA de 1 à 10, 5 par défaut"); if lv: lv[0].item_selected.emit(9); ok(int(JSON.parse_string(main.core.lobby()).slots[1].level) == 10, "niveau 10 retenu"); m._sub(Options); await wait(2); await shot("options"); m.home(); done = true
 func begin(mode: int, map: int, size := 150) -> Game:
-	var c: Object = main.core; c.solo("Test"); c.use_map(FileAccess.get_file_as_bytes("res://maps/%02d.rtsmap" % map)); c.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 2, "mode": mode, "size": size, "rich": 2})); ok(c.start(5) == 0, "démarrage mode %d" % mode)
+	var c: Object = main.core; c.solo("Test"); c.use_map(FileAccess.get_file_as_bytes("res://maps/%02d.rtsmap" % map)); c.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 5, "mode": mode, "size": size, "rich": 2})); ok(c.start(5) == 0, "démarrage mode %d" % mode)
 	c.advance(.01); ok(c.begin(), "monde créé"); main.game(); ok(await until(func(): return tick() > 5), "simulation en marche"); var g: Game = main.screen; g._refresh(); g._deploying(); print("zone ", g.hud.zone, " ", g.hud.begun, " prêts ", g.hud.players.map(func(p): return p.ready)); ok(g.ready_btn.is_visible_in_tree() and g.hud.zone[2] > 0, "déploiement ouvert")
 	if mode == 0: await pose(g)
 	var a: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); g.sel = a; var h: Vector3 = g.core.home(); g._order(Game.O.MOVE, g.w.size.x / 2. * Vector3(1, 0, 1)); Bench.skip(g.core, g.w, tick() + 200); ok(g.core.centroid(a).distance_to(h) < g.hud.zone[2] + 5., "troupes retenues à %.0f m" % g.core.centroid(a).distance_to(h)); if mode == 0: await shot("deploiement")

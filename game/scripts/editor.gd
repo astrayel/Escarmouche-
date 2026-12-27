@@ -64,7 +64,7 @@ func _path() -> String: return "user://maps/%s.rtsmap" % App.clean(name_ed.text)
 func _save() -> void: _check(); var f := FileAccess.open(_path(), FileAccess.WRITE); if f: f.store_buffer(core.ed_bytes()); f.close(); dirty = false; note.text += "\n" + tr("SAVED") + " : " + name_ed.text
 func _test() -> void:
 	if core.ed_check().size(): _check(); return
-	_save(); var b: PackedByteArray = core.ed_bytes(); core.solo(App.opt.name); core.use_map(b); core.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 2, "size": 100})); core.start(randi()); testing = true
+	_save(); var b: PackedByteArray = core.ed_bytes(); core.solo(App.opt.name); core.use_map(b); core.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 5, "size": 100})); core.start(randi()); testing = true
 func _quit() -> void:
 	if dirty: dirty = false; note.text = tr("ED_UNSAVED")
 	else: main.menu()

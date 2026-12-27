@@ -93,3 +93,6 @@ fn site(k: u8, v: u8, w: u8) -> World { let mut m = flat(); m.objs.push(Obj { k,
 #[test] fn mur_protege_du_souffle() {
     let hurt = |wall: bool| { let mut w = site(o::HOUSE, 6 | 2 << 4, 3); if !wall { w.buildings[0].down = true; } let s = w.squad(k::RIFLE, 1, 64 * M, 69 * M, 0); w.step(&[]); let hp = |w: &World| s.iter().filter_map(|i| w.get(*i)).map(|u| u.hp).sum::<i32>(); let a = hp(&w); w.explode(64 * M, 59 * M, 100, cm(1400), 200, 1, 0, 0); w.step(&[]); a - hp(&w) }; let (a, b) = (hurt(true), hurt(false)); assert!(a > 0 && a * 2 < b, "{a} {b}");
 }
+#[test] fn niveaux() { // même armée, places échangées : l'expert l'emporte sur l'ancien niveau facile
+    assert_eq!(sim::rules::rules().ai.len(), 10); let m = generate(&official()[0]); let won: Vec<bool> = std::thread::scope(|t| { let l: Vec<_> = (0..6u8).map(|i| { let m = m.clone(); t.spawn(move || { let mut s = setup(2, 0, 100, 4, i as u64 / 2); s.minutes = 40; s.players[0].ai = 10; if i % 2 > 0 { s.players[0].start = 1; s.players[1].start = 0; } let mut w = World::new(s, m); while w.winner == NONE && w.tick < 60000 { w.step(&[]); } w.winner == 0 }) }).collect(); l.into_iter().map(|h| h.join().unwrap()).collect() }); assert!(won.iter().filter(|w| **w).count() > 3, "{won:?}");
+}
