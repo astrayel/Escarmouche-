@@ -77,7 +77,7 @@ func _fill_lobby(left: VBoxContainer, right: VBoxContainer) -> void:
 			else: s[key] = x; core.mine(int(s.team), int(s.color), int(s.army), s.ready)
 		var cb := OptionButton.new(); for c in 8: var im := Image.create(28, 18, false, Image.FORMAT_RGB8); im.fill(colors[c]); cb.add_icon_item(ImageTexture.create_from_image(im), "")
 		cb.selected = int(s.color); cb.item_selected.connect(func(x): put.call("color", x)); cb.disabled = not can; r.add_child(cb); var tm := App.choice(range(8).map(func(x): return tr("TEAM") + " %d" % (x + 1)), int(s.team), func(x): put.call("team", x)); tm.disabled = not can; r.add_child(tm)
-		if l.mode == 0: var a := App.choice(range(5).map(func(x): return "ARMY_%d" % x), int(s.army), func(x): put.call("army", x)); a.disabled = not can; a.tooltip_text = "ARMY_TIP"; r.add_child(a)
+		if l.mode == 0: var a := App.choice(range(Rules.RECRUIT + 1).map(func(x): return "ARMY_%d" % x), int(s.army), func(x): put.call("army", x)); a.disabled = not can; a.tooltip_text = "ARMY_TIP"; r.add_child(a)
 		if k == 2: var a := App.choice(["LEVEL_1", "LEVEL_2", "LEVEL_3"], int(s.level) - 1, func(x): put.call("level", x + 1)); a.disabled = not edit; r.add_child(a)
 		if k == 3 and host and not mineq: r.add_child(App.button("KICK", func(): core.kick(i)))
 		if mineq and not host: r.add_child(App.button("READY" if not s.ready else "NOT_READY", func(): core.mine(int(s.team), int(s.color), int(s.army), not s.ready)))
@@ -87,10 +87,11 @@ func _fill_lobby(left: VBoxContainer, right: VBoxContainer) -> void:
 			_ed({})
 		hb.add_child(App.button("FILL_AI", func(): each.call(func(i): return {"kind": 2} if l.slots[i].kind != "Human" else {}))); hb.add_child(App.button("TWO_TEAMS", func(): each.call(func(i): return {"team": 0 if i < (int(l.starts) + 1) / 2 else 1}))); hb.add_child(App.button("ALL_FREE", func(): each.call(func(i): return {"team": i})))
 	left.add_child(HSeparator.new()); var md := App.choice(["MODE_0", "MODE_1"], int(l.mode), func(x): _ed({"mode": x}), 260); left.add_child(App.row("MODE", md)); left.add_child(App.text("MODE_D%d" % l.mode, 14, App.DIM)); var ds := [md]
-	if l.mode == 0: var sl := [60, 100, 200, 300, 500]; var c := App.choice(sl, maxi(0, sl.find(int(l.size))), func(x): _ed({"size": sl[x]}), 260); left.add_child(App.row("ARMY_SIZE", c)); ds.append(c)
+	if l.mode == 0: var sl := [60, 100, 200, 300, 500]; var c := App.choice(sl, maxi(0, sl.find(int(l.size))), func(x): _ed({"size": sl[x]}), 260); left.add_child(App.row("ARMY_SIZE", c)); left.add_child(App.text(tr("BUDGET") % l.budget, 14, App.DIM)); ds.append(c)
 	else: var c := App.choice(["RICH_0", "RICH_1", "RICH_2"], [300, 600, 1500].find(int(l.res[0])), func(x): _ed({"rich": x}), 260); left.add_child(App.row("RESOURCES", c)); ds.append(c)
 	var ml := [0, 20, 40, 60]; var c2 := App.choice(ml.map(func(x): return "∞" if x == 0 else "%d min" % x), maxi(0, ml.find(int(l.minutes))), func(x): _ed({"minutes": ml[x]}), 260); left.add_child(App.row("TIME_LIMIT", c2)); var fg := App.check("FOG", l.fog, func(x): _ed({"fog": x})); var dp := App.check("DEPLOY_ON", l.deploy, func(x): _ed({"deploy": x})); dp.tooltip_text = "DEPLOY_TIP"; var sh := App.choice(range(4).map(func(x): return "SHARE_%d" % x), int(l.share), func(x): _ed({"share": x}))
 	for d in ds + [c2, fg, dp, sh]: d.disabled = not edit
+	if l.mode == 0 and l.slots.any(func(s): return s.kind == "Human" and int(s.army) == Rules.RECRUIT): dp.set_pressed_no_signal(true); dp.disabled = true  # recruter exige un déploiement
 	var pv: Image = core.preview(PackedByteArray()); var tx := TextureRect.new(); tx.custom_minimum_size = Vector2(370, 290); tx.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; tx.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; if pv: tx.texture = ImageTexture.create_from_image(pv)
 	right.add_child(tx); if l.credit: right.add_child(App.credit(l.credit))
 	right.add_child(fg); right.add_child(dp); right.add_child(App.row("SHARE", sh)); if not edit: right.add_child(App.text(l.map, 18))

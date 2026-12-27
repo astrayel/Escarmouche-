@@ -26,6 +26,8 @@ pub fn rules() -> &'static Rules { static R: OnceLock<Rules> = OnceLock::new(); 
 impl UnitDef {
     /// Places occupées dans un camion.
     pub fn load(&self) -> usize { match (self.class, self.crew) { (Class::Foot, 0) => 1, (Class::Foot, _) => 3, (Class::Gun, _) => 8, _ => 99 } }
+    /// Valeur en points : prix au recrutement et poids d'une troupe aux yeux de l'IA.
+    pub fn points(&self) -> i32 { self.cost[0] + self.cost[1] * 2 }
     pub fn enters(&self, k: u8) -> bool { self.class.foot() && k != k::MORTAR }
     pub fn aim(&self) -> u16 { match (self.class, self.setup) { (Class::Foot, 0) => 6000, (Class::Foot, _) => 1100, (Class::Gun, _) => 260, _ => 3500 } }
 }
