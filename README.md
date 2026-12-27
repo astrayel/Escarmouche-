@@ -34,7 +34,7 @@ Prérequis : rustup (version de Rust figée par `rust-toolchain.toml` : la 1.101
 tools/build.sh
 ```
 
-Le résultat va dans `build/linux` et `build/windows`. La CI ne fait ces exports que sur un tag poussé (`git tag v2.3.0 && git push origin v2.3.0`) ou un lancement manuel (Actions > ci > Run workflow) ; sur une PR, elle ne lance que les tests.
+Le résultat va dans `build/linux` et `build/windows`. La CI n'exporte que pour Windows sur un tag poussé (`git tag v2.3.0 && git push origin v2.3.0`), ou pour Windows ou Linux au choix par lancement manuel (Actions > ci > Run workflow) ; sur une PR, elle ne lance que les tests.
 
 Régénérer les assets (`numpy scipy scikit-image fast-simplification xatlas pillow`, `ffmpeg`) :
 
