@@ -20,7 +20,9 @@ func _build() -> void:
 		b.add_child(App.text("ED_" + c, 15, App.GOLD)); var g := GridContainer.new(); g.columns = 2; b.add_child(g); var l: Array = range(G.size()).map(func(i): return [G[i], i]) if c == "SOIL" else ([["ERASER", 5]] if c == "ERASE" else T[c])
 		for t in l: var q := App.button("ED_" + t[0], func(): tool = [c, t[1], t[0]]; opt.pick = 0; laid = Vector3.INF; _turn(0); _props(), 118); q.toggle_mode = true; q.button_group = bg; q.add_theme_font_size_override("font_size", 13); g.add_child(q); if c == "RELIEF" and t[1] == 0: q.set_pressed_no_signal(true)
 	v.add_child(HSeparator.new()); v.add_child(props); note = App.text("", 14, Color.WHITE); note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(note); var src: String = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).credit; if src: v.add_child(App.credit(src))
-	for r in [["ED_UNDO", _undo], ["ED_CHECK", _check], ["SAVE", _save], ["ED_TEST", _test], ["QUIT_MENU", _quit]]: v.add_child(App.button(r[0], r[1]))
+	var acts := GridContainer.new(); acts.columns = 2; v.add_child(acts)
+	for r in [["ED_UNDO", _undo], ["ED_CHECK", _check], ["SAVE", _save], ["ED_TEST", _test]]: var q := App.button(r[0], r[1], 118); q.add_theme_font_size_override("font_size", 13); q.size_flags_horizontal = Control.SIZE_EXPAND_FILL; acts.add_child(q)
+	v.add_child(App.button("QUIT_MENU", _quit))
 	_props()
 func _props() -> void:
 	for c in props.get_children(): c.queue_free()
@@ -39,6 +41,7 @@ func _props() -> void:
 			if r[1] == 0: h.add_child(cap); continue
 			var b := App.button("", _turn.bind(r[1]), 38); var g := Glyph.new(r[0], 24); g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6); b.add_child(g); h.add_child(b)
 		props.add_child(App.row("ED_TURN", h)); _turn(0)
+		if tool[1] in range(20, 29) or tool[1] >= 200: props.add_child(App.check("%s [%s]" % [tr("MAGNET"), App.label("magnet")], App.opt.magnet, func(on): App.opt.magnet = on; App.store()))
 	var tip := App.text(tr("ED_TIP").format({"rl": App.label("rot_l"), "rr": App.label("rot_r"), "s": App.label("save")}), 13, App.DIM); tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(tip)
 	# Seule la saisie de texte prend le clavier : les flèches déplacent la vue. Retirer le focus pendant un appui annulerait le clic.
 	for c: Control in ui.find_children("*", "Control", true, false): if not c is LineEdit: c.focus_mode = Control.FOCUS_NONE
@@ -54,6 +57,7 @@ func _item(g: Vector3, a: float) -> Array:
 	elif k == 29: v = BASILICA
 	elif k == 40: v = opt.spans
 	elif tool[0] == "BUILDINGS": v = opt.len | opt.floors << 4; u = opt.skin | opt.roof << 4
+	if App.opt.magnet: g = core.ed_snug(k, g, a, v, u)
 	return [k, g.x, g.z, a, v, u]
 func _models() -> Array: return cat.quarters if tool[1] == 120 else cat.cats[tool[2]]
 func _push() -> void: undo.append(core.ed_bytes()); dirty = true; if undo.size() > 40: undo.pop_front()
@@ -84,7 +88,7 @@ func _process(dt: float) -> void:
 func _ghost(g: Vector3) -> void:
 	var r := radius if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] else 3.; brush.visible = g.y > -100.; brush.position = g + Vector3.UP * .2; brush.scale = Vector3(r, 1, r)
 	ghost.visible = brush.visible and _placing() and g.distance_to(laid) > 1.5 and get_viewport().gui_get_hovered_control() == null; if not ghost.visible: return
-	laid = Vector3.INF; var i := _item(g, rot); ghost.pick(i[0], i[4], i[5]); brush.visible = false; var p := Ghost.snap(g) if i[0] in range(20, 41) or i[0] == 120 else g; ghost.put([[Vector3(p.x, core.ground_y(p.x, p.z), p.z), rot]], core.callv("ed_can", i))
+	laid = Vector3.INF; var i := _item(g, rot); ghost.pick(i[0], i[4], i[5]); brush.visible = false; g = Vector3(i[1], 0, i[2]); var p := Ghost.snap(g) if i[0] in range(20, 41) or i[0] == 120 else g; ghost.put([[Vector3(p.x, core.ground_y(p.x, p.z), p.z), rot]], core.callv("ed_can", i))
 func _paint(g: Vector3) -> void:
 	if g.y < -100.: return
 	match tool[0]:
@@ -122,4 +126,6 @@ func _key(a: String) -> void:
 		"rot_l", "rot_r": if _placing(): _turn(1 if a == "rot_l" else -1)
 		"home": var l: Array = Array(core.ed_marks()); w.focus = l[0] if l else Vector3(w.size.x, 0, w.size.y) / 2.
 		"save": _save()
-		"north", "hide", "shot": var m := w.act(a, ui); if m: note.modulate = App.DIM; note.text = m
+		"north", "magnet", "hide", "shot":
+			var m := w.act(a, ui); if a == "magnet": _props()
+			if m: note.modulate = App.DIM; note.text = m

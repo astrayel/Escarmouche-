@@ -188,6 +188,12 @@ impl World {
         for cy in (b.y - hy) / M - 2..(b.y + hy) / M + 2 { for cx in (b.x - hx) / M - 2..(b.x + hx) / M + 2 { if cx < 3 || cy < 3 || cx > self.w - 4 || cy > self.h - 4 { return false; } let c = (cy * self.w + cx) as usize; if self.bcell[c] > 0 || self.deck[c] > 0 || self.tcell[c] > 0 || matches!(self.map.ground[c], g::FORD | g::DEEP | g::ROCK | g::MARSH) { return false; } let z = self.height[(cy * (self.w + 1) + cx) as usize] as i32; lo = lo.min(z); hi = hi.max(z); } }
         hi - lo < 260 && (p == NONE || self.buildings.iter().any(|b| b.owner == p && !b.down && d2(b.x, b.y, x, y) < (45 * M as i64).pow(2)))
     }
+    /// Même point, ou celui qui serre ce bâtiment contre ses voisins : `can_place` impose 2 m de passage.
+    pub fn snug(&self, def: u8, x: i32, y: i32, rot: u8, p: u8) -> (i32, i32) {
+        let Some(d) = rules().buildings.get(def as usize) else { return (x, y) }; let rect = |b: &Building| { let (a, c) = b.half(); [(b.x - a) / M, (b.y - c) / M, (b.x + a) / M, (b.y + c) / M] };
+        let near: Vec<_> = self.buildings.iter().map(|b| (rect(b), b.free.as_deref())).collect(); let to = |dx: i32, dy: i32| ((x / M + dx) * M + M / 2, (y / M + dy) * M + M / 2);
+        let (dx, dy) = snug(rect(&Building::new(0, d.shape, x / M * M, y / M * M, rot % 4, d.len, d.floors, d.skin, d.roof)), &near, 2, |a, b| { let q = to(a, b); self.can_place(def, q.0, q.1, rot, p) }); to(dx, dy)
+    }
     /// Un obstacle se pose près de l'infanterie, ou dans la zone pendant le déploiement.
     pub fn can_defend(&self, x: i32, y: i32, p: u8) -> bool {
         let Some(c) = self.cell(x, y) else { return false }; let near = || self.units.iter().any(|u| u.alive && u.owner == p && unit(u.kind).class.foot() && d2(u.x, u.y, x, y) < (25 * M as i64).pow(2));

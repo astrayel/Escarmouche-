@@ -18,6 +18,22 @@ impl Elem { pub fn wall(&self) -> bool { self.k.wall() } }
 pub fn wall_hp(skin: u8) -> i16 { match skin { 3 => 900, 4 => 720, 5 => 360, 6 => 460, 7 => 980, _ => 580 } }
 /// Emprise au sol en mètres, bornes hautes exclues.
 pub fn foot(b: &Obj) -> [i32; 4] { if b.k == o::PLAN { let (x, y, a, c) = (b.x / 100, b.y / 100, b.v as i32 + 1, b.w as i32 + 1); return [x - a, y - c, x + a, y + c]; } let (hx, hy) = Building::of(0, b).half(); let (x, y, hx, hy) = (b.x / 100, b.y / 100, hx / M, hy / M); [x - hx, y - hy, x + hx, y + hy] }
+/// Décalage (m) qui met l'emprise `f` contre un voisin, à `gap` mètres, façades alignées si possible : 4 m au plus, 10 si la place est prise ; (0, 0) sinon.
+pub fn snug(f: [i32; 4], near: &[([i32; 4], Option<&Plan>)], gap: i32, fits: impl Fn(i32, i32) -> bool) -> (i32, i32) {
+    let reach = if fits(0, 0) { 4 } else { 10 }; let over = |a: [i32; 4], b: [i32; 4], k: usize, g: i32| a[k] < b[k + 2] + g && b[k] < a[k + 2] + g; let (mut l, mut solid) = (vec![], vec![]);
+    for (r, p) in near.iter().filter(|q| over(f, q.0, 0, reach + gap) && over(f, q.0, 1, reach + gap)) {
+        let Some(p) = p else { l.push(*r); solid.push(*r); continue; };
+        // emprise quelconque : ce qui fait face au bâtiment, par rangées puis par colonnes
+        let c = p.cells(); for k in [1, 0] { let e = c.iter().map(|c| [c.0, c.1, c.0 + 1, c.1 + 1]).filter(|e| over(f, *e, k, 0)).reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]); l.extend(e); }
+    }
+    let axis = |k: usize| { let mut v: Vec<i32> = l.iter().flat_map(|r| [r[k] - gap - f[k + 2], r[k + 2] + gap - f[k], r[k] - f[k], r[k + 2] - f[k + 2]]).filter(|d| d.abs() <= reach).collect(); v.sort_unstable(); v.dedup(); v };
+    let (ax, ay) = (axis(0), axis(1)); let mut c = vec![];
+    for &x in ax.iter().chain(&[0]) { for &y in ay.iter().chain(&[0]) {
+        let m = [f[0] + x, f[1] + y, f[2] + x, f[3] + y]; let side = |r: &[i32; 4], k: usize| (m[k + 2] + gap == r[k] || r[k + 2] + gap == m[k]) && over(m, *r, 1 - k, 0);
+        if l.iter().any(|r| side(r, 0) || side(r, 1)) && !solid.iter().any(|r| over(m, *r, 0, gap) && over(m, *r, 1, gap)) { c.push((x * x + y * y + if ax.contains(&x) && ay.contains(&y) { 0 } else { 10 }, x, y)); }
+    } }
+    c.sort_unstable(); c.dedup(); c.iter().take(24).find(|c| fits(c.1, c.2)).map_or((0, 0), |c| (c.1, c.2))
+}
 impl Building {
     pub fn new(id: u32, shape: u8, x: i32, y: i32, rot: u8, len: u8, floors: u8, skin: u8, roof: u8) -> Self {
         let (len, dep, floors) = match shape { 2 => (2, 2, floors.clamp(4, 7)), 1 => (len.clamp(3, 7), 3, 2), 3 => (len.clamp(4, 10), 5, floors.clamp(2, 3)), 4 => (2, 2, 1), 5 => (1, 1, 6), 6 => (2, 2, 4), 7 => (2, 2, 4), _ => (len.clamp(2, 7), 3, floors.clamp(1, 6)) };

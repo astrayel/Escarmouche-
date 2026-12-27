@@ -346,7 +346,7 @@ func _left(e: InputEventMouseButton) -> void:
 			"patrol", "ground", "mine", "bridge", "smoke", "dig": _order(ORD[mode], lground, 0, q, face if mode in ["patrol", "mine", "dig"] else -999.)
 			"charge": var p := _pick(e.position); _order(O.CHARGE, lground, p.id if p.t == "building" else 0, q)
 			"air": core.cmd(JSON.stringify({"Air": {"x": lground.x, "y": lground.z, "dir": int(fposmod(face if face > -100. else w.yaw + PI, TAU) / TAU * 65536) & 65535}}))
-			"build": core.cmd(JSON.stringify({"Build": {"def": int(mode.get_slice(":", 1)), "x": lground.x, "y": lground.z, "rot": posmod(rot, 4)}}))
+			"build": var s := _site(lground); core.cmd(JSON.stringify({"Build": {"def": int(mode.get_slice(":", 1)), "x": s.x, "y": s.z, "rot": posmod(rot, 4)}}))
 			"def": for p in _line(g): core.cmd(JSON.stringify({"Defense": {"k": int(mode.get_slice(":", 1)), "x": p[0].x, "y": p[0].z, "rot": int(fposmod(p[1], TAU) / TAU * 65536) & 65535}}))
 		if not q: mode = ""
 		return
@@ -390,11 +390,13 @@ func _right(e: InputEventMouseButton) -> void:
 func _line(g: Vector3, from := lground) -> Array:
 	var d := g - from; d.y = 0; if not ok(g) or d.length() < 1.5: return [[from, w.yaw + rot * PI / 8]]
 	var n := mini(24, int(d.length() / 2.) + 1); return range(n).map(func(i): return [from + d.normalized() * i * 2., atan2(d.x, d.z) - PI / 2])
+## Emplacement visé, collé aux bâtiments voisins si le collage est actif.
+func _site(g: Vector3) -> Vector3: return core.snug(int(mode.get_slice(":", 1)), g, posmod(rot, 4)) if App.opt.magnet else g
 func _ghost(mp: Vector2) -> void:
 	var k := mode.get_slice(":", 0); var g := ground(mp); ghost.visible = k in ["build", "def", "air"] and not over and ok(g); if not ghost.visible: return
 	var d := int(mode.get_slice(":", 1)); var good := true; var l := []
 	match k:
-		"build": var b: Dictionary = Rules.builds[d]; var r := posmod(rot, 4); ghost.pick(20 + int(b.get("shape", 0)), int(b.len) | int(b.floors) << 4, int(b.skin) | int(b.roof) << 4); good = core.can_place(d, g.x, g.z, r); l = [[Ghost.snap(g), r * PI / 2]]
+		"build": var b: Dictionary = Rules.builds[d]; var r := posmod(rot, 4); ghost.pick(20 + int(b.get("shape", 0)), int(b.len) | int(b.floors) << 4, int(b.skin) | int(b.roof) << 4); g = _site(g); good = core.can_place(d, g.x, g.z, r); l = [[Ghost.snap(g), r * PI / 2]]
 		"air": var f := g if press == Vector2.INF else lground; ghost.block(Vector3(9, .3, 46)); l = [[f, atan2(g.x - f.x, g.z - f.z) if f.distance_to(g) > 2. else w.yaw + PI]]
 		_: ghost.pick([10, 11][d], 0, 0); l = _line(g, g if press == Vector2.INF else lground); good = l.all(func(s): return core.can_defend(s[0].x, s[0].z))
 	ghost.put(l.map(func(s): return [Vector3(s[0].x, core.ground_y(s[0].x, s[0].z), s[0].z), s[1]]), good)
@@ -406,7 +408,7 @@ func _draw_box() -> void:
 		s = s.clamp(Vector2(36, 92), Vector2(z.x - 36, z.y)); var c := Tip.SIDE[int(held[i + 7])] as Color; var r := Rect2(s - Vector2(33, 34), Vector2(66, 26)); box.draw_rect(r, Color("1d1712d8")); box.draw_rect(r, c, false, 1.6); Glyph.paint(box, "garrison", r.position + Vector2(14, 13), 21.); box.draw_string(f, r.position + Vector2(28, 18), "%d/%d" % [held[i + 4], held[i + 5]], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, c); box.draw_line(s - Vector2(0, 8), s, c, 1.6)
 	for q in hud.get("charges", []): var p := Vector3(q[0], q[1] + 1.4, q[2]); if not w.cam.is_position_behind(p): Glyph.paint(box, "charge", w.cam.unproject_position(p), 24. if q[3] or fmod(Time.get_ticks_msec() / 1000., .5) > .25 else 30.)
 	var m := w.get_viewport().get_mouse_position()
-	if ghost.visible and placing(): var p := m + Vector2(22, 30); var t := tr("PLACE_TIP").format({"rl": App.label("rot_l"), "rr": App.label("rot_r")}); box.draw_string_outline(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, .8)); box.draw_string(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, App.INK)
+	if ghost.visible and placing(): var p := m + Vector2(22, 30); var t := tr("PLACE_TIP").format({"rl": App.label("rot_l"), "rr": App.label("rot_r")}) + ("   " + "%s [%s] : %s" % [tr("MAGNET"), App.label("magnet"), tr("Q_ON" if App.opt.magnet else "Q_OFF")] if mode.begins_with("build") else ""); box.draw_string_outline(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, .8)); box.draw_string(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, App.INK)
 	if press != Vector2.INF and mode in ["", "bmenu"] and press.distance_to(m) > 7.: var r := Rect2(press, Vector2.ZERO).expand(m); box.draw_rect(r, Color(.55, 1, .4, .12)); box.draw_rect(r, Color(.65, 1, .5, .9), false, 1.5)
 	for a in [[press, mode not in ["", "bmenu"] and not mode.begins_with("def") and not mode.begins_with("build")], [rpress, sel.size() > 0 and not wheel.visible]]:
 		if a[0] != Vector2.INF and a[1] and a[0].distance_to(m) > 14.: var d: Vector2 = (m - a[0]).normalized(); box.draw_line(a[0], m, Color(1, .85, .4, .9), 3., true); box.draw_colored_polygon(PackedVector2Array([m + d * 10, m + d.orthogonal() * 8, m - d.orthogonal() * 8]), Color(1, .85, .4, .9))
@@ -443,7 +445,7 @@ func _key(e: InputEventKey) -> void:
 		"score": _score(score == null)
 		"chat": chat.show(); chat.grab_focus()
 		"save": _save()
-		"north", "hide", "shot": var m := w.act(a, ui); if m: say(m, App.DIM)
+		"north", "magnet", "hide", "shot": var m := w.act(a, ui); if m: say(m, App.DIM)
 
 # ---------------------------------------------------------------- fenêtres
 func _window(title: String, wd := 420) -> VBoxContainer:

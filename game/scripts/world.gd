@@ -160,10 +160,11 @@ func drag(e: InputEventMouseMotion, move: bool) -> void:
 func wheel(e: InputEventMouseButton) -> void:
 	var up := e.button_index == MOUSE_BUTTON_WHEEL_UP; if e.ctrl_pressed: yaw += PI / 12 * (1 if up else -1); return
 	var a := ground(e.position); zoom(-.14 if up else .14); if up and a.y > -100.: focus = focus.lerp(Vector3(a.x, 0, a.z), .12)
-## Actions ponctuelles : nord, interface masquée, capture. Renvoie le message à afficher.
+## Actions ponctuelles : nord, collage des bâtiments, interface masquée, capture. Renvoie le message à afficher.
 func act(a: String, ui: Control) -> String:
 	match a:
 		"north": yaw = 0.; tilt = 0.
+		"magnet": App.opt.magnet = not App.opt.magnet; App.store(); return tr("MAGNET") + " : " + tr("Q_ON" if App.opt.magnet else "Q_OFF")
 		"hide": ui.visible = not ui.visible
 		"shot": var p := "user://captures/%s.png" % App.stamp(); get_viewport().get_texture().get_image().save_png(p); return ProjectSettings.globalize_path(p)
 	return ""
