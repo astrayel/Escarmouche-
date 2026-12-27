@@ -490,6 +490,19 @@ AUTOSAVE|Sauvegarde auto|Autosave
 AUTOSAVE_EVERY|Sauvegarde automatique|Autosave
 TUTORIAL|Entraînement|Training
 TUTO_SKIP|Passer|Skip
+TUTO_BASE|Les bases : bataille guidée|The basics: guided battle
+TUTO_UNITS|Une leçon par unité : son rôle, ses forces, ses faiblesses, en deux ou trois exercices courts.|One lesson per unit: its role, strengths and weaknesses, in two or three short exercises.
+TUTO_ALL|Toutes les leçons|All lessons
+TUTO_SHOW|Montrer|Show me
+TUTO_AGAIN|Recommencer|Restart
+TUTO_NEXT|Exercice suivant|Next exercise
+TUTO_SUM|Bilan de la leçon|Lesson summary
+TUTO_UNIT|Unité suivante|Next unit
+TUTO_STEP|Exercice %d / %d, consigne %d / %d|Exercise %d / %d, step %d / %d
+TUTO_WELL|Exercice réussi.|Exercise complete.
+TUTO_LOST|Troupes perdues. Recommencez, ou demandez à voir la solution.|Troops lost. Restart, or ask to see the solution.
+TUTO_PLUS|Forces|Strengths
+TUTO_MINUS|Faiblesses|Weaknesses
 TUTO_CAM|Déplacez la vue avec les flèches ou les bords de l'écran, puis zoomez à la molette.|Move the view with the arrows or the screen edges, then zoom with the wheel.
 TUTO_PLACE|Phase de déploiement : saisissez une escouade avec le clic gauche et posez-la ailleurs dans la zone claire. La molette la fait pivoter.|Deployment: grab a squad with the left button and drop it elsewhere in the lit zone. The wheel rotates it.
 TUTO_READY|Appuyez sur PRÊT ou {ready} pour lancer le combat.|Press READY or {ready} to start the battle.

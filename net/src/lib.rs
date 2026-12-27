@@ -3,7 +3,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sim::{map::MapData, world::*};
 use std::{collections::{HashMap, VecDeque}, io::{ErrorKind, Read, Write}, net::*, time::{Duration, Instant}};
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 pub const PORT: u16 = 47800;
 /// Trame reçue : l'hôte n'attend que des ordres, le client peut recevoir une partie entière.
 const MAX_FRAME: [usize; 2] = [1 << 20, 48 << 20];
@@ -221,5 +221,5 @@ mod t {
         let (mut h, mut b, mut c, _) = trio(Some(w)); assert!(until(&mut [&mut h, &mut b, &mut c], 8, |v| v.iter().all(|n| n.tick() > t + 200))); assert_eq!((h.ai(), b.s.player(), c.s.player()), (vec![0, 0, 0, 0][..h.ai().len()].to_vec(), 1, 2));
     }
     #[test] fn flux_hostile() { let mut h = Session::host("H", "Test", 0).unwrap(); let a = ("127.0.0.1", h.port()); for b in [vec![0xffu8; 64], vec![4, 0, 0, 0, 9, 9, 9, 9], frame(&Msg::Start(Setup { mode: 0, players: vec![], size: 0, fog: false, res: [0, 0], seed: 0, minutes: 0, deploy: false, share: 0 }))] { let mut s = TcpStream::connect(a).unwrap(); s.write_all(&b).unwrap(); pump(&mut [&mut h], |_, _| (), 40); assert!(matches!(&h.role, Role::Host { peers, .. } if peers.is_empty())); } assert!(MapData::from_bytes(&[1, 2, 3]).is_none()); }
-    #[test] fn decouverte() { let h = Session::host("H", "Ma partie", 0); let mut h = h.unwrap(); let mut f = Finder::new().unwrap(); let t = Instant::now(); let mut ok = false; while t.elapsed() < Duration::from_secs(2) && !ok { h.poll(); ok = f.poll().iter().any(|i| i.title == "Ma partie" || i.title == "Test"); std::thread::sleep(Duration::from_millis(5)); } assert!(ok); }
+    #[test] fn decouverte() { let t = Instant::now(); /* le port de découverte est unique : un essai voisin peut l'occuper */ let mut h = loop { let h = Session::host("H", "Ma partie", 0).unwrap(); if matches!(&h.role, Role::Host { udp: Some(_), .. }) || t.elapsed() > Duration::from_secs(20) { break h; } drop(h); std::thread::sleep(Duration::from_millis(20)); }; let mut f = Finder::new().unwrap(); let t = Instant::now(); let mut ok = false; while t.elapsed() < Duration::from_secs(2) && !ok { h.poll(); ok = f.poll().iter().any(|i| i.title == "Ma partie"); std::thread::sleep(Duration::from_millis(5)); } assert!(ok); }
 }

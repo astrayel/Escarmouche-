@@ -35,8 +35,16 @@ func _page(title: String, wd := 0, left := false) -> VBoxContainer:
 func home() -> void:
 	core.quit(); var v := _page("GAME_TITLE", 330, true); v.add_child(App.text("SUBTITLE", 14, App.DIM))
 	if msg: var l := App.text(msg, 15, Color("ff8a5a")); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(l); msg = ""
-	for b in [["TUTORIAL", main.tutorial], ["SKIRMISH", _skirmish], ["LAN", _lan], ["LOAD", _saves], ["REPLAYS", _replays], ["EDITOR", _editor], ["OPTIONS", _sub.bind(Options)], ["HELP", _sub.bind(Help)], ["QUIT", func(): get_tree().quit()]]: v.add_child(App.button(b[0], b[1]))
+	for b in [["TUTORIAL", drills], ["SKIRMISH", _skirmish], ["LAN", _lan], ["LOAD", _saves], ["REPLAYS", _replays], ["EDITOR", _editor], ["OPTIONS", _sub.bind(Options)], ["HELP", _sub.bind(Help)], ["QUIT", func(): get_tree().quit()]]: v.add_child(App.button(b[0], b[1]))
 	v.add_child(App.text("v" + ProjectSettings.get_setting("application/config/version"), 12, App.DIM))
+## Entraînement : bataille guidée, puis une leçon par unité.
+func drills() -> void:
+	var v := _page("TUTORIAL", 890); v.add_child(App.button("TUTO_BASE", main.tutorial)); v.add_child(App.text("TUTO_UNITS", 15, App.DIM)); var all := HFlowContainer.new(); all.add_theme_constant_override("h_separation", 24); all.add_theme_constant_override("v_separation", 12); v.add_child(all)
+	for c: String in Tip.CAT:
+		var l := range(Rules.units.size()).filter(func(k): return Tip.cat(Rules.units[k]) == c); if l.is_empty(): continue
+		var g := VBoxContainer.new(); all.add_child(g); g.add_child(App.text("CAT_" + c, 16, Color(Tip.CAT[c]), true)); var r := HBoxContainer.new(); r.add_theme_constant_override("separation", 2); g.add_child(r)
+		for k: int in l: var b := VBoxContainer.new(); r.add_child(b); var i := Game._pic(k, "✓" if Rules.units[k].id in App.opt.learnt else "", 0., 72, main.drill.bind(k)); i.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; b.add_child(i); var n := App.text("U_" + Rules.units[k].id, 12); n.custom_minimum_size.x = 94; n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; b.add_child(n)
+	v.add_child(App.button("BACK", home))
 func _sub(c: Variant) -> void: page.queue_free(); page = c.new(); page.closed.connect(home); ui.add_child(page)
 
 func _map_list() -> Array: return maps + App.files("user://maps", ".rtsmap")

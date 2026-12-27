@@ -2,10 +2,11 @@
 use crate::{build::*, catalog::catalog, fx::*, map::*, nav::*, rules::*};
 use serde::{Deserialize, Serialize};
 pub const NONE: u8 = 255;
+pub const DRILL: u8 = 2; // mode exercice : ni armée ni base au départ, ni fin de partie
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct PSetup { pub name: String, pub team: u8, pub ai: u8, /* 0 humain, 1..3 niveau */ pub color: u8, /* rang dans ARMIES, ou RECRUIT */ pub army: u8, pub start: u8 }
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
-pub struct Setup { pub mode: u8, /* 0 armée fixe, 1 ressources */ pub players: Vec<PSetup>, pub size: u16, pub fog: bool, pub res: [i32; 2], pub seed: u64, pub minutes: u16, pub deploy: bool, /* phase de placement */ pub share: u8 /* 1 unités, 2 ressources */ }
+pub struct Setup { pub mode: u8, /* 0 armée fixe, 1 ressources, 2 exercice */ pub players: Vec<PSetup>, pub size: u16, pub fog: bool, pub res: [i32; 2], pub seed: u64, pub minutes: u16, pub deploy: bool, /* phase de placement */ pub share: u8 /* 1 unités, 2 ressources */ }
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Debug, Default)]
 pub enum Ok_ { #[default] Idle, Move, AMove, Attack, AttackB, Ground, Hold, Patrol, Garrison, Board, Unload, Mine, Bridge, Charge, /* vers la base, sans tirer */ Retreat, Smoke, Dig }
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, Default, PartialEq)]
@@ -128,6 +129,7 @@ impl World {
     fn add_prop(&mut self, k: u8, x: i32, y: i32, rot: u16) { self.props.push(Prop { k, x, y, rot, hp: match k { o::WIRE => 60, o::SANDBAG => 160, o::WALL => 180, o::FENCE | o::LAMP => 40, o::HAY | o::CART | o::STALL => 90, o::LOGS | o::PLANKS => 320, o::COAL | o::CASTINGS => 600, o::FUEL => 60, o::BOULDER => 900, _ => 500 } }); }
     // ---------------------------------------------------------------- création
     fn deploy(&mut self, p: u8, s: &PSetup) {
+        if self.setup.mode == DRILL { return; }
         let st = self.map.starts.get(s.start as usize).copied().unwrap_or((self.w * 50, self.h * 50)); let (sx, sy) = (cm(st.0), cm(st.1)); let dir = heading(self.w * M / 2 - sx, self.h * M / 2 - sy);
         if self.recruits(p) { if s.ai > 0 { self.muster(p, ((self.setup.seed + p as u64) % ARMIES.len() as u64) as u8); } return; }
         let mut squads: Vec<u8> = vec![];
@@ -159,8 +161,8 @@ impl World {
     fn dismiss(&mut self, p: u8, ids: &[u32]) {
         let mut sq: Vec<u32> = ids.iter().filter_map(|&i| self.get(i)).filter(|u| u.owner == p).map(|u| u.squad).collect(); sq.sort_unstable(); sq.dedup();
         for s in sq { let l: Vec<(u32, u32, bool)> = self.units.iter().filter(|u| u.alive && u.owner == p && u.squad == s).map(|u| (u.id, u.in_u, u.mines < unit(u.kind).mines)).collect(); let k = self.get(l[0].0).unwrap().kind; if l.iter().any(|u| u.2) { self.ev.push(Ev::Msg { p, k: 7 }); continue; }
-            for &(id, truck, _) in &l { self.unload(id); self.leave(id); if let Some(t) = self.get_mut(truck) { t.cargo.retain(|&c| c != id); } self.get_mut(id).unwrap().alive = false; self.free.push(id & 0xffff); }
-            let (n, q) = (l.len() as i32, &mut self.players[p as usize]); q.pop -= n; q.made = q.made.saturating_sub(n as u32); q.points += unit(k).points() * n / unit(k).squad; }
+            for &(id, truck, _) in &l { self.unload(id); self.leave(id); if let Some(t) = self.get_mut(truck) { t.cargo.retain(|&c| c != id); } self.remove(id); }
+            self.players[p as usize].points += unit(k).points() * l.len() as i32 / unit(k).squad; }
     }
     /// Lance les combats ; un joueur pas prêt, ou sans troupe armée, reçoit le complément d'une armée équilibrée.
     fn open(&mut self) {
@@ -176,6 +178,8 @@ impl World {
         self.units[slot] = Unit { id, alive: true, kind, owner, squad, x, y, px: x, py: y, dir, tdir: dir, pdir: dir, ptdir: dir, hp: d.hp, mines: d.mines, smk: d.smoke, mor: 100, mag: [d.w.first().map_or(0, |w| w.mag), d.w.get(1).map_or(0, |w| w.mag)], ..Default::default() };
         self.players[owner as usize].pop += 1; self.players[owner as usize].made += 1; self.ev.push(Ev::Spawn { id }); id
     }
+    /// Retire une unité sans perte ni cadavre.
+    pub fn remove(&mut self, id: u32) { if let Some(u) = self.get_mut(id) { u.alive = false; let o = u.owner as usize; self.free.push(id & 0xffff); let q = &mut self.players[o]; q.pop -= 1; q.made = q.made.saturating_sub(1); } }
     pub fn get(&self, id: u32) -> Option<&Unit> { self.units.get((id & 0xffff) as usize).filter(|u| u.alive && u.id == id) }
     fn get_mut(&mut self, id: u32) -> Option<&mut Unit> { self.units.get_mut((id & 0xffff) as usize).filter(|u| u.alive && u.id == id) }
     pub fn building(&self, id: u32) -> Option<&Building> { self.buildings.get(id.wrapping_sub(1) as usize) }
@@ -218,7 +222,7 @@ impl World {
             Cmd::Rally { b, x, y } => { let (x, y) = (lim(x, self.w), lim(y, self.h)); if self.building(b).is_some_and(|b| self.may(p, b.owner)) { let q = &mut self.buildings[b as usize - 1]; q.rally = Some((x, y)); } }
             Cmd::Build { def, x, y, rot } => { let Some(d) = rules().buildings.get(def as usize) else { return }; if self.setup.mode == 1 && self.can_place(def, x, y, rot, p) && pay(self, d.cost) { self.place(def, x, y, rot, p, false); } else { self.ev.push(Ev::Msg { p, k: 2 }); } }
             Cmd::Defense { k, x, y, rot } => { let Some(d) = rules().defenses.get(k as usize) else { return }; let (x, y) = (lim(x, self.w), lim(y, self.h)); let kit = self.players[p as usize].kit > 0; if self.can_defend(x, y, p) && (kit || self.setup.mode == 1 && pay(self, d.cost)) { if kit { self.players[p as usize].kit -= 1; } self.add_prop(if k == 0 { o::WIRE } else { o::SANDBAG }, x, y, rot); let i = self.props.len() - 1; self.mark_prop(i); self.renav_at(x, y, 2 * M); self.ev.push(Ev::Obj { k: 0 }); } else { self.ev.push(Ev::Msg { p, k: 2 }); } }
-            Cmd::Air { x, y, dir } => { let a = &rules().airstrike; let pl = &self.players[p as usize]; if self.begun == 0 || self.tick < pl.air_at.max(self.begun + 600) || self.setup.mode == 0 && pl.air_left <= 0 { self.ev.push(Ev::Msg { p, k: 3 }); return; } if self.setup.mode == 0 || pay(self, a.cost) { let pl = &mut self.players[p as usize]; pl.air_left -= 1; pl.air_at = self.tick + a.cooldown; let (x, y) = (lim(x, self.w), lim(y, self.h)); self.strikes.push(Strike { x, y, dir, at: self.tick + a.delay, owner: p, n: 0, hp: 170 }); self.ev.push(Ev::Plane { x, y, dir }); } }
+            Cmd::Air { x, y, dir } => { let a = &rules().airstrike; let pl = &self.players[p as usize]; if self.begun == 0 || self.tick < pl.air_at.max(self.begun + 600) || self.setup.mode != 1 && pl.air_left <= 0 { self.ev.push(Ev::Msg { p, k: 3 }); return; } if self.setup.mode == 0 || pay(self, a.cost) { let pl = &mut self.players[p as usize]; pl.air_left -= 1; pl.air_at = self.tick + a.cooldown; self.strike(p, lim(x, self.w), lim(y, self.h), dir); } }
             Cmd::Eject { id } => { if id < 65536 { let l = self.buildings.get(id.wrapping_sub(1) as usize).map(|b| b.inside.clone()).unwrap_or_default(); for u in l { if self.get(u).is_some_and(|u| self.may(p, u.owner)) { self.leave(u); } } } else if self.get(id).is_some_and(|u| self.may(p, u.owner)) { self.unload(id); } }
             Cmd::Surrender => { let ally = (0..self.players.len() as u8).find(|&q| q != p && self.players[q as usize].alive && self.team(q) == self.team(p)); if let Some(q) = ally { let l = self.units.iter().filter(|u| u.alive && u.owner == p).map(|u| u.id).collect(); self.apply(p, Cmd::GiveUnits { units: l, to: q }); } self.defeat(p); }
             Cmd::Place { units } => if self.begun == 0 { for (id, x, y, dir) in units.into_iter().take(4096) {
@@ -234,6 +238,7 @@ impl World {
             Cmd::Detonate => for c in &mut self.charges { if c.owner == p { c.at = c.at.min(self.tick); } },
         }
     }
+    pub fn strike(&mut self, p: u8, x: i32, y: i32, dir: u16) { self.strikes.push(Strike { x, y, dir, at: self.tick + rules().airstrike.delay, owner: p, n: 0, hp: 170 }); self.ev.push(Ev::Plane { x, y, dir }); }
     /// Un joueur dirige ses unités, et celles de ses alliés si le partage est actif.
     pub fn may(&self, p: u8, owner: u8) -> bool { p == owner || self.setup.share & 1 > 0 && owner != NONE && self.team(p) == self.team(owner) }
     /// Joueurs dont les réserves sont communes à celles de `p`, lui en tête.
@@ -405,7 +410,7 @@ impl World {
         match od.k {
             Ok_::Idle | Ok_::Hold => { let mut m = false; if od.k == Ok_::Hold && !(u.in_b != 0) && u.still < 65535 && u.work == 0 { if self.go(&mut u, od.x, od.y, od.gx, od.gy, M * 3 / 5) { u.work = 1; } else { m = true; } } if !m { if u.tgt != 0 { self.engage(&mut u, melee && od.k == Ok_::Idle); } else { self.yield_(&mut u); } } }
             Ok_::Retreat => done = u.in_b != 0 || self.go(&mut u, od.x, od.y, od.gx, od.gy, 3 * M),
-            Ok_::Move => { done = u.in_b != 0 || self.go(&mut u, od.x, od.y, od.gx, od.gy, M * 3 / 5); if u.tgt != 0 { self.fire(&mut u); } }
+            Ok_::Move => { done = u.in_b != 0 || self.go(&mut u, od.x, od.y, od.gx, od.gy, M * 3 / 5); if u.tgt != 0 && (u.moving || unit(u.kind).turret) { self.fire(&mut u); } /* à l'arrêt, viser contrarierait le demi-tour */ }
             Ok_::AMove | Ok_::Patrol => if u.tgt != 0 { self.engage(&mut u, true); u.wt = 0; } else if self.go(&mut u, od.x, od.y, od.gx, od.gy, M * 3 / 5) { done = true; if od.k == Ok_::Patrol && u.q.len() < 16 { u.q.push(od); } },
             Ok_::Attack => if od.id < 65536 { done = true; } else if let Some((x, y, vis)) = self.get(od.id).filter(|q| q.in_u == 0 && self.foe(u.owner, q.owner)).map(|q| (q.x, q.y, self.spots(self.team(u.owner), q))) { if vis { (u.q[0].x, u.q[0].y) = (x, y); u.tgt = od.id; self.engage(&mut u, true); if u.in_b != 0 && u.tgt == 0 { let p = self.free_post(&u, Some((x, y)), 2); if p > 0 { self.take_post(&mut u, p); } } } else { u.tgt = 0; let g = self.nav.snap(ci(d.class), od.x, od.y); done = u.in_b != 0 || self.go(&mut u, g.0, g.1, g.0, g.1, 3 * M); } } else { done = true; u.tgt = 0; },
             Ok_::AttackB => { let b = self.building(od.id).filter(|b| !b.down && (b.owner == NONE || self.foe(u.owner, b.owner))).map(|b| (b.edge(u.x, u.y), if b.free.is_some() { b.edge(u.x, u.y) } else { (b.x, b.y) })); if let Some(((px, py), (bx, by))) = b { let w = d.w.iter().position(|w| w.splash > 0); let r = if melee { cm(260) } else { w.map_or(reach, |w| cm(d.w[w].range)) * 9 / 10 }; let men = if d.w.is_empty() { done = true; 0 } else if staggered && !melee { let mut l: Vec<(i64, u32)> = self.buildings[od.id as usize - 1].inside.iter().filter_map(|&i| self.get(i)).filter(|q| self.foe(u.owner, q.owner) && dist(u.x, u.y, q.x, q.y) < reach && self.sees(&u, q)).map(|q| (d2(u.x, u.y, q.x, q.y), q.id)).collect(); l.sort_unstable(); l.first().map_or(0, |a| a.1) } else { u.tgt }; u.tgt = men; if done {} else if men != 0 && w.is_none() { self.fire(&mut u); } else if u.in_b == 0 && dist(u.x, u.y, px, py) > r { let p = self.nav.snap(ci(d.class), px, py); self.go(&mut u, p.0, p.1, p.0, p.1, M); } else if u.in_b != 0 && !self.face(&mut u, bx, by, r) { done = true; } else { self.fire_at(&mut u, w.unwrap_or(0), bx, by, Some(od.id)); } } else { done = true; } }
@@ -599,7 +604,7 @@ impl World {
     }
     fn defeat(&mut self, p: u8) { if !self.players[p as usize].alive { return; } self.players[p as usize].alive = false; self.ev.push(Ev::Defeat { p }); for i in 0..self.units.len() { if self.units[i].alive && self.units[i].owner == p { let id = self.units[i].id; self.hits.push((id, 9999, 0, NONE, false)); } } for b in &mut self.buildings { if b.owner == p && b.def != 255 { b.queue.clear(); b.owner = NONE; } } }
     fn check_end(&mut self) {
-        if self.winner != NONE || self.begun == 0 || self.tick < 40 { return; }
+        if self.winner != NONE || self.setup.mode == DRILL || self.begun == 0 || self.tick < 40 { return; }
         for p in 0..self.players.len() as u8 { if !self.players[p as usize].alive { continue; } let ok = if self.setup.mode == 0 { self.units.iter().any(|u| u.alive && u.owner == p && !unit(u.kind).w.is_empty()) } else { self.buildings.iter().any(|b| b.owner == p && !b.down && rules().buildings.get(b.def as usize).is_some_and(|d| d.pop > 0)) }; let me = &self.players[p as usize]; let foe: i32 = self.players.iter().filter(|q| q.alive && q.team != me.team).map(|q| q.pop).sum(); let mates: i32 = self.players.iter().filter(|q| q.alive && q.team == me.team).map(|q| q.pop).sum();
             /* déroute : moins de 8 % de l'armée face à un ennemi moitié plus nombreux, ou moins de 4 % sans supériorité */ let left = me.pop * 100 / (me.made as i32).max(1); if !ok || self.setup.mode == 0 && me.made > 20 && (left < 8 && foe * 2 > mates * 3 || left < 4 && foe >= mates) { self.defeat(p); } }
         let mut t: Vec<u8> = self.players.iter().filter(|p| p.alive).map(|p| p.team).collect(); t.sort_unstable(); t.dedup(); let teams = { let mut a: Vec<u8> = self.players.iter().map(|p| p.team).collect(); a.sort_unstable(); a.dedup(); a.len() };

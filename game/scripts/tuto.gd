@@ -20,10 +20,10 @@ var steps := [
 	["END", func(): return false]]
 func _init(p: Game) -> void: g = p; g.ordered.connect(func(k): done[k] = true)
 func _did(l: Array) -> bool: return l.any(func(k): return done.has(k))
-func _ready() -> void:
+func _ready() -> void: _panel(); next.focus_mode = FOCUS_NONE; _next()
+func _panel() -> void:
 	set_anchors_and_offsets_preset(PRESET_CENTER_LEFT); position.x = 16; grow_vertical = GROW_DIRECTION_BOTH; add_theme_stylebox_override("panel", App._box(App.PANEL, App.GOLD, 6, 14)); var v := VBoxContainer.new(); v.custom_minimum_size.x = 330; add_child(v); body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for n in [head, body, next]: v.add_child(n)
-	next.focus_mode = FOCUS_NONE; _next()
 func _next() -> void:
 	i += 1; if i >= steps.size(): queue_free(); return
 	done.clear(); from = [g.w.focus, g.w.dist]; head.text = tr("TUTORIAL") + "  %d / %d" % [i + 1, steps.size()]
