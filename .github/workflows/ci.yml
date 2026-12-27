@@ -1,5 +1,6 @@
 name: ci
-on: { push: { branches: [main] }, pull_request: {}, workflow_dispatch: {} }
+# PR : tests seuls. Tag ou lancement manuel : tests puis exports. Fusion dans main : rien.
+on: { push: { tags: ['**'] }, pull_request: {}, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   test:
@@ -9,7 +10,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install  # version figée par rust-toolchain.toml
-      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 wine
+      - if: github.event_name != 'pull_request'
+        run: sudo apt-get update && sudo apt-get install -y mingw-w64 wine
       - name: Godot et modèles d'export
         run: |
           u=https://github.com/godotengine/godot/releases/download/$GODOT
@@ -19,6 +21,8 @@ jobs:
           d=~/.local/share/godot/export_templates/${GODOT/-/.}; mkdir -p $d; unzip -qj Godot_v${GODOT}_export_templates.tpz templates/version.txt 'templates/linux_*.x86_64' 'templates/windows_*_x86_64*.exe' -d $d
           rm Godot_v*  # 3 Go de moins : le disque de la machine se remplissait pendant l'export
       - run: tools/test.sh
-      - run: df -h / && tools/build.sh
-      - uses: actions/upload-artifact@v4
+      - if: github.event_name != 'pull_request'
+        run: df -h / && tools/build.sh
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
         with: { name: Escarmouche, path: build/ }

@@ -34,7 +34,9 @@ Prérequis : rustup (version de Rust figée par `rust-toolchain.toml` : la 1.101
 tools/build.sh
 ```
 
-Le résultat va dans `build/linux` et `build/windows`. Régénérer les assets (`numpy scipy scikit-image fast-simplification xatlas pillow`, `ffmpeg`) :
+Le résultat va dans `build/linux` et `build/windows`. La CI ne fait ces exports que sur un tag poussé (`git tag v2.3.0 && git push origin v2.3.0`) ou un lancement manuel (Actions > ci > Run workflow) ; sur une PR, elle ne lance que les tests.
+
+Régénérer les assets (`numpy scipy scikit-image fast-simplification xatlas pillow`, `ffmpeg`) :
 
 ```bash
 python3 assetgen/build.py
