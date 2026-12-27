@@ -10,7 +10,7 @@ pub fn think(w: &mut World, p: u8) {
     let clock = w.tick / period; let ord = |units: Vec<u32>, k: Ok_, x: i32, y: i32, id: u32| Cmd::Order { units, k, x, y, id, queue: false, form: 0, face: None };
     if w.setup.mode == 1 { economy(w, p, s, home, &mine, &mut out); } let mine: Vec<&Unit> = mine.into_iter().filter(|u| u.squad % 10 >= s.lazy).collect();
     let idle = |u: &&&Unit| u.q.is_empty() && u.tgt == 0 && u.in_b == 0; let fighter = |u: &&&Unit| !unit(u.kind).w.is_empty() && u.kind != k::SAPPER; let by = |s: u32| -> Vec<u32> { mine.iter().filter(|u| u.squad == s).map(|u| u.id).collect() }; let mut used: Vec<u32> = vec![];
-    let worth = |u: &Unit| { let d = unit(u.kind); (d.cost[0] + d.cost[1] * 2) * 100 / d.squad };
+    let worth = |u: &Unit| { let d = unit(u.kind); d.points() * 100 / d.squad };
     // Barrage : mortiers et canons visent le groupe le plus dense à leur portée.
     if s.barrage > 0 { for u in mine.iter().filter(|u| matches!(u.kind, k::MORTAR | k::GUN) && u.q.first().is_none_or(|o| o.k == Ok_::Attack)) { let mut b = (0, 0); let r = World::reach(u) * 95 / 100; w.near(u.x, u.y, r, |_, t, d| if w.team(t.owner) != team && w.spots(team, t) && !t.moving && w.weapon_for(u, t, isqrt(d) as i32).is_some() && (unit(u.kind).w[0].arc || w.sees(u, t)) { let mut v = 0; w.near(t.x, t.y, 5 * M, |_, q, _| if w.team(q.owner) == team { v -= 2 * worth(q); } else { v += worth(q) * (100 - w.cover_of(q) / 2) / 100; }); if (v, t.id) > b { b = (v, t.id); } }); if b.0 >= s.barrage * 100 { if u.tgt != b.1 { out.push(ord(vec![u.id], Ok_::Attack, 0, 0, b.1)); } } else if !u.q.is_empty() { out.push(Cmd::Stop { units: vec![u.id] }); } } }
     // Antichars et chars : la cible la plus rentable, sans quitter la position.

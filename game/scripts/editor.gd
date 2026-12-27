@@ -10,9 +10,7 @@ var main: Node; var core: Object; var w: World3; var data: PackedByteArray; var 
 func _init(m: Node, b: PackedByteArray) -> void: main = m; core = m.core; data = b
 func _ready() -> void:
 	core.ed_open(data); w = World3.new(core); w.dist = 90.; add_child(w); w.rebuild(); w.snap_cam(w.focus); w.ground_mat.set_shader_parameter("grid", 1.); w.add_child(marks); w.add_child(brush); ghost = Ghost.new(core); w.add_child(ghost); var rm := PlaneMesh.new(); rm.size = Vector2(2, 2); brush.mesh = rm; brush.material_override = Assets.smat("overlay", {"kind": 0}); Snd.music("jeu"); Snd.want = 0.
-	var cl := CanvasLayer.new(); add_child(cl); ui.theme = App.theme; ui.set_anchors_preset(Control.PRESET_FULL_RECT); ui.mouse_filter = Control.MOUSE_FILTER_IGNORE; cl.add_child(ui); _build(); _marks(); get_viewport().gui_focus_changed.connect(_unfocus)
-## Seule la saisie de texte garde le clavier : les flèches déplacent la vue, pas le bouton ni le curseur choisis.
-func _unfocus(c: Control) -> void: if not c is LineEdit: c.release_focus.call_deferred()
+	var cl := CanvasLayer.new(); add_child(cl); ui.theme = App.theme; ui.set_anchors_preset(Control.PRESET_FULL_RECT); ui.mouse_filter = Control.MOUSE_FILTER_IGNORE; cl.add_child(ui); _build(); _marks()
 ## L'outil pose un objet orientable.
 func _placing() -> bool: return tool[0] in ["BUILDINGS", "TOWN", "WORKS"] and tool[1] != 50
 func _build() -> void:
@@ -42,6 +40,8 @@ func _props() -> void:
 			var b := App.button("", _turn.bind(r[1]), 38); var g := Glyph.new(r[0], 24); g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6); b.add_child(g); h.add_child(b)
 		props.add_child(App.row("ED_TURN", h)); _turn(0)
 	var tip := App.text(tr("ED_TIP").format({"rl": App.label("rot_l"), "rr": App.label("rot_r"), "s": App.label("save")}), 13, App.DIM); tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(tip)
+	# Seule la saisie de texte prend le clavier : les flèches déplacent la vue. Retirer le focus pendant un appui annulerait le clic.
+	for c: Control in ui.find_children("*", "Control", true, false): if not c is LineEdit: c.focus_mode = Control.FOCUS_NONE
 ## Pas de rotation de l'outil courant ; un monument tourne librement.
 func _step() -> float: return SQUARE if tool[1] in [40, 120] or tool[1] >= 20 and tool[1] < 29 or tool[1] >= 200 else PI / 8
 func _turn(n: int) -> void:

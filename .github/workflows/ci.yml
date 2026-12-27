@@ -1,15 +1,22 @@
 name: ci
-on: { push: { branches: [main] }, pull_request: {}, workflow_dispatch: {} }
+# PR : tests seuls. Tag : tests puis export Windows. Lancement manuel : tests puis export au choix. Fusion dans main : rien.
+on:
+  push: { tags: ['**'] }
+  pull_request: {}
+  workflow_dispatch: { inputs: { cible: { description: Système à exporter, type: choice, options: [windows, linux], default: windows } } }
 permissions: { contents: read }
 jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env: { GODOT: 4.5.1-stable }
+    env:
+      GODOT: 4.5.1-stable
+      CIBLE: ${{ github.event_name != 'pull_request' && (inputs.cible || 'windows') || '' }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install  # version figée par rust-toolchain.toml
-      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 wine
+      - if: env.CIBLE == 'windows'
+        run: sudo apt-get update && sudo apt-get install -y mingw-w64 wine
       - name: Godot et modèles d'export
         run: |
           u=https://github.com/godotengine/godot/releases/download/$GODOT
@@ -19,6 +26,8 @@ jobs:
           d=~/.local/share/godot/export_templates/${GODOT/-/.}; mkdir -p $d; unzip -qj Godot_v${GODOT}_export_templates.tpz templates/version.txt 'templates/linux_*.x86_64' 'templates/windows_*_x86_64*.exe' -d $d
           rm Godot_v*  # 3 Go de moins : le disque de la machine se remplissait pendant l'export
       - run: tools/test.sh
-      - run: df -h / && tools/build.sh
-      - uses: actions/upload-artifact@v4
-        with: { name: Escarmouche, path: build/ }
+      - if: env.CIBLE
+        run: df -h / && tools/build.sh $CIBLE
+      - if: env.CIBLE
+        uses: actions/upload-artifact@v4
+        with: { name: 'Escarmouche-${{ env.CIBLE }}', path: 'build/${{ env.CIBLE }}/' }

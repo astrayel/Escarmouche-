@@ -7,11 +7,11 @@ RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèl
 - 24 types d'unités : infanterie (sabre, fusil, fusil automatique, mitrailleuse légère, lunette, grenades, lance-flammes, sapeurs), soutien (officier, infirmiers), pièces servies (mortier, mitrailleuse lourde, canons de campagne et antichar, antiaérien), cavalerie, chars léger, moyen et lourd, automitrailleuse, side-car, camion, poseur de pont ; frappes aériennes.
 - Vraie ligne de vue (relief, murs, bois, fumée), camouflage, tranchées, écrans fumigènes, moral et déroute, consigne de tir, repli ; tir dirigé depuis un bâtiment ; défense antiaérienne.
 - Rivières infranchissables pour les véhicules sans pont, gués à pied seulement ; ponts d'assaut récupérables, travées réparées par les sapeurs.
-- Déploiement dans une zone limitée avant le combat, avec pose libre des troupes au glisser-déposer, lancé quand tous les joueurs ont pressé PRÊT.
+- Déploiement dans une zone limitée avant le combat, avec recrutement libre au choix de chaque joueur et pose libre des troupes au glisser-déposer, lancé quand tous les joueurs ont pressé PRÊT.
 - Garnisons tirant depuis les fenêtres, mines, charges posées sur les bâtiments et les ponts, mises à feu à distance.
 - Ordres au soldat, à l'escouade, au groupe ou à l'armée, par clic droit, grille ou roue d'actions ; formations, file d'ordres, garnisons, transport.
 - Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement) ; ruines variées selon les appuis perdus (tas, façade, angle, pignon, murs calcinés, affaissement latéral), tours et cheminées qui basculent du côté sapé et écrasent ce qui s'y trouve, incendies ; ponts par travées, arbres, murets ; cratères, brûlures, ornières et empreintes persistants.
-- Deux modes : armée fixe, ou ressources et production.
+- Deux modes : armée de départ (modèle, ou recrutée avec un budget de points égal pour tous), ou ressources et production.
 - 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à dix niveaux, 17 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines, villes), générateur et éditeur de cartes, import de lieux réels, aperçu et rotation des éléments posés, entraînement guidé, sauvegardes manuelles et automatiques, replays, français et anglais.
 
 ## Architecture
@@ -34,7 +34,9 @@ Prérequis : rustup (version de Rust figée par `rust-toolchain.toml` : la 1.101
 tools/build.sh
 ```
 
-Le résultat va dans `build/linux` et `build/windows`. Régénérer les assets (`numpy scipy scikit-image fast-simplification xatlas pillow`, `ffmpeg`) :
+Le résultat va dans `build/linux` et `build/windows`. La CI n'exporte que pour Windows sur un tag poussé (`git tag v2.3.0 && git push origin v2.3.0`), ou pour Windows ou Linux au choix par lancement manuel (Actions > ci > Run workflow) ; sur une PR, elle ne lance que les tests.
+
+Régénérer les assets (`numpy scipy scikit-image fast-simplification xatlas pillow`, `ffmpeg`) :
 
 ```bash
 python3 assetgen/build.py
@@ -47,7 +49,7 @@ python3 assetgen/icon.py   # icon.svg vers game/icon.png et game/icon.ico
 tools/test.sh
 ```
 
-Lance les tests Rust, le parcours complet de l'interface sans affichage et une partie LAN entre deux instances. Équilibrage par IA contre IA : `cargo run --release -p sim --bin arena <carte 0-16> <mode> <effectif> <niveaux ex. 4,6> [graines] [armées]`. Progression des niveaux d'IA, chacun contre le suivant : `arena echelle <mode> <effectif> <niveaux ex. 4,5,6> [parties] [cartes]`.
+Lance les tests Rust, le parcours complet de l'interface sans affichage et une partie LAN entre deux instances. Équilibrage par IA contre IA : `cargo run --release -p sim --bin arena <carte 0-16> <mode> <effectif> <niveaux ex. 4,6> [graines] [armées]`. Progression des niveaux d'IA, chacun contre le suivant : `arena echelle <mode> <effectif> <niveaux ex. 4,5,6> [parties] [cartes] [armées]`.
 
 ## Niveaux de l'ordinateur
 

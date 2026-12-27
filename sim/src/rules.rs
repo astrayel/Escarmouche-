@@ -22,7 +22,7 @@ pub struct Air { pub cost: [i32; 2], pub cooldown: u32, pub delay: u32, pub fixe
 /// Un niveau d'IA : seule sa conduite change, jamais ses moyens.
 #[derive(Deserialize, Clone)]
 pub struct Skill {
-    /* tics entre deux décisions */ pub period: u32, /* escouades oubliées, sur 10 */ #[serde(default)] pub lazy: u32, /* zones visées à la fois */ pub zones: usize,
+    /* tics entre deux décisions */ pub period: u32, /* escouades oubliées, sur 10 */ #[serde(default)] pub lazy: u32, /* zones visées à la fois */ pub zones: usize, /* modèles d'armée recrutés, rangs dans ARMIES */ pub armies: Vec<u8>,
     /* un assaut engage 1/split de l'armée fixe, ou `need` unités en mode ressources */ pub split: usize, pub need: usize, /* s entre deux assauts, puis assaut sans masse critique */ pub wait: u32, pub rest: u32,
     /* bâtiments de production, effectif avant d'épargner pour eux */ pub works: usize, pub thrift: usize,
     /* mines, pièges, travées réparées */ #[serde(default)] pub tactics: bool, /* escouades retranchées à chaque décision */ #[serde(default)] pub dig: usize, /* valeur que doit détruire une frappe aérienne, 0 : jamais */ #[serde(default)] pub raid: i32, /* valeur du groupe visé par l'artillerie, 0 : la cible la plus proche */ #[serde(default)] pub barrage: i32,
@@ -35,6 +35,8 @@ pub fn rules() -> &'static Rules { static R: OnceLock<Rules> = OnceLock::new(); 
 impl UnitDef {
     /// Places occupées dans un camion.
     pub fn load(&self) -> usize { match (self.class, self.crew) { (Class::Foot, 0) => 1, (Class::Foot, _) => 3, (Class::Gun, _) => 8, _ => 99 } }
+    /// Valeur en points : prix au recrutement et poids d'une troupe aux yeux de l'IA.
+    pub fn points(&self) -> i32 { self.cost[0] + self.cost[1] * 2 }
     pub fn enters(&self, k: u8) -> bool { self.class.foot() && k != k::MORTAR }
     pub fn aim(&self) -> u16 { match (self.class, self.setup) { (Class::Foot, 0) => 6000, (Class::Foot, _) => 1100, (Class::Gun, _) => 260, _ => 3500 } }
 }

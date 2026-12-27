@@ -3,7 +3,7 @@ use crate::{build::*, catalog::catalog, fx::*, map::*, nav::*, rules::*};
 use serde::{Deserialize, Serialize};
 pub const NONE: u8 = 255;
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
-pub struct PSetup { pub name: String, pub team: u8, pub ai: u8, /* 0 humain, 1..10 niveau */ pub color: u8, pub army: u8, pub start: u8 }
+pub struct PSetup { pub name: String, pub team: u8, pub ai: u8, /* 0 humain, 1..10 niveau */ pub color: u8, /* rang dans ARMIES, ou RECRUIT */ pub army: u8, pub start: u8 }
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Setup { pub mode: u8, /* 0 armée fixe, 1 ressources */ pub players: Vec<PSetup>, pub size: u16, pub fog: bool, pub res: [i32; 2], pub seed: u64, pub minutes: u16, pub deploy: bool, /* phase de placement */ pub share: u8 /* 1 unités, 2 ressources */ }
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Debug, Default)]
@@ -15,6 +15,7 @@ pub enum Cmd {
     Order { units: Vec<u32>, k: Ok_, x: i32, y: i32, id: u32, queue: bool, form: u8, face: Option<u16> },
     Stop { units: Vec<u32> }, Produce { b: u32, kind: u8 }, Cancel { b: u32 }, Rally { b: u32, x: i32, y: i32 }, Build { def: u8, x: i32, y: i32, rot: u8 }, Defense { k: u8, x: i32, y: i32, rot: u16 },
     Air { x: i32, y: i32, dir: u16 }, Eject { id: u32 }, Surrender, ToAi, /* le joueur reprend la main */ Back, Ready { on: bool }, Give { to: u8, res: [i32; 2] }, GiveUnits { units: Vec<u32>, to: u8 }, Detonate, /* pose immédiate pendant le déploiement : unité, x, y, cap */ Place { units: Vec<(u32, i32, i32, u16)> }, /* consigne : ne pas tirer sans ordre */ Mute { units: Vec<u32>, on: bool },
+    /* recrutement libre, pendant le déploiement : `n` escouades, renvoi d'escouades entières, complément selon un modèle d'ARMIES */ Recruit { kind: u8, n: u8 }, Dismiss { units: Vec<u32> }, Muster { army: u8 },
 }
 #[derive(Clone, Serialize, Deserialize, Default, Debug)]
 pub struct Unit { pub id: u32, pub alive: bool, pub kind: u8, pub owner: u8, pub squad: u32, pub x: i32, pub y: i32, pub px: i32, pub py: i32, pub dir: u16, pub tdir: u16, pub pdir: u16, pub ptdir: u16, pub hp: i32, pub spd: i32, pub q: Vec<Order>, pub tgt: u32, pub cool: [u16; 2], pub mag: [u16; 2], pub supp: i32, pub wx: i32, pub wy: i32, pub wt: u32, pub stuck: u16, pub in_b: u32, pub in_u: u32, pub cargo: Vec<u32>, pub mines: u8, pub fire: u32, pub fk: u8, pub still: u16, pub moving: bool, pub work: u16, /* ouverture occupée + 1 */ pub post: u16, /* commandement jusqu'au tic */ pub led: u32, pub mute: bool, /* 0 à 100 */ pub mor: i32, /* en fuite : n'obéit plus */ pub rout: bool, /* camps qui voient l'unité, un bit chacun */ pub spot: u8, pub smk: u8 }
@@ -41,7 +42,7 @@ pub struct Smoke { pub x: i32, pub y: i32, pub end: u32 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Zone { pub k: u8, pub x: i32, pub y: i32, pub team: u8, pub owner: u8, pub prog: i32, pub by: u8 }
 #[derive(Clone, Serialize, Deserialize, Default, Debug)]
-pub struct Player { pub team: u8, pub ai: u8, pub alive: bool, pub res: [i32; 2], pub pop: i32, pub popmax: i32, pub air_at: u32, pub air_left: i32, pub made: u32, pub lost: u32, pub kills: u32, pub razed: u32, pub mem: [i32; 8], pub ready: bool, /* obstacles offerts en armée fixe */ pub kit: i32 }
+pub struct Player { pub team: u8, pub ai: u8, pub alive: bool, pub res: [i32; 2], pub pop: i32, pub popmax: i32, pub air_at: u32, pub air_left: i32, pub made: u32, pub lost: u32, pub kills: u32, pub razed: u32, pub mem: [i32; 8], pub ready: bool, /* obstacles offerts en armée fixe */ pub kit: i32, /* recrutement libre : reste à dépenser */ pub points: i32 }
 #[derive(Clone, Debug)]
 pub enum Ev {
     Shot { id: u32, k: Wk, x: i32, y: i32, z: i32, tx: i32, ty: i32, tz: i32, hit: bool }, Boom { x: i32, y: i32, z: i32, r: i32, k: u8 }, Crater { x: i32, y: i32, r: i32 }, Death { id: u32, kind: u8, owner: u8, x: i32, y: i32, dir: u16, blast: bool },
@@ -64,6 +65,10 @@ pub const FALL: u32 = 36; // chute d'un avion abattu, en tics
 pub const ARMIES: [[i32; k::N]; 5] = [
     [6, 27, 12, 8, 3, 9, 4, 5, 4, 2, 2, 1, 1, 2, 1, 2, 3, 2, 2, 2, 2, 1, 2, 1], [6, 29, 14, 10, 4, 11, 5, 0, 0, 1, 2, 2, 1, 3, 1, 3, 4, 2, 2, 3, 2, 0, 1, 1], [0, 30, 14, 8, 3, 10, 4, 0, 0, 5, 3, 1, 1, 2, 0, 1, 2, 3, 2, 2, 5, 1, 2, 1],
     [6, 18, 8, 7, 4, 8, 4, 18, 16, 2, 3, 1, 1, 2, 0, 2, 2, 0, 2, 2, 3, 1, 3, 1], [0, 30, 9, 9, 4, 9, 6, 0, 5, 1, 1, 2, 1, 3, 2, 2, 5, 1, 2, 3, 1, 0, 2, 2]];
+/// Choix d'armée « recrutement libre », après les modèles.
+pub const RECRUIT: u8 = ARMIES.len() as u8;
+/// Recrutement libre, pour un effectif réglé : points (valeur moyenne des modèles) et nombre maximal d'unités.
+pub fn budget(size: u16) -> [i32; 2] { [size as i32 * 70, size as i32 * 5 / 4] }
 impl World {
     pub fn new(setup: Setup, map: MapData) -> Self {
         let (w, h) = (map.w, map.h); let n = (w * h) as usize;
@@ -75,8 +80,9 @@ impl World {
             o::CRATER => s.crater(x, y, cm(150 + ob.v as i32 * 10)), _ => {} } }
         s.zones = s.map.zones.iter().map(|z| Zone { k: z.k, x: cm(z.x), y: cm(z.y), team: NONE, owner: NONE, prog: 0, by: NONE }).collect();
         s.rebuild(); let ps = s.setup.players.clone();
-        for (i, p) in ps.iter().enumerate() { s.players.push(Player { team: p.team, ai: p.ai, alive: true, res: [s.setup.res[0] * 10, s.setup.res[1] * 10], air_left: if s.setup.mode == 0 { rules().airstrike.fixed_count } else { 0 }, air_at: 1200, kit: if s.setup.mode == 0 { 6 + s.setup.size as i32 / 12 } else { 0 }, ..Default::default() }); s.deploy(i as u8, p); }
-        if !s.setup.deploy { s.begun = 1; } s.index(); s.vision(); s.ev.clear(); s
+        for (i, p) in ps.iter().enumerate() { s.players.push(Player { team: p.team, ai: p.ai, alive: true, res: [s.setup.res[0] * 10, s.setup.res[1] * 10], air_left: if s.setup.mode == 0 { rules().airstrike.fixed_count } else { 0 }, air_at: 1200, kit: if s.setup.mode == 0 { 6 + s.setup.size as i32 / 12 } else { 0 }, points: if s.setup.mode == 0 && p.army == RECRUIT { budget(s.setup.size)[0] } else { 0 }, ..Default::default() }); s.deploy(i as u8, p); }
+        // Recruter exige un déploiement, même s'il est désactivé.
+        s.setup.deploy |= (0..ps.len()).any(|p| ps[p].ai == 0 && s.recruits(p as u8)); if !s.setup.deploy { s.begun = 1; } s.index(); s.vision(); s.ev.clear(); s
     }
     /// Reconstruit les index non sérialisés.
     pub fn rebuild(&mut self) {
@@ -123,13 +129,43 @@ impl World {
     // ---------------------------------------------------------------- création
     fn deploy(&mut self, p: u8, s: &PSetup) {
         let st = self.map.starts.get(s.start as usize).copied().unwrap_or((self.w * 50, self.h * 50)); let (sx, sy) = (cm(st.0), cm(st.1)); let dir = heading(self.w * M / 2 - sx, self.h * M / 2 - sy);
+        if self.recruits(p) { if s.ai > 0 { let l = &skill(s.ai).armies; self.muster(p, l[(self.setup.seed + p as u64) as usize % l.len()]); } return; }
         let mut squads: Vec<u8> = vec![];
         if self.setup.mode == 0 { for (k, share) in ARMIES[s.army as usize % ARMIES.len()].iter().enumerate() { let q = unit(k as u8).squad; let n = (share * self.setup.size as i32 / 100 + q / 2) / q; for _ in 0..n.max((*share > 0 && self.setup.size >= 60) as i32) { squads.push(k as u8); } } }
         else {
             let f = |a: u16, r: i32| { let (x, y) = polar(a, r); (sx + x, sy + y) }; let (hx, hy) = f(dir.wrapping_add(32768), 9 * M); self.place(0, hx, hy, 0, p, true); let (bx, by) = f(dir.wrapping_add(16384), 17 * M); self.place(1, bx, by, 0, p, true); squads = vec![k::RIFLE, k::RIFLE, k::SMG, k::SAPPER, k::CAV_RIFLE];
         }
         squads.sort_by_key(|&k| match (unit(k).class, unit(k).crew) { (Class::Foot, 0) => 0, (Class::Horse, _) => 3, (_, 0) => 2, _ => 1 }); let (mut row, mut col) = (0, 0); let cols = isqrt(squads.len() as i64 * 3 / 2) as i32 + 1;
-        for k in squads { let (ox, oy) = ((col - cols / 2) * 6 * M + 3 * M, 10 * M - row * 5 * M); let (ax, ay) = polar(dir.wrapping_add(16384), ox); let (bx, by) = polar(dir, oy); self.squad(k, p, sx + ax + bx, sy + ay + by, dir); col += 1; if col >= cols { col = 0; row += 1; } }
+        for k in squads { let (x, y) = self.rank(p, dir, col - cols / 2, row); self.squad(k, p, x, y, dir); col += 1; if col >= cols { col = 0; row += 1; } }
+    }
+    /// Place d'une escouade dans l'armée rangée devant le départ.
+    fn rank(&self, p: u8, dir: u16, col: i32, row: i32) -> (i32, i32) { let s = self.start_of(p); let a = polar(dir.wrapping_add(16384), col * 6 * M + 3 * M); let b = polar(dir, 10 * M - row * 5 * M); (s.0 + a.0 + b.0, s.1 + a.1 + b.1) }
+    // ---------------------------------------------------------------- recrutement libre
+    pub fn recruits(&self, p: u8) -> bool { self.setup.mode == 0 && self.setup.players.get(p as usize).is_some_and(|s| s.army == RECRUIT) }
+    fn affords(&self, p: u8, k: u8) -> bool { let (d, q) = (unit(k), &self.players[p as usize]); q.points >= d.points() && q.pop + d.squad <= budget(self.setup.size)[1] }
+    /// Achète une escouade et la range à la première place libre de la zone.
+    fn recruit(&mut self, p: u8, k: u8) -> bool {
+        if !self.affords(p, k) { return false; } let s = self.start_of(p); let dir = heading(self.w * M / 2 - s.0, self.h * M / 2 - s.1); let cl = ci(unit(k).class); let cols = isqrt(self.setup.size as i64 / 4) as i32 + 4;
+        let near: Vec<(i32, i32)> = self.units.iter().filter(|u| u.alive && u.in_u == 0 && dist(u.x, u.y, s.0, s.1) < self.zone_r() + 4 * M).map(|u| (u.x, u.y)).collect();
+        let at = (0..cols * cols * 2).map(|i| { let c = i % cols; self.rank(p, dir, (c + 1) / 2 * if c % 2 == 0 { 1 } else { -1 }, i / cols) }).find(|&(x, y)| self.zone(p, x, y) == (x, y) && self.nav.snap(cl, x, y) == (x, y) && near.iter().all(|u| d2(u.0, u.1, x, y) > (3 * M as i64).pow(2))).unwrap_or(s);
+        self.players[p as usize].points -= unit(k).points(); self.squad(k, p, at.0, at.1, dir); true
+    }
+    /// Dépense le reste en suivant les proportions d'un modèle, recrues présentes comprises.
+    fn muster(&mut self, p: u8, army: u8) {
+        let mut n = [0; k::N]; for u in &self.units { if u.alive && u.owner == p { n[u.kind as usize] += 1; } }
+        while let Some(k) = ARMIES[army as usize % ARMIES.len()].iter().enumerate().filter(|(k, s)| **s > 0 && self.affords(p, *k as u8)).min_by_key(|(k, s)| ((n[*k] + unit(*k as u8).squad) * 1000 / **s, *k)).map(|q| q.0) { n[k] += unit(k as u8).squad; self.recruit(p, k as u8); }
+    }
+    /// Renvoie et rembourse les escouades des unités données, sauf celles qui ont déjà posé des mines ou des charges.
+    fn dismiss(&mut self, p: u8, ids: &[u32]) {
+        let mut sq: Vec<u32> = ids.iter().filter_map(|&i| self.get(i)).filter(|u| u.owner == p).map(|u| u.squad).collect(); sq.sort_unstable(); sq.dedup();
+        for s in sq { let l: Vec<(u32, u32, bool)> = self.units.iter().filter(|u| u.alive && u.owner == p && u.squad == s).map(|u| (u.id, u.in_u, u.mines < unit(u.kind).mines)).collect(); let k = self.get(l[0].0).unwrap().kind; if l.iter().any(|u| u.2) { self.ev.push(Ev::Msg { p, k: 7 }); continue; }
+            for &(id, truck, _) in &l { self.unload(id); self.leave(id); if let Some(t) = self.get_mut(truck) { t.cargo.retain(|&c| c != id); } self.get_mut(id).unwrap().alive = false; self.free.push(id & 0xffff); }
+            let (n, q) = (l.len() as i32, &mut self.players[p as usize]); q.pop -= n; q.made = q.made.saturating_sub(n as u32); q.points += unit(k).points() * n / unit(k).squad; }
+    }
+    /// Lance les combats ; un joueur pas prêt, ou sans troupe armée, reçoit le complément d'une armée équilibrée.
+    fn open(&mut self) {
+        for p in 0..self.players.len() as u8 { if self.players[p as usize].alive && self.recruits(p) && !(self.players[p as usize].ready && self.units.iter().any(|u| u.alive && u.owner == p && !unit(u.kind).w.is_empty())) { self.muster(p, 0); } }
+        self.begun = self.tick; self.ev.push(Ev::Msg { p: NONE, k: 5 });
     }
     pub fn squad(&mut self, kind: u8, p: u8, x: i32, y: i32, dir: u16) -> Vec<u32> {
         let d = unit(kind); let sq = self.next_squad; self.next_squad += 1; let sp = if d.class == Class::Horse { 230 } else if d.crew > 0 { 300 } else { 130 }; let cols = isqrt(d.squad as i64 * 2) as i32;
@@ -183,7 +219,10 @@ impl World {
                 let Some(u) = self.get(id).filter(|u| self.may(p, u.owner) && u.in_u == 0) else { continue }; let cl = ci(unit(u.kind).class); let o = u.owner; self.leave(id); let (x, y) = self.zone(o, lim(x, self.w), lim(y, self.h)); let (x, y) = self.nav.snap(cl, x, y);
                 if self.zone(o, x, y) == (x, y) { let u = self.get_mut(id).unwrap(); (u.x, u.y, u.dir, u.tdir, u.wt, u.spd) = (x, y, dir, dir, 0, 0); u.q.clear(); }
             } },
-            Cmd::ToAi => self.players[p as usize].ai = LEVEL, Cmd::Back => self.players[p as usize].ai = 0, Cmd::Ready { on } => if self.begun == 0 { self.players[p as usize].ready = on; if on && self.limit == 0 { self.limit = self.tick + 2400; } },
+            Cmd::ToAi => self.players[p as usize].ai = LEVEL, Cmd::Back => self.players[p as usize].ai = 0, Cmd::Ready { on } => if self.begun == 0 { self.players[p as usize].ready = on; if on && self.limit == 0 { self.limit = self.tick + if self.setup.players.iter().any(|s| s.army == RECRUIT) { 3600 } else { 2400 }; } },
+            Cmd::Recruit { .. } | Cmd::Dismiss { .. } | Cmd::Muster { .. } if self.begun > 0 || !self.recruits(p) => {}
+            Cmd::Recruit { kind, n } => if (kind as usize) < k::N { for _ in 0..n.min(20) { if !self.recruit(p, kind) { self.ev.push(Ev::Msg { p, k: 6 }); break; } } },
+            Cmd::Dismiss { units } => self.dismiss(p, &units[..units.len().min(4096)]), Cmd::Muster { army } => self.muster(p, army),
             Cmd::Give { to, res } => if to != p && self.players.get(to as usize).is_some_and(|q| q.alive) && self.team(to) == self.team(p) { for i in 0..2 { let v = (res[i].clamp(0, 100000) * 10).min(self.players[p as usize].res[i]); self.players[p as usize].res[i] -= v; self.players[to as usize].res[i] += v; } },
             Cmd::GiveUnits { units, to } => if to != p && self.players.get(to as usize).is_some_and(|q| q.alive) && self.team(to) == self.team(p) { for id in units { let Some(u) = self.get_mut(id).filter(|u| u.owner == p) else { continue }; u.owner = to; let (b, l) = (u.in_b, u.cargo.clone()); self.players[p as usize].pop -= 1; self.players[to as usize].pop += 1; if b != 0 { self.buildings[b as usize - 1].owner = to; } self.apply(p, Cmd::GiveUnits { units: l, to }); } },
             Cmd::Detonate => for c in &mut self.charges { if c.owner == p { c.at = c.at.min(self.tick); } },
@@ -237,7 +276,7 @@ impl World {
         if self.tick % 2 == 0 { self.tick_buildings(); }
         if self.tick % 10 == 0 { self.tick_zones(); self.vision(); }
         if self.tick % 20 == 0 { self.check_end(); }
-        if self.begun == 0 { let l: Vec<bool> = self.players.iter().filter(|p| p.alive && p.ai == 0).map(|p| p.ready).collect(); if l.iter().all(|r| *r) || self.limit > 0 && self.tick >= self.limit { self.begun = self.tick; self.ev.push(Ev::Msg { p: NONE, k: 5 }); } }
+        if self.begun == 0 { let l: Vec<bool> = self.players.iter().filter(|p| p.alive && p.ai == 0).map(|p| p.ready).collect(); if l.iter().all(|r| *r) || self.limit > 0 && self.tick >= self.limit { self.open(); } }
         else if self.winner == NONE { for p in 0..self.players.len() as u8 { if self.players[p as usize].ai > 0 && self.players[p as usize].alive { crate::ai::think(self, p); } } }
     }
     fn index(&mut self) {
@@ -259,7 +298,7 @@ impl World {
         let t = self.tick; self.smokes.retain(|s| s.end > t); if !self.setup.fog { return; } let gw = self.w / 4 + 1; let gh = self.h / 4 + 1; for v in &mut self.vis { for c in v.iter_mut() { *c = (*c).min(1); } }
         let mut fume = vec![false; if self.smokes.is_empty() { 0 } else { (gw * gh) as usize }]; for s in &self.smokes { let q = PUFF / G + 1; for y in (s.y / G - q).max(0)..=(s.y / G + q).min(gh - 1) { for x in (s.x / G - q).max(0)..=(s.x / G + q).min(gw - 1) { if d2(x * G + G / 2, y * G + G / 2, s.x, s.y) < (PUFF as i64).pow(2) { fume[(y * gw + x) as usize] = true; } } } }
         // Observateurs regroupés par maille de 8 m : le plus élevé, par maille, par camp et par bâtiment.
-        let mut src: Vec<(u8, i32, i32, u32, i32, i32)> = self.units.iter().filter(|u| u.alive && u.in_u == 0).map(|u| (self.team(u.owner), u.x / G / 2, u.y / G / 2, u.in_b, -(unit(u.kind).sight + self.high(u) / 40) / 4, self.eye(u))).collect(); src.extend(self.buildings.iter().filter(|b| b.def != 255 && !b.down).map(|b| (self.team(b.owner), b.x / G / 2, b.y / G / 2, b.id, -11, self.bz(b) + b.height_cm()))); src.sort_unstable(); src.dedup_by(|a, b| { let q = (a.0, a.1, a.2, a.3) == (b.0, b.1, b.2, b.3); if q { b.5 = b.5.max(a.5); } q });
+        let mut src: Vec<(u8, i32, i32, u32, i32, i32)> = self.units.iter().filter(|u| u.alive && u.in_u == 0).map(|u| (self.team(u.owner), u.x / G / 2, u.y / G / 2, u.in_b, -(unit(u.kind).sight + self.high(u) / 40) / 4, self.eye(u))).collect(); src.extend(self.buildings.iter().filter(|b| b.def != 255 && !b.down).map(|b| (self.team(b.owner), b.x / G / 2, b.y / G / 2, b.id, -11, self.bz(b) + b.height_cm()))); /* sans troupe, celui qui recrute voit sa zone */ if self.begun == 0 { src.extend((0..self.players.len() as u8).filter(|&p| self.recruits(p)).map(|p| { let (x, y) = self.start_of(p); (self.team(p), x / G / 2, y / G / 2, 0, -14, self.z(x, y) + 300) })); } src.sort_unstable(); src.dedup_by(|a, b| { let q = (a.0, a.1, a.2, a.3) == (b.0, b.1, b.2, b.3); if q { b.5 = b.5.max(a.5); } q });
         for (t, cx, cy, own, r, eye) in src { let (cx, cy, r) = ((cx * 2 + 1).min(gw - 1), (cy * 2 + 1).min(gh - 1), -r); let v = &mut self.vis[t as usize & 7]; for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] { let (x, y) = (cx + dx, cy + dy); if x >= 0 && y >= 0 && x < gw && y < gh { v[(y * gw + x) as usize] = 2; } }
             for q in 0..8 * r { let e = q % (2 * r) - r; let (ex, ey) = match q / (2 * r) { 0 => (e, -r), 1 => (r, e), 2 => (-e, r), _ => (-r, -e) }; let (mut top, mut wood) = (i32::MIN, 0);
                 for i in 1..=r { let (ox, oy) = ((ex * i * 2 + r * ex.signum()) / (2 * r), (ey * i * 2 + r * ey.signum()) / (2 * r)); let (x, y) = (cx + ox, cy + oy); if ox * ox + oy * oy > r * r || x < 0 || y < 0 || x >= gw || y >= gh { break; } let c = (y * gw + x) as usize; let (gz, hz, b, n) = self.block[c]; let (gz, hz) = (gz as i32, if b as u32 == own { gz } else { hz } as i32);
