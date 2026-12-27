@@ -27,7 +27,7 @@ func _ready() -> void:
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if headless: get_window().size = Vector2i(1280, 720); App.opt.edge = false  # le curseur y reste en (0, 0)
 	await wait(1)
-	for p in ["menus", "armee", "recents", "base", "editeur", "boutons", "lieu"]:
+	for p in ["menus", "armee", "recrues", "recents", "base", "editeur", "boutons", "lieu"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
 	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
 func menus() -> void:
@@ -65,6 +65,20 @@ func armee() -> void:
 	var t1 := tick(); g._save(); var f: String = App.files("user://saves", ".sauv").reduce(func(a, b): return b if a == "" or FileAccess.get_modified_time(b) >= FileAccess.get_modified_time(a) else a, ""); g._replay("test"); await wait(3); main.menu(); await wait(2)
 	var s := App.read(f); ok(s.size() > 1000, "sauvegarde %d Ko" % (s.size() / 1024)); ok(main.core.load(s), "rechargement"); main.game(main.core.saved_marks()); ok(await until(func(): return tick() > t1 + 10, 20.), "reprise au tick %d" % tick()); await wait(2); await shot("recharge"); DirAccess.remove_absolute(f)
 	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); Bench.skip(main.core, main.screen.w, 220); ok(tick() > 200, "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true
+## Recrutement libre, par vrais clics : salon, vignettes, renvoi, modèle, pose, combat.
+func recrues() -> void:
+	main.menu(); await wait(3); var m: Menu = main.screen; m._skirmish(); await wait(2); var c: Object = main.core; c.edit_lobby(JSON.stringify({"slot": 0, "army": Rules.RECRUIT, "size": 200, "deploy": false})); c.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "army": Rules.RECRUIT})); m._ed({}); await wait(3)
+	var dp: CheckButton = m.find_children("*", "CheckButton", true, false).filter(func(b): return b.text == "DEPLOY_ON" and not b.is_queued_for_deletion())[0]; ok(dp.button_pressed and dp.disabled, "déploiement imposé dans le salon"); await shot("salon_recrues")
+	ok(c.start(5) == 0, "démarrage"); c.advance(.01); ok(c.begin(), "monde créé"); main.game(); var g: Game = main.screen; ok(await until(func(): return tick() > 5), "simulation en marche"); await wait(20); g._refresh(); await wait(2)
+	var r := func(k: String) -> int: g._refresh(); return int(g.hud.recruit[k])
+	var pop := func() -> int: g._refresh(); return int(g.hud.pop)
+	var tile := func(k: int) -> Vector2: return g.shop.get_children().filter(func(b): return b.tooltip_text == "unit:%d" % k)[0].get_global_rect().get_center()
+	var total: int = r.call("total"); ok(g.shop.is_visible_in_tree() and pop.call() == 0 and r.call("left") == total and g.shop.get_child_count() == Rules.units.size(), "recrutement ouvert : %d points" % total); var all := g.get_viewport().get_visible_rect(); ok(all.encloses(g.shop.get_parent().get_parent().get_global_rect()) and not g.shop.get_parent().get_parent().get_global_rect().intersects(g.ready_box.get_parent().get_global_rect()), "panneau dans l'écran, sans recouvrement"); await shot("recrues_vide")
+	await tap(tile.call(21)); ok(await until(func(): return pop.call() == 1, 5.), "char lourd recruté au clic"); ok(r.call("left") == total - Rules.points[21], "points débités : %d" % r.call("left")); await tap(tile.call(1)); ok(await until(func(): return pop.call() == 9, 5.), "escouade recrutée")
+	var p: Vector2 = tile.call(21); await mouse(p); for d in [true, false]: Input.parse_input_event(_btn(get_window().get_final_transform() * p, d, MOUSE_BUTTON_RIGHT)); await wait(3)
+	ok(await until(func(): return pop.call() == 8, 5.) and r.call("left") == total - Rules.points[1], "renvoi au clic droit, points rendus"); await until(func(): return g.core.alive(g.core.of_kind(1)).size() == 8, 5.); g._set_sel(g.core.of_kind(1), false); await wait(20); g.fire.pressed.emit(); ok(await until(func(): return pop.call() == 0, 5.) and r.call("left") == total, "sélection renvoyée")
+	await tap(tile.call(21)); var fill: OptionButton = g.fire.get_parent().get_child(0); fill.select(3); fill.item_selected.emit(3); ok(await until(func(): return pop.call() > 100, 5.) and fill.selected == 0, "modèle blindé : %d unités, reste %d points" % [pop.call(), r.call("left")]); await wait(20); await shot("recrues"); await pose(g)
+	g.ready_btn.pressed.emit(); ok(await until(func(): g._refresh(); return g.hud.begun, 10.) and g.hud.recruit == null and not g.shop.is_visible_in_tree(), "combat lancé, recrutement fermé"); done = true
 ## Barre du bas sans sélection : toute l'armée par type, dont un clic prend toutes les unités.
 func troupes(g: Game, all: PackedInt64Array) -> void:
 	g._set_sel(PackedInt64Array(), false); ok(g.troops.visible and g.army.reduce(func(a, k): return a + k[1], 0) == all.size() and g.troops.get_child_count() == g.army.size() and not g.crew.visible, "armée dans la barre : %d types" % g.army.size())

@@ -14,7 +14,7 @@ func _ready() -> void:
 		for n in c.advance(.02):
 			if n[0] == "start": on = c.begin()
 			if n[0] in ["lost", "refused"]: print("ECHEC ", n); get_tree().quit(1); return
-		if not host and not sent and JSON.parse_string(c.lobby()).get("starts", 0) > 0: sent = true; c.mine(1, 1, 0, true)
+		if not host and not sent and JSON.parse_string(c.lobby()).get("starts", 0) > 0: sent = true; c.mine(1, 1, Rules.RECRUIT, true)
 		await get_tree().process_frame
 	main.game(); var g: Game = main.screen; c.cmd(JSON.stringify({"Ready": {"on": true}})); var w := Time.get_ticks_msec(); var last := 0; if host: c.set_speed(4.)
 	while int(g.hud.tick) < goal and Time.get_ticks_msec() - w < 80000 and main.screen == g:
