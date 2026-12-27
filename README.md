@@ -64,7 +64,7 @@ La table `ai` de `sim/rules.json` décrit les niveaux 1 à 10. Seule la conduite
 | 9 | Artillerie à plein rendement et en retrait ; chars et antichars choisissent leur cible |
 | 10 | Vise toutes les zones, contourne, masque ses assauts par la fumée, attaque plus souvent |
 
-Mesure, places échangées : chaque niveau bat le précédent dans 56 à 83 % des parties, et le 10 bat le 4 dans 90 % (armée fixe, 100 unités) ou 98 % (armée recrutée).
+Mesure, places échangées : chaque niveau bat le précédent dans 53 à 82 % des parties (armée fixe, 100 unités), et le 10 bat le 4 dans 93 %, ou 97 % avec une armée recrutée.
 
 ## Performances
 
