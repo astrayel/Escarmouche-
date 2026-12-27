@@ -12,7 +12,7 @@ RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèl
 - Ordres au soldat, à l'escouade, au groupe ou à l'armée, par clic droit, grille ou roue d'actions ; formations, file d'ordres, garnisons, transport.
 - Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement) ; ruines variées selon les appuis perdus (tas, façade, angle, pignon, murs calcinés, affaissement latéral), tours et cheminées qui basculent du côté sapé et écrasent ce qui s'y trouve, incendies ; ponts par travées, arbres, murets ; cratères, brûlures, ornières et empreintes persistants.
 - Deux modes : armée de départ (modèle, ou recrutée avec un budget de points égal pour tous), ou ressources et production.
-- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à trois niveaux, 17 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines, villes), générateur et éditeur de cartes, import de lieux réels, aperçu et rotation des éléments posés, entraînement guidé et une leçon jouable par unité, sauvegardes manuelles et automatiques, replays, français et anglais.
+- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à dix niveaux, 17 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines, villes), générateur et éditeur de cartes, import de lieux réels, aperçu et rotation des éléments posés, entraînement guidé et une leçon jouable par unité, sauvegardes manuelles et automatiques, replays, français et anglais.
 
 ## Architecture
 
@@ -49,7 +49,22 @@ python3 assetgen/icon.py   # icon.svg vers game/icon.png et game/icon.ico
 tools/test.sh
 ```
 
-Lance les tests Rust, le parcours complet de l'interface sans affichage et une partie LAN entre deux instances. Équilibrage par IA contre IA : `cargo run --release -p sim --bin arena <carte 0-16> <mode> <effectif> <niveaux> [graines] [armées]`.
+Lance les tests Rust, le parcours complet de l'interface sans affichage et une partie LAN entre deux instances. Équilibrage par IA contre IA : `cargo run --release -p sim --bin arena <carte 0-16> <mode> <effectif> <niveaux ex. 4,6> [graines] [armées]`. Progression des niveaux d'IA, chacun contre le suivant : `arena echelle <mode> <effectif> <niveaux ex. 4,5,6> [parties] [cartes] [armées]`.
+
+## Niveaux de l'ordinateur
+
+La table `ai` de `sim/rules.json` décrit les niveaux 1 à 10. Seule la conduite change : armée, ressources, précision et vision sont celles des autres joueurs. En recrutement libre, `armies` liste les modèles d'armée que le niveau peut acheter avec le budget commun : à points égaux, infanterie et artillerie battent largement blindés et cavalerie.
+
+| Niveau | Conduite |
+|---|---|
+| 1 à 3 | Décide moins souvent, oublie une partie de ses escouades, attaque par petits paquets |
+| 4 | Ancien niveau facile |
+| 5 et 6 | Aviation, tranchées, puis mines, pièges et ponts réparés ; vise plus de zones |
+| 7 et 8 | Se retranche davantage ; l'artillerie vise les groupes denses |
+| 9 | Artillerie à plein rendement et en retrait ; chars et antichars choisissent leur cible |
+| 10 | Vise toutes les zones, contourne, masque ses assauts par la fumée, attaque plus souvent |
+
+Mesure, places échangées : chaque niveau bat le précédent dans 53 à 82 % des parties (armée fixe, 100 unités), et le 10 bat le 4 dans 93 %, ou 97 % avec une armée recrutée.
 
 ## Performances
 

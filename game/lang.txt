@@ -20,9 +20,8 @@ ARMY_1|Infanterie|Infantry
 ARMY_2|Blindés|Armour
 ARMY_3|Cavalerie|Cavalry
 ARMY_TIP|Composition de l'armée de départ|Starting army composition
-LEVEL_1|Facile|Easy
-LEVEL_2|Normal|Normal
-LEVEL_3|Difficile|Hard
+LEVEL|IA|AI
+LEVEL_TIP|Force de l'ordinateur, de 1 (débutant) à 10 (expert). Tous les niveaux ont le même budget et suivent les mêmes règles.|Computer strength, from 1 (beginner) to 10 (expert). Every level has the same budget and follows the same rules.
 KICK|Exclure|Kick
 READY|Prêt|Ready
 NOT_READY|Annuler « prêt »|Not ready
