@@ -77,6 +77,10 @@ Les règles de pose sont dans `sim/src/edit.rs`, communes à l'aperçu (`game/sc
 
 Les quartiers (`sim/src/quarter.rs`) sont des trames d'îlots de 32 × 26 m, une lettre par îlot. Ils se posent dans l'éditeur ou par le réglage « Quartiers » du générateur.
 
+## Animations
+
+`assetgen/anim.py` décrit les clips (`FOOT_CLIPS`, `CAV_CLIPS`) et les jeux de variantes (`FOOT_SETS`, `CAV_SETS`). Le rendu (`bridge/src/scene.rs`) y pioche par soldat, sans effet sur la simulation. Pour ajouter une variante : écrire le clip, le citer dans son jeu, lancer `python3 assetgen/anim.py`. Contrôle sans moteur : `python3 assetgen/preview.py rifle_b rest,slope sortie.png`.
+
 ## Cartes de lieux réels
 
 Éditeur > Lieu réel : chercher un nom ou coller des coordonnées, choisir la taille (256 à 768 m, à l'échelle 1) et le nombre de joueurs. La carte s'ouvre dans l'éditeur. Seul l'import a besoin d'Internet.
