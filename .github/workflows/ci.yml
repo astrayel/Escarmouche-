@@ -5,6 +5,7 @@ on:
   pull_request: {}
   workflow_dispatch: { inputs: { cible: { description: Système à exporter, type: choice, options: [windows, linux], default: windows } } }
 permissions: { contents: read }
+concurrency: { group: 'ci-${{ github.ref }}', cancel-in-progress: "${{ github.event_name == 'pull_request' }}" }
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -13,16 +14,19 @@ jobs:
       GODOT: 4.5.1-stable
       CIBLE: ${{ github.event_name != 'pull_request' && (inputs.cible || 'windows') || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install  # version figée par rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
       - if: env.CIBLE == 'windows'
         run: sudo apt-get update && sudo apt-get install -y mingw-w64 wine
       - name: Godot et modèles d'export
         run: |
           u=https://github.com/godotengine/godot/releases/download/$GODOT
-          curl -fsSLO $u/Godot_v${GODOT}_linux.x86_64.zip; curl -fsSLO $u/Godot_v${GODOT}_export_templates.tpz; curl -fsSLO $u/SHA512-SUMS.txt
+          curl -fsSLO $u/Godot_v${GODOT}_linux.x86_64.zip; curl -fsSLO $u/SHA512-SUMS.txt
+          [ -z "$CIBLE" ] || curl -fsSLO $u/Godot_v${GODOT}_export_templates.tpz  # 1 Go, inutile aux tests
           sha512sum --ignore-missing -c SHA512-SUMS.txt
           unzip -q Godot_v${GODOT}_linux.x86_64.zip; sudo mv Godot_v${GODOT}_linux.x86_64 /usr/local/bin/godot
+          [ -n "$CIBLE" ] || exit 0
           d=~/.local/share/godot/export_templates/${GODOT/-/.}; mkdir -p $d; unzip -qj Godot_v${GODOT}_export_templates.tpz templates/version.txt 'templates/linux_*.x86_64' 'templates/windows_*_x86_64*.exe' -d $d
           rm Godot_v*  # 3 Go de moins : le disque de la machine se remplissait pendant l'export
       - run: tools/test.sh
@@ -30,5 +34,5 @@ jobs:
         env: { MAJ_URL: "${{ vars.MAJ_URL }}" }  # adresse de mise à jour écrite dans maj.cfg
         run: df -h / && tools/build.sh $CIBLE
       - if: env.CIBLE
-        uses: actions/upload-artifact@v4
-        with: { name: 'Escarmouche-${{ env.CIBLE }}', path: 'build/${{ env.CIBLE }}/' }
+        uses: actions/upload-artifact@v7
+        with: { name: 'Escarmouche-${{ env.CIBLE }}', path: 'build/${{ env.CIBLE }}/', retention-days: 7 }
