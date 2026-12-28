@@ -29,7 +29,7 @@ func _ready() -> void:
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if headless: get_window().size = Vector2i(1280, 720); App.opt.edge = false  # le curseur y reste en (0, 0)
 	await wait(1)
-	for p in ["menus", "lecons", "armee", "recrues", "recents", "base", "editeur", "degre", "boutons", "lieu", "maj"]:
+	for p in ["menus", "lecons", "armee", "replay", "recrues", "recents", "base", "editeur", "degre", "boutons", "lieu", "maj"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
 	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
 func menus() -> void:
@@ -80,6 +80,19 @@ func armee() -> void:
 	var t1 := tick(); g._save(); var f: String = App.files("user://saves", ".sauv").reduce(func(a, b): return b if a == "" or FileAccess.get_modified_time(b) >= FileAccess.get_modified_time(a) else a, ""); g._replay("test"); await wait(3); main.menu(); await wait(2)
 	var s := App.read(f); ok(s.size() > 1000, "sauvegarde %d Ko" % (s.size() / 1024)); ok(main.core.load(s), "rechargement"); main.game(main.core.saved_marks()); ok(await until(func(): return tick() > t1 + 10, 20.), "reprise au tick %d" % tick()); await wait(2); await shot("recharge"); DirAccess.remove_absolute(f)
 	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); Bench.skip(main.core, main.screen.w, 220); ok(tick() > 200, "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true
+## Sortie d'un replay par vrais clics : depuis le menu de partie, en pause, puis depuis la fenêtre de fin.
+func replay() -> void:
+	var g := await begin(0, 1); g.core.cmd("\"Surrender\""); ok(await until(func(): return g.ended, 10.), "partie finie"); var f := "user://replays/essai.replay"; g._replay("essai")
+	var find := func(t: String) -> Array: return main.screen.ui.find_children("*", "Button", true, false).filter(func(b): return b.text == t and b.is_visible_in_tree() and not b.is_queued_for_deletion())
+	var press := func(t: String) -> void: var l: Array = find.call(t); ok(l.size() == 1, "bouton " + t); if l: await tap(l[0].get_global_rect().get_center())
+	for how in ["lecture", "pause", "fin"]:
+		main.menu(); await wait(3); ok(main.core.watch(App.read(f)), "replay ouvert : " + how); main.game(); await wait(20)
+		if how == "fin": main.core.set_speed(8.); ok(await until(func(): return main.screen.ended, 20.), "fin du replay")
+		else:
+			if how == "pause": await press.call("❚❚")
+			await press.call("MENU")
+		await wait(20); await shot("replay_" + how); await press.call("QUIT_MENU"); await wait(5); ok(main.screen is Menu and not main.core.watching(), "retour au menu : " + how)
+	DirAccess.remove_absolute(f); done = true
 ## Recrutement libre, par vrais clics : salon, vignettes, renvoi, modèle, pose, combat.
 func recrues() -> void:
 	main.menu(); await wait(3); var m: Menu = main.screen; m._skirmish(); await wait(2); var c: Object = main.core; c.edit_lobby(JSON.stringify({"slot": 0, "army": Rules.RECRUIT, "size": 200, "deploy": false})); c.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "army": Rules.RECRUIT})); m._ed({}); await wait(3)
