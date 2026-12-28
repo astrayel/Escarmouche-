@@ -1,5 +1,6 @@
 //! Pont GDExtension : session réseau, fil de simulation, requêtes de l'interface.
 mod body;
+mod eglise;
 mod fx;
 mod scene;
 use godot::{classes::{image::Format, Image, MultiMeshInstance3D}, prelude::*};
