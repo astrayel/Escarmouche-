@@ -178,10 +178,11 @@ func editeur() -> void:
 func routes() -> void:
 	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 192)); var e: Editor = main.screen; await wait(3); var k: Object = main.core; e.w.dist = 110.; e.w.snap_cam(Vector3(90, 0, 90)); await wait(3); var p := func(x: float, z: float) -> Vector2: return e.w.cam.unproject_position(Vector3(x, k.ground_y(x, z), z))
 	var n := func() -> int: return k.road_parts().size()
-	await press(e.ui, "ED_TAR"); ok(e.tool == ["ROADS", 0, "TAR"], "outil goudron"); for q in [[70, 80], [90, 80], [105, 95]]: await tap(p.call(q[0], q[1]))
-	ok(e.way.size() == 3 and n.call() == 0, "trois points posés"); await mouse(p.call(110, 80)); ok(e.draft.get_child_count() > 0, "aperçu du tracé"); await shot("route_trace"); await tap(p.call(105, 95)); ok(e.way.is_empty() and n.call() > 0 and e.w.ways.get_child_count() > 0 and e.undo.size() == 1, "route achevée en visant le dernier point"); await wait(3); await shot("route")
+	await press(e.ui, "ED_TAR"); ok(e.tool == ["ROADS", 0, "TAR"], "outil goudron"); e.set_process(false)  # sans affichage, le curseur reste en (0, 0) : une image lente y poserait un point à main levée
+	for q in [[70, 80], [90, 80], [105, 95]]: await tap(p.call(q[0], q[1]))
+	ok(e.way.size() == 3 and n.call() == 0, "trois points posés"); e.set_process(true); await mouse(p.call(110, 80)); e.set_process(false); ok(e.draft.get_child_count() > 0, "aperçu du tracé"); await shot("route_trace"); await tap(p.call(105, 95)); ok(e.way.is_empty() and n.call() > 0 and e.w.ways.get_child_count() > 0 and e.undo.size() == 1, "route achevée en visant le dernier point"); await wait(3); await shot("route")
 	e._undo(); ok(n.call() == 0, "route annulée"); await tap(p.call(70, 80)); await tap(p.call(100, 80)); for d in [true, false]: var i := InputEventKey.new(); i.keycode = KEY_ESCAPE; i.pressed = d; Input.parse_input_event(i); await wait(3)
-	ok(e.way.is_empty() and n.call() == 0 and main.screen == e, "tracé abandonné")
+	ok(e.way.is_empty() and n.call() == 0 and main.screen == e, "tracé abandonné"); e.set_process(true)
 	# à main levée : bouton maintenu
 	var at := func(x: float, z: float) -> Vector2: return get_window().get_final_transform() * p.call(x, z)
 	await mouse(p.call(66, 84)); Input.parse_input_event(_btn(at.call(66, 84), true)); await wait(3)
