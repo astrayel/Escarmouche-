@@ -1,12 +1,12 @@
 """Basilique de Saint-Nicolas-de-Port : pièces de sim/src/plan.rs (`parts`). Repère d'une pièce : façade vers +z, base en y=0 ; cotes en mètres."""
 from world import *
 P = {**W, 'pierre':('#b8aa8a',.9,'bs'), 'moulure':('#a89a7c',.9,'bs'), 'ombre':('#1d2228',.35), 'vitrail':('#2c3a4c',.22), 'plomb':('#3a3d40',.5), 'abat':('#4d5358',.75), 'ardoise':('#5a5a58',.7,'sl'), 'chene':('#54351f',.85)}
-def patine(p, n, c, r, kind):
+def patine(p, n, c, r, kind, sl=(.4,.3)):
     """Assises de pierre, rangs d'ardoise, coulures et salissures, communs à toutes les pièces."""
     x, y, z = p.T; u = np.where(np.abs(n[:,0]) > np.abs(n[:,2]), z, x)
     def tile(w, h, g, amp, k):
         row = np.floor(y/h); a = u/w+.5*(row%2); f = np.minimum(np.minimum(a%1, 1-a%1)*w, np.minimum(y/h%1, 1-y/h%1)*h); t = np.sin(np.floor(a)*127.1+row*311.7)*43758.5; return (1+amp*((t%1)-.5))*(1-k*np.clip(1-f/g, 0, 1))
-    m = np.where(kind == 'bs', tile(.95, .45, .05, .26, .3), np.where(kind == 'sl', tile(.4, .3, .06, .4, .35), 1.)); c = c*m[:,None]
+    m = np.where(kind == 'bs', tile(.95, .45, .05, .26, .3), np.where(kind == 'sl', tile(*sl, .2*sl[1], .4, .35), 1.)); c = c*m[:,None]
     s = (kind == 'bs')*np.clip(noise(x*2.2, y*.22, z*2.2, 1.1)-.25, 0, 1)*.5*(np.abs(n[:,1]) < .5); c = c*(1-s[:,None])+np.array([.06,.055,.045])*s[:,None]; g = (kind == 'bs')*np.clip(n[:,1], 0, 1)*.45; return c*(1-g[:,None])+np.array([.09,.095,.07])*g[:,None], r
 def fini(S, name, tris=(6000,2200,600), size=1024):
     S.D += .03*S.h*np.random.default_rng(1).standard_normal(S.n).astype('f4')  # des faces rigoureusement planes bloquent la simplification
