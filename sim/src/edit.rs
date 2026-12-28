@@ -1,40 +1,49 @@
 //! Pose d'objets dans l'éditeur. L'aperçu et la pose partagent les mêmes règles.
-use crate::{build::{foot, snug}, fx::*, map::*, mapgen::quarter_fits, plan::Plan, quarter};
+use crate::{build::{area, snug}, fx::*, map::*, mapgen::quarter_fits, plan::Plan, quarter};
 /// Genres propres à l'éditeur, au-delà de ceux de `map::o` : zones 100 à 102, départ, quartier `v`.
 pub mod kind { pub const ZONE: i32 = 100; pub const START: i32 = 110; pub const QUARTER: i32 = 120; }
-/// Demande de pose, en cm. `v` et `w` comme dans `Obj` ; pour `o::PLAN`, `v` est la nature du monument ; pour un quartier, `w` est la graine.
+/// Demande de pose, en cm. `v` et `w` comme dans `Obj` ; pour `o::PLAN`, `v` est la nature du monument ; pour un quartier, `w` est la graine ; pour ce qui s'empile, `v` = 1 au-dessus de l'existant et `w` compte les assises en plus.
 #[derive(Clone, Copy, Debug)]
 pub struct Put { pub k: i32, pub x: i32, pub y: i32, pub rot: u16, pub v: u8, pub w: u8 }
+/// Assez proches pour se toucher, hors emprises réelles.
+fn near(a: &Obj, b: &Obj) -> bool { (a.x - b.x).abs() < 6000 && (a.y - b.y).abs() < 6000 }
 const APRON: f32 = 8.0; // raccord du terrain autour d'un monument, en mètres
-/// Emprise en mètres d'un bâtiment ou d'un pont.
-fn area(b: &Obj) -> [i32; 4] { if b.k != o::BRIDGE { return foot(b); } let (x, y, l) = (b.x / 100, b.y / 100, b.v as i32 * 2); if (b.rot >> 14) % 2 == 0 { [x - l, y - 3, x + l, y + 3] } else { [x - 3, y - l, x + 3, y + l] } }
 fn plan<'a>(m: &'a MapData, b: &Obj) -> Option<&'a Plan> { m.plans.get(b.rot as usize).filter(|_| b.k == o::PLAN) }
 /// Le point (cm) est-il dans l'emprise ?
-fn covers(b: &Obj, p: Option<&Plan>, x: i32, y: i32) -> bool { let f = area(b); x >= f[0] * 100 && y >= f[1] * 100 && x < f[2] * 100 && y < f[3] * 100 && p.is_none_or(|p| p.has(x, y)) }
+fn covers(b: &Obj, p: Option<&Plan>, x: i32, y: i32) -> bool { area(b).has(cm(x), cm(y)) && p.is_none_or(|p| p.has(x, y)) }
+/// Assises déjà posées en ce point exact.
+fn courses(m: &MapData, x: i32, y: i32) -> impl Iterator<Item = &Obj> { m.objs.iter().filter(move |q| (q.x, q.y) == (x, y) && o::tall(q.k) > 0) }
 /// Bâtiment de la carte sous ce point.
 pub fn under(m: &MapData, b: &Obj, x: i32, y: i32) -> bool { o::built(b.k) && covers(b, plan(m, b), x, y) }
 impl Put {
     pub fn turn(&self) -> u8 { (self.rot.wrapping_add(8192) >> 14) as u8 }
     fn obj(&self) -> (Obj, Option<Plan>) {
-        let (k, cap) = (self.k as u8, self.turn() as u16 * 16384); let (x, y) = (self.x / 100 * 100, self.y / 100 * 100);
-        if k == o::PLAN { let p = Plan::special(self.v, x, y, self.rot); let (v, w) = p.half(); return (Obj { k, x, y, rot: 0, v, w }, Some(p)); }
+        let k = self.k as u8; let cap = if o::built(k) { self.rot } else { self.turn() as u16 * 16384 }; let (x, y) = if square(cap) { (self.x / 100 * 100, self.y / 100 * 100) } else { (self.x, self.y) };
+        if k == o::PLAN { let (x, y) = (self.x / 100 * 100, self.y / 100 * 100); let p = Plan::special(self.v, x, y, self.rot); let (v, w) = p.half(); return (Obj { k, x, y, rot: 0, v, w }, Some(p)); }
         (if o::built(k) { Obj { k, x, y, rot: cap, v: self.v, w: self.w } } else { Obj { k, x: self.x, y: self.y, rot: if k == o::BRIDGE { cap } else { self.rot }, v: self.v, w: self.w } }, None)
     }
     /// La pose est-elle possible ?
     pub fn fits(&self, m: &MapData) -> bool {
         let (x, y) = (self.x, self.y); if x < 200 || y < 200 || x > m.w * 100 - 200 || y > m.h * 100 - 200 || m.objs.len() > 50000 { return false; }
         match self.k { kind::QUARTER => return quarter_fits(m, self.v as usize, x / 100, y / 100, self.turn()), kind::START => return true, kind::ZONE.. => return m.zones.len() < 24, _ => {} }
-        let (b, p) = self.obj(); if !o::built(b.k) && b.k != o::BRIDGE { return b.k > o::HOUSE || !m.objs.iter().any(|q| q.k < o::HOUSE && (q.x - x).abs() < 70 && (q.y - y).abs() < 70 || under(m, q, x, y)); }
-        let f = area(&b); let cells = || -> Vec<(i32, i32)> { p.as_ref().map_or_else(|| (f[1]..f[3]).flat_map(|y| (f[0]..f[2]).map(move |x| (x, y))).collect(), Plan::cells) };
+        let (b, p) = self.obj(); if !o::built(b.k) && b.k != o::BRIDGE { return b.k > o::HOUSE || (o::tall(b.k) == 0 || courses(m, x, y).count() + (self.w as usize) < o::ROWS) && !m.objs.iter().any(|q| q.k < o::HOUSE && !(self.v == 1 && o::tall(b.k) > 0 && o::tall(q.k) > 0 && (q.x, q.y) == (x, y)) && (q.x - x).abs() < 70 && (q.y - y).abs() < 70 || under(m, q, x, y)); }
+        let a = area(&b); let f = a.foot(); let cells = || p.as_ref().map_or_else(|| a.cells(), Plan::cells);
         if let Some(p) = &p { if f[0] < 2 || f[1] < 2 || f[2] > m.w - 2 || f[3] > m.h - 2 || m.plans.len() > 3990 || p.cells().iter().any(|c| matches!(m.ground[(c.1 * m.w + c.0) as usize], g::DEEP | g::FORD)) || m.starts.iter().any(|s| p.has(s.0, s.1)) || m.zones.iter().any(|z| p.has(z.x, z.y)) { return false; } }
-        !m.objs.iter().filter(|q| o::built(q.k) || q.k == o::BRIDGE && b.k != o::BRIDGE).any(|q| { let g = area(q); let r = plan(m, q); f[0] < g[2] && g[0] < f[2] && f[1] < g[3] && g[1] < f[3] && (p.is_none() && r.is_none() || cells().iter().any(|c| covers(q, r, c.0 * 100 + 50, c.1 * 100 + 50))) })
+        !m.objs.iter().filter(|q| o::built(q.k) || q.k == o::BRIDGE && b.k != o::BRIDGE).filter(|q| p.is_some() || q.k == o::PLAN || near(&b, q)).any(|q| { let r = plan(m, q); a.hits(&area(q)) && (p.is_none() && r.is_none() || cells().iter().any(|c| covers(q, r, c.0 * 100 + 50, c.1 * 100 + 50))) })
     }
-    /// La même pose, collée aux bâtiments voisins ; monuments, quartiers et mobilier restent où ils sont.
+    /// La même pose, collée aux bâtiments voisins, ou sur le mur visé pour ce qui s'empile ; monuments, quartiers et autre mobilier restent où ils sont.
     pub fn snug(mut self, m: &MapData) -> Self {
-        if self.k == o::PLAN as i32 || !(0..kind::ZONE).contains(&self.k) || !o::built(self.k as u8) { return self; }
-        let near: Vec<_> = m.objs.iter().filter(|q| o::built(q.k)).map(|q| (foot(q), plan(m, q))).collect(); let to = |x: i32, y: i32| Put { x: (self.x / 100 + x) * 100 + 50, y: (self.y / 100 + y) * 100 + 50, ..self };
-        let (x, y) = snug(foot(&self.obj().0), &near, 0, |x, y| to(x, y).fits(m)); self = to(x, y); self
+        if self.k == o::PLAN as i32 || !(0..kind::ZONE).contains(&self.k) { return self; }
+        if o::tall(self.k as u8) > 0 { // même direction à 30° près, ou centre visé
+            let on = |q: &&Obj| { let (x, y) = spin(q.rot.wrapping_neg(), self.x - q.x, self.y - q.y); let d = adiff(self.rot, q.rot); x.abs() < 60 && y.abs() < if d.min(32768 - d) < 5461 { 105 } else { 60 } };
+            if let Some(q) = m.objs.iter().filter(|q| o::tall(q.k) > 0).filter(on).min_by_key(|q| d2(q.x, q.y, self.x, self.y)) { (self.x, self.y, self.rot, self.v) = (q.x, q.y, q.rot, 1); } return self;
+        }
+        if !o::built(self.k as u8) { return self; } let b = self.obj().0;
+        let l: Vec<_> = m.objs.iter().filter(|q| q.k == o::PLAN || o::built(q.k) && near(&b, q)).map(|q| (area(q), plan(m, q))).collect(); let to = |x: i32, y: i32| { let at = |v: i32, d: i32| if square(self.rot) { (v / 100 + d / M) * 100 + 50 } else { v + (d * 100 + M / 2).div_euclid(M) }; Put { x: at(self.x, x), y: at(self.y, y), ..self } };
+        let (x, y) = snug(&area(&b), &l, 0, |x, y| to(x, y).fits(m)); to(x, y)
     }
+    /// Hauteur (cm) de l'existant sous ce qui s'empile.
+    pub fn lift(&self, m: &MapData) -> i32 { if self.v != 1 || !(0..kind::ZONE).contains(&self.k) || o::tall(self.k as u8) == 0 { return 0; } courses(m, self.x, self.y).map(|q| o::tall(q.k)).sum() }
     /// Pose l'objet si c'est possible ; un bâtiment aplanit son terrain et écarte ce qui s'y trouvait.
     pub fn add(&self, m: &mut MapData) -> bool {
         if !self.fits(m) { return false; } let (x, y) = (self.x, self.y);
@@ -42,15 +51,15 @@ impl Put {
             kind::QUARTER => { let mut occ = vec![false; m.ground.len()]; quarter::lay(m, &mut occ, &mut Rng(self.w as u64), self.v as usize, (x / 100, y / 100), 0.0, self.turn()); return true; }
             kind::START => { if m.starts.len() >= 8 { m.starts.remove(0); } m.starts.push((x, y)); return true; }
             kind::ZONE.. => { m.zones.push(ZoneDef { k: (self.k - kind::ZONE) as u8, x, y }); return true; } _ => {} }
-        let (b, p) = self.obj(); if !o::built(b.k) { m.objs.push(b); return true; }
-        let f = area(&b); let h = m.hv(b.x / 100, b.y / 100); m.objs.retain(|q| o::built(q.k) || q.k == o::BRIDGE || !covers(&b, p.as_ref(), q.x, q.y));
+        let (b, p) = self.obj(); if o::tall(b.k) > 0 { for i in 0..=self.w { m.objs.push(Obj { v: (self.v == 1 || i > 0) as u8, w: 0, ..b.clone() }); } return true; } if !o::built(b.k) { m.objs.push(b); return true; }
+        let a = area(&b); let f = a.foot(); let h = m.hv(b.x / 100, b.y / 100); m.objs.retain(|q| o::built(q.k) || q.k == o::BRIDGE || !covers(&b, p.as_ref(), q.x, q.y));
         let Some(mut p) = p else { // le sol des voisins mitoyens ne bouge pas
-            let near: Vec<[i32; 4]> = m.objs.iter().filter(|q| o::built(q.k)).map(area).filter(|g| g[0] <= f[2] + 1 && f[0] - 1 <= g[2] && g[1] <= f[3] + 1 && f[1] - 1 <= g[3]).collect();
-            for j in f[1] - 1..=f[3] + 1 { for i in f[0] - 1..=f[2] + 1 { if i >= 0 && j >= 0 && i <= m.w && j <= m.h && !near.iter().any(|g| i >= g[0] && i <= g[2] && j >= g[1] && j <= g[3]) { m.height[(j * (m.w + 1) + i) as usize] = h as i16; } } } m.objs.push(b); return true; };
-        p.z = h as i16; let r = APRON as i32; let shape = p.raise(0); let near: Vec<Obj> = m.objs.iter().filter(|q| { let g = area(q); o::built(q.k) && g[0] < f[2] + r && f[0] - r < g[2] && g[1] < f[3] + r && f[1] - r < g[3] }).cloned().collect();
+            let (a, near): (_, Vec<_>) = (a.grow(M * 3 / 2), m.objs.iter().filter(|q| o::built(q.k)).map(|q| area(q).grow(M / 2)).filter(|g| g.hits(&a.grow(M * 3 / 2))).collect());
+            for j in f[1] - 2..=f[3] + 2 { for i in f[0] - 2..=f[2] + 2 { if i >= 0 && j >= 0 && i <= m.w && j <= m.h && a.has(i * M, j * M) && !near.iter().any(|g| g.has(i * M, j * M)) { m.height[(j * (m.w + 1) + i) as usize] = h as i16; } } } m.objs.push(b); return true; };
+        p.z = h as i16; let r = APRON as i32; let shape = p.raise(0); let near: Vec<Obj> = m.objs.iter().filter(|q| { let g = area(q).foot(); o::built(q.k) && g[0] < f[2] + r && f[0] - r < g[2] && g[1] < f[3] + r && f[1] - r < g[3] }).cloned().collect();
         for j in (f[1] - r).max(0)..=(f[3] + r).min(m.h) { for i in (f[0] - r).max(0)..=(f[2] + r).min(m.w) {
             let d = if p.has(i * 100, j * 100) { 0.0 } else { let e = shape.edge(i * M, j * M); dist(e.0, e.1, i * M, j * M) as f32 / M as f32 }; let c = (j * (m.w + 1) + i) as usize; let z = m.height[c] as i32;
-            if d > 1.5 && (z < WATER + 60 || near.iter().any(|q| { let g = area(q); i >= g[0] && i <= g[2] && j >= g[1] && j <= g[3] })) { continue; } let t = ((d - 1.5) / (APRON - 1.5)).clamp(0.0, 1.0); m.height[c] = (h as f32 + (z - h) as f32 * t * t * (3.0 - 2.0 * t)) as i16;
+            if d > 1.5 && (z < WATER + 60 || near.iter().any(|q| area(q).grow(M / 2).has(i * M, j * M))) { continue; } let t = ((d - 1.5) / (APRON - 1.5)).clamp(0.0, 1.0); m.height[c] = (h as f32 + (z - h) as f32 * t * t * (3.0 - 2.0 * t)) as i16;
         } }
         for (x, y) in p.cells() { m.ground[(y * m.w + x) as usize] = g::COBBLE; } m.add_plan(p); true
     }
@@ -75,6 +84,26 @@ mod t {
         assert_eq!(go(&m, at(o::WIRE, 71, 64, 0, 0)), (71, 64)); assert!(h(74, 64, 0).add(&mut m)); let p = h(80, 71, 0).snug(&m); assert!(p.fits(&m) && p.y / 100 == 70, "{p:?}");
         // contre un monument de biais : au contact, sans chevaucher
         let mut m = MapData::blank("c", 192, 192); assert!(at(o::PLAN, 96, 96, 5000, BASILICA).add(&mut m)); let c = m.plans[0].cells(); let top = c.iter().filter(|c| (91..101).contains(&c.0)).map(|c| c.1).max().unwrap() + 1; let p = h(96, top + 6, 0).snug(&m); assert!(p.fits(&m) && !Put { y: p.y - 100, ..p }.fits(&m), "{p:?} {top}");
+    }
+    #[test] fn au_degre() {
+        for deg in 1..90 {
+            let rot = (deg * 65536 / 360) as u16; let h = |x: i32, y: i32, rot| Put { x, y, ..at(o::HOUSE, 0, 0, rot, 5 | 2 << 4) }; let mut m = MapData::blank("d", 128, 128); assert!(h(6437, 6412, rot).add(&mut m)); assert!(m.objs[0].rot == rot && m.objs[0].x == 6437);
+            // contre sa voisine de même cap : façades au même nu, sans jeu ni recouvrement, en long comme en profondeur
+            for (a, b, wide) in [(1130, 90, 1000), (-1130, -90, 1000), (60, 700, 600), (60, -700, 600)] {
+                let (dx, dy) = spin(rot, a, b); let p = h(6437 + dx, 6412 + dy, rot).snug(&m); let q = spin(rot.wrapping_neg(), p.x - 6437, p.y - 6412); let (long, side) = if wide == 1000 { q } else { (q.1, q.0) };
+                assert!(p.fits(&m) && (long.abs() - wide).abs() < 4 && side.abs() < 4, "{deg}° : {q:?}"); let (ux, uy) = spin(rot, if wide == 1000 { a.signum() * 20 } else { 0 }, if wide == 1000 { 0 } else { b.signum() * 20 }); assert!(!h(p.x - ux, p.y - uy, rot).fits(&m), "{deg}°");
+            }
+            let p = h(7350, 6450, 0).snug(&m); assert!(p.fits(&m) && p.x < 7700, "droite contre une maison de biais, {deg}° : {p:?}"); assert!(p.add(&mut m));
+            let q = MapData::from_bytes(&m.to_bytes()).unwrap(); let w = World::new(Setup { mode: 0, players: vec![], size: 0, fog: false, res: [0, 0], seed: 1, minutes: 0, deploy: false, share: 0 }, q); let b = &w.buildings[0]; let n = b.cells().len(); assert!((52..=68).contains(&n), "{deg}° : {n} cases"); assert!(b.cells().iter().all(|c| !w.nav.free(0, c.0 * M, c.1 * M)));
+            for i in 0..b.elems.len() { let e = b.elem_pos(i); assert!(b.area().grow(M / 4).has(e.0, e.1)); if matches!(b.elems[i].k, crate::build::Ek::Window) { let (d, o) = (b.post_pos(i), polar(b.post_dir(i), M)); assert!(b.area().has(d.0, d.1) && !b.area().has(d.0 + o.0, d.1 + o.1), "poste tourné vers l'extérieur"); } }
+        }
+    }
+    #[test] fn empilement() {
+        let mut m = MapData::blank("e", 128, 128); let wall = |k, x, y, deg: i32, w| Put { x, y, rot: (deg * 65536 / 360) as u16, w, ..at(k, 0, 0, 0, 0) }; assert!(wall(o::WALL, 6400, 6400, 90, 1).add(&mut m)); assert_eq!(m.objs.len(), 2);
+        let p = wall(o::FENCE, 6480, 6420, 262, 0).snug(&m); assert_eq!((p.x, p.y, p.rot, p.v, p.lift(&m)), (6400, 6400, 16384, 1, 170)); assert!(p.add(&mut m)); assert_eq!(p.lift(&m), 275);
+        assert_eq!(wall(o::WALL, 6480, 6400, 0, 0).snug(&m).v, 0, "une clôture qui croise un mur reste au sol"); assert_eq!(wall(o::WALL, 6430, 6400, 0, 0).snug(&m).v, 1, "centre visé"); assert_eq!(wall(o::WIRE, 6400, 6400, 90, 0).snug(&m).v, 0);
+        assert!(!wall(o::WALL, 6400, 6400, 90, 9).snug(&m).fits(&m) && wall(o::WALL, 6400, 6400, 90, 8).snug(&m).fits(&m), "douze assises au plus");
+        let w = World::new(Setup { mode: 0, players: vec![], size: 0, fog: false, res: [0, 0], seed: 1, minutes: 0, deploy: false, share: 0 }, MapData::from_bytes(&m.to_bytes()).unwrap()); assert_eq!(w.props.len(), 1); assert_eq!(w.props[0].rows().collect::<Vec<_>>(), [o::WALL, o::FENCE]);
     }
     #[test] fn mitoyens_en_pente() { let mut m = MapData::blank("p", 128, 128); for (i, h) in m.height.iter_mut().enumerate() { *h = (i % 129) as i16 * 10; } for x in [64, 74] { assert!(at(o::HOUSE, x, 64, 0, 5 | 2 << 4).add(&mut m)); } assert!((61..=67).all(|y| (59..=69).all(|x| m.hv(x, y) == 640)) && m.hv(74, 64) == 740); }
     #[test] fn regles() {

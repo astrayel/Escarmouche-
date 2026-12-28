@@ -99,7 +99,7 @@ impl Site {
         for j in q[1]..=q[3] { for i in q[0]..=q[2] { if !self.shore(i, j) { self.m.height[(j * (self.s + 1) + i) as usize] = z; } if i < q[2] && j < q[3] { let c = self.i(i, j); self.occ[c] |= BLD; } } } self.m.objs.push(ob); true
     }
     /// Cases couvertes par un bâtiment posé.
-    fn cells(m: &MapData, b: &Obj) -> Vec<(i32, i32)> { if b.k == o::PLAN { return m.plans[b.rot as usize].cells(); } let q = foot(b); (q[1]..q[3]).flat_map(|y| (q[0]..q[2]).map(move |x| (x, y))).collect() }
+    fn cells(m: &MapData, b: &Obj) -> Vec<(i32, i32)> { if b.k == o::PLAN { return m.plans[b.rot as usize].cells(); } crate::build::area(b).cells() }
     /// Retire les bâtiments dont une case est désignée, sauf les intouchables.
     fn raze(&mut self, f: impl Fn(i32, i32) -> bool) { let s = self.s; let l = std::mem::take(&mut self.m.objs); let mut keep = vec![]; for b in l { if o::built(b.k) { let c = Self::cells(&self.m, &b); if c.iter().any(|c| f(c.0, c.1)) && c.iter().all(|c| self.occ[(c.1 * s + c.0) as usize] & KEEP == 0) { for (x, y) in c { self.occ[(y * s + x) as usize] &= !BLD; } continue; } } keep.push(b); } self.m.objs = keep; }
     fn prop(&mut self, k: u8, p: P, rot: u16) -> bool { let (x, y) = (p.0 as i32, p.1 as i32); if p.0 < 2.0 || p.1 < 2.0 || !self.has(x + 2, y + 2) { return false; } let c = self.i(x, y); if self.occ[c] != 0 { return false; } self.occ[c] |= OBJ; self.m.objs.push(Obj { k, x: (p.0 * 100.0) as i32, y: (p.1 * 100.0) as i32, rot, v: 0, w: 0 }); true }

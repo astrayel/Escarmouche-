@@ -29,7 +29,7 @@ func _ready() -> void:
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if headless: get_window().size = Vector2i(1280, 720); App.opt.edge = false  # le curseur y reste en (0, 0)
 	await wait(1)
-	for p in ["menus", "lecons", "armee", "replay", "recrues", "recents", "base", "editeur", "boutons", "lieu", "maj"]:
+	for p in ["menus", "lecons", "armee", "replay", "recrues", "recents", "base", "editeur", "degre", "boutons", "lieu", "maj"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
 	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
 func menus() -> void:
@@ -140,14 +140,14 @@ func base() -> void:
 	var g := await begin(1, 2); g._detail(); g._refresh(); var hq: int = int(g.hud.own[0][0]); g.bld = hq; g._detail(); ok(g.cards[0].f == "make:0", "grille du QG : " + g.cards[0].f); g._card(1); ok(await until(func(): return JSON.parse_string(g.core.detail([], hq)).b.queue.size() > 0, 5.), "production lancée"); await shot("qg")
 	var h: Vector3 = g.core.home(); var put := Vector3.INF
 	for i in 400:
-		var p := h + Vector3(randf_range(-40, 40), 0, randf_range(-40, 40)); if put == Vector3.INF and g.core.can_place(1, p.x, p.z, 0): put = p
+		var p := h + Vector3(randf_range(-40, 40), 0, randf_range(-40, 40)); if put == Vector3.INF and g.core.can_place(1, p.x, p.z, 0.): put = p
 	ok(put != Vector3.INF, "emplacement trouvé"); g.core.cmd(JSON.stringify({"Build": {"def": 1, "x": put.x, "y": put.z, "rot": 0}})); Bench.skip(g.core, g.w, tick() + 600); g._refresh(); ok(g.hud.own.size() > 1 and g.hud.own[1][2], "caserne construite")
 	var a: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); var c: Vector3 = g.core.centroid(a); g.lground = c + Vector3(3, 0, 6); g.mode = "def:0"; for p in g._line(c + Vector3(15, 0, 6)): g.core.cmd(JSON.stringify({"Defense": {"k": 0, "x": p[0].x, "y": p[0].z, "rot": 0}}))
-	var free := range(900).map(func(i): return h + Vector3(i % 30 * 3 - 45, 0, i / 30 * 3 - 45)).filter(func(p): return g.core.can_place(3, p.x, p.z, 1)); ok(not free.is_empty(), "place pour une usine"); g.w.dist = 60.; g.w.snap_cam(free[0]); await wait(3); g.set_process(false)
-	g.set_process(true); g.core.set_speed(1.); g._refresh(); var own: int = g.hud.own.size(); g.mode = "build:3"; g.rot = 0; await mouse(at(g, free[0])); await hold("rot_l"); ok((g.ghost.visible or headless) and g.rot == 1, "touche de rotation pendant la pose"); await tap(at(g, free[0])); ok(await until(func(): g._refresh(); return g.hud.own.size() == own + 1, 10.), "usine posée au clic"); g.set_process(false)
-	g.mode = "build:1"; g.rot = 0; var near := range(24).map(func(i): return put + Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 24) * 9.).filter(func(p): return g._site(p).distance_to(p) > 1.5 and g.core.can_place(1, g._site(p).x, g._site(p).z, 0)); ok(not near.is_empty(), "bataille : bâtiment serré contre la caserne"); await hold("magnet"); ok(not App.opt.magnet and g._site(put) == put, "bataille : touche de collage"); await hold("magnet")
+	var free := range(900).map(func(i): return h + Vector3(i % 30 * 3 - 45, 0, i / 30 * 3 - 45)).filter(func(p): return g.core.can_place(3, p.x, p.z, PI / 2)); ok(not free.is_empty(), "place pour une usine"); g.w.dist = 60.; g.w.snap_cam(free[0]); await wait(3); g.set_process(false)
+	g.set_process(true); g.core.set_speed(1.); g._refresh(); var own: int = g.hud.own.size(); g.mode = "build:3"; g.rot = deg_to_rad(75.); await mouse(at(g, free[0])); await hold("rot_l"); ok((g.ghost.visible or headless) and Ghost.cap(g.rot) == 16384, "touche de rotation pendant la pose"); await tap(at(g, free[0])); ok(await until(func(): g._refresh(); return g.hud.own.size() == own + 1, 10.), "usine posée au clic"); g.set_process(false)
+	g.mode = "build:1"; g.rot = 0.; var near := range(24).map(func(i): return put + Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 24) * 9.).filter(func(p): return g._site(p).distance_to(p) > 1.5 and g.core.can_place(1, g._site(p).x, g._site(p).z, 0.)); ok(not near.is_empty(), "bataille : bâtiment serré contre la caserne"); await hold("magnet"); ok(not App.opt.magnet and g._site(put) == put, "bataille : touche de collage"); await hold("magnet")
 	for m in ["build:3", "def:1"]:
-		g.mode = m; g.rot = 0; var e := InputEventKey.new(); e.physical_keycode = App.key("rot_l"); e.pressed = true; g._key(e); g._ghost(at(g, free[0])); ok(g.rot == 1 and g.ghost.visible and not g.ghost.empty() and g.mode == m, "aperçu et rotation de " + m); await shot("apercu_" + m.get_slice(":", 0))
+		g.mode = m; g.rot = 0.; var e := InputEventKey.new(); e.physical_keycode = App.key("rot_l"); e.pressed = true; g._key(e); g._ghost(at(g, free[0])); ok(is_equal_approx(g.rot, PI / 12) and g.ghost.visible and not g.ghost.empty() and g.mode == m, "aperçu et rotation de " + m); await shot("apercu_" + m.get_slice(":", 0))
 	g.set_process(true)
 	g.mode = "bmenu"; g.core.set_speed(1.); await wait(4); g.w.dist = 34.; g.w.snap_cam(put); await shot("base"); g._menu(); await wait(2); await shot("pause"); g._close(); g.core.cmd("\"Surrender\""); ok(await until(func(): return g.ended, 10.), "fin de partie"); await shot("fin"); done = true
 func editeur() -> void:
@@ -163,10 +163,22 @@ func editeur() -> void:
 	App.opt.keys = {"right": KEY_D, "zoom_out": KEY_KP_SUBTRACT}; var x: float = e.w.focus.x; await hold("right"); ok(e.w.focus.x > x, "éditeur : touche de défilement reconfigurée"); var far: float = e.w.dist; await hold("zoom_out"); ok(e.w.dist > far, "éditeur : touche de recul reconfigurée"); e.name_ed.grab_focus(); x = e.w.focus.x; await hold("right"); ok(e.w.focus.x == x, "éditeur : saisie du nom sans défilement"); e.name_ed.release_focus(); e.name_ed.text = "Essai"; App.opt.keys = {}
 	e.w.dist = 110.; e.w.snap_cam(Vector3(62, 0, 62)); await wait(2); e.set_process(false)  # la souris ne déplace plus l'aperçu
 	for t in [["BUILDINGS", 29, "BASILICA", 2], ["TOWN", 206, "industrie", 1], ["WORKS", 40, "BRIDGE", 1], ["WORKS", 10, "WIRE", 1], ["TOWN", 120, "quarters", 1]]:
-		e.tool = t.slice(0, 3); e.rot = 0.; e._turn(0); e._props(); e._turn(t[3]); var g := Vector3(60, 0, 58); e.laid = Vector3.INF; e._ghost(g); ok(not e.ghost.empty() and not e.brush.visible and e.rot > 0., "aperçu : %s à %s" % [t[2], e.cap.text]); await shot("apercu_" + t[2])
+		e.tool = t.slice(0, 3); e.rot = 0.; e._turn(0); e._props(); e._turn(t[3]); var g := Vector3(60, 0, 58); e.laid = Vector3.INF; e._ghost(g); ok(not e.ghost.empty() and not e.brush.visible and e.rot > 0., "aperçu : %s à %s" % [t[2], e.cap.value]); await shot("apercu_" + t[2])
 		if t[1] == 29:
 			e._paint(g); ok(e.note.text == "" and not k.ed_can(20, g.x, g.z, 0., 5 | 2 << 4, 4), "basilique posée"); e.set_process(true); await wait(3); e.set_process(false); await shot("basilique"); e.last = Vector3.INF; e._ghost(g + Vector3(8, 0, 0)); await shot("apercu_refus"); k.ed_brush(5, g.x + 9, g.z + 9, 2., 0.); ok(k.ed_can(20, g.x, g.z, 0., 5 | 2 << 4, 4), "basilique effacée"); k.ed_refresh(); e.w.refresh_ground(); e.set_process(true); await wait(2); e.set_process(false)
 	e.set_process(true); e.last = Vector3.INF; e.tool = ["TOWN", 120, "quarters"]; e.opt.pick = 1; e._props(); e._paint(Vector3(96, 0, 96)); ok(e.note.text == "", "quartier posé"); e.tool = ["NATURE", 0]; e._paint(Vector3(90, 0, 40)); e._check(); ok(k.ed_check().is_empty(), "carte jouable : " + e.note.text); k.ed_refresh(); e.w.refresh_ground(); e.w.dist = 75.; await wait(3); await shot("editeur"); e._test(); ok(await until(func(): return main.screen is Game and tick() > 10, 30.), "essai de la carte"); DirAccess.remove_absolute("user://maps/Essai.rtsmap"); done = true
+## Bâtiments au degré et murs empilés, à la souris et au clavier.
+func degre() -> void:
+	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 128)); var e: Editor = main.screen; await wait(3); var k: Object = main.core; e.w.dist = 60.; e.w.snap_cam(Vector3(60, 0, 60)); await wait(3); var pix := func(x: float, z: float) -> Vector2: return e.w.cam.unproject_position(Vector3(x, 0, z))
+	e.tool = ["BUILDINGS", 20, "HOUSE"]; e.rot = 0.; e._props(); e.cap.value = 30; await hold("rot_l"); ok(e.cap.value == 45, "touche : 15°"); var c := InputEventKey.new(); c.physical_keycode = App.key("rot_r"); c.pressed = true; c.ctrl_pressed = true; for i in 12: e._unhandled_input(c)
+	ok(e.cap.value == 33 and is_equal_approx(e.rot, deg_to_rad(33.)), "Ctrl : 1°, soit %s" % e.cap.value); await tap(pix.call(52, 52)); var s := core_free.bind(k); var u := Vector3.RIGHT.rotated(Vector3.UP, e.rot); var o := Vector3(52, 0, 52); var on := func(q: Vector3) -> bool: return not s.call(q.x, q.z)
+	ok(on.call(o + u * 4.6) and on.call(o - u * 4.6) and not on.call(o + Vector3(4.6, 0, 2.6)), "maison posée à 33°"); var p := o + u * 11.4 + u.rotated(Vector3.UP, PI / 2); await tap(pix.call(p.x, p.z)); ok(on.call(o + u * 5.3) and on.call(o + u * 14.6) and not on.call(o + u * 15.4), "voisine collée de biais")
+	e.tool = ["WORKS", 12, "WALL"]; e.opt.rows = 2; e.rot = 0.; e._props(); var n: int = k.ed_bytes().size(); e.set_process(false)  # sans affichage, le curseur reste en (0, 0)
+	for t in 2:  # la seconde passe monte sur la première
+		var b := _btn(pix.call(50, 68), true); e._unhandled_input(b); for x in [51, 57, 66]: e._paint(Vector3(x, 0, 68 + (x - 50) / 8.))
+		b.pressed = false; e._unhandled_input(b)
+		var h := range(8).map(func(i): return snappedf(k.ed_snug(12, Vector3(50, 0, 68) + Vector3(16, 0, 2).normalized() * i * 2., atan2(16., 2.), 0, 0).y, .01)); ok(h.all(func(y): return y == snappedf(1.7 * (t + 1), .01)), "mur continu après %d passes : %s" % [t + 1, h])
+	e.set_process(true); ok(k.ed_bytes().size() > n, "murs enregistrés"); e.tool = ["WORKS", 14, "FENCE"]; e._props(); await tap(pix.call(62, 80)); e._ghost(Vector3(62, 0, 80)); e.laid = Vector3.INF; e.set_process(false); e._ghost(Vector3(62.2, 0, 80.1)); ok(e.lift > 2. and not e.ghost.empty(), "aperçu au-dessus de la clôture : %.2f m" % e.lift); await shot("pose"); done = true
 ## Vrai clic sur chaque commande visible sous `root` : bouton pressé, choix ouvert puis modifié, curseur déplacé. `skip` : textes des boutons à laisser.
 func press_all(root: Control, skip := []) -> void:
 	for id in root.find_children("*", "Control", true, false).map(func(c): return c.get_instance_id()):

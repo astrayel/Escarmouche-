@@ -273,7 +273,7 @@ ED_BASILICA|Basilique|Basilica
 ED_TURN|Orientation|Heading
 MAGNET|Coller aux voisins|Snap to neighbours
 K_MAGNET|Coller aux bâtiments voisins|Snap to neighbouring buildings
-PLACE_TIP|Pivoter : molette, [{rl}] ou [{rr}]|Rotate: wheel, [{rl}] or [{rr}]
+PLACE_TIP|{a}°   Pivoter de 15° : molette, [{rl}] ou [{rr}] ; de 1° avec Ctrl|{a}°   Rotate by 15°: wheel, [{rl}] or [{rr}]; by 1° with Ctrl
 ED_NAVE|Église|Church
 ED_TOWER|Clocher|Bell tower
 ED_BRIDGE|Pont|Bridge
@@ -294,6 +294,8 @@ ED_FLOORS|Étages|Floors
 ED_SKIN|Murs|Walls
 ED_ROOF|Toit|Roof
 ED_SPANS|Travées|Spans
+ED_ROWS|Assises|Courses
+ED_STACK|Empiler sur l'existant|Stack on existing
 SKIN0|Enduit crème|Cream plaster
 SKIN1|Enduit ocre|Ochre plaster
 SKIN2|Enduit vert|Green plaster
@@ -303,7 +305,7 @@ SKIN5|Bois|Wood
 ROOF0|Tuiles|Tiles
 ROOF1|Ardoise|Slate
 ROOF2|Tôle|Iron
-ED_TIP|Pivoter : Maj + molette, [{rl}] ou [{rr}]\nVue : touches et souris de la bataille (Options > Touches), ou clic droit\nCtrl+Z : annuler, [{s}] : enregistrer|Rotate: Shift + wheel, [{rl}] or [{rr}]\nView: same keys and mouse as in battle (Options > Keys), or right drag\nCtrl+Z: undo, [{s}]: save
+ED_TIP|Pivoter de 15° : Maj + molette, [{rl}] ou [{rr}] ; de 1° avec Ctrl en plus\nVue : touches et souris de la bataille (Options > Touches), ou clic droit\nCtrl+Z : annuler, [{s}] : enregistrer|Rotate by 15°: Shift + wheel, [{rl}] or [{rr}]; by 1° when adding Ctrl\nView: same keys and mouse as in battle (Options > Keys), or right drag\nCtrl+Z: undo, [{s}]: save
 ED_UNDO|Annuler|Undo
 ED_CHECK|Vérifier|Check
 ED_TEST|Tester contre l'IA|Test vs AI
