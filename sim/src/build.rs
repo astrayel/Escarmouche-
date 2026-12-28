@@ -57,7 +57,7 @@ pub fn snug(f: &Quad, near: &[(Quad, Option<&Plan>)], gap: i32, fits: impl Fn(i3
 }
 impl Building {
     pub fn new(id: u32, shape: u8, x: i32, y: i32, rot: u16, len: u8, floors: u8, skin: u8, roof: u8) -> Self {
-        let (len, dep, floors) = match shape { 2 => (2, 2, floors.clamp(4, 7)), 1 => (len.clamp(3, 7), 3, 2), 3 => (len.clamp(4, 10), 5, floors.clamp(2, 3)), 4 => (2, 2, 1), 5 => (1, 1, 6), 6 => (2, 2, 4), 7 => (2, 2, 4), _ => (len.clamp(2, 7), 3, floors.clamp(1, 6)) };
+        let (len, dep, floors) = match shape { 2 => (2, 2, floors.clamp(5, 7)), 1 => (len.clamp(3, 7), 3, 3), 3 => (len.clamp(4, 10), 5, floors.clamp(2, 3)), 4 => (2, 2, 1), 5 => (1, 1, 6), 6 => (2, 2, 4), 7 => (2, 2, 4), _ => (len.clamp(2, 7), 3, floors.clamp(1, 6)) };
         Self::raise(id, shape, x, y, rot, (len, dep, floors), skin, roof, 0)
     }
     /// Bâtiment du catalogue ; `w` choisit l'habillage (4 bits bas) et le toit (4 bits hauts) parmi ceux du modèle.
@@ -126,7 +126,7 @@ impl Building {
     pub fn post_dir(&self, i: usize) -> u16 { if self.free.is_some() { return self.dirs[self.elems[i].side as usize]; } (self.elems[i].side as u16 * 16384).wrapping_add(self.rot) }
     /// Position d'un homme posté à une ouverture.
     pub fn post_pos(&self, i: usize) -> (i32, i32) { if self.free.is_some() { let (p, o) = (self.elem_pos(i), polar(self.post_dir(i), cm(-55))); return (p.0 + o.0, p.1 + o.1); } let e = &self.elems[i]; let (dx, dz) = [(0, -55), (-55, 0), (0, 55), (55, 0)][e.side as usize]; let (x, y) = self.to_world(cm(e.lx as i32 + dx), cm(e.lz as i32 + dz)); (x, y) }
-    pub fn height_cm(&self) -> i32 { self.floors as i32 * self.fh() + match self.shape { 2 => 300, 12 if self.free.as_ref().is_some_and(|p| p.slope == 0) => 60, 4 | 11 => 0, _ => if self.roof == 3 { 60 } else { 150 } } }
+    pub fn height_cm(&self) -> i32 { self.floors as i32 * self.fh() + match self.shape { 1 => 210, 2 => 400, 12 if self.free.as_ref().is_some_and(|p| p.slope == 0) => 60, 4 | 11 => 0, _ => if self.roof == 3 { 60 } else { 150 } } }
     pub fn integrity(&self) -> i32 { let (mut a, mut b) = (0i32, 0i32); for e in &self.elems { a += if e.st == 2 { 0 } else { e.hp as i32 }; b += e.max as i32; } a * 100 / b.max(1) }
     fn find(&self, side: u8, f: u8, lx: i16, lz: i16) -> Option<bool> { self.elems.iter().find(|e| e.f == f && e.side == side && e.lx == lx && e.lz == lz && e.wall()).map(|e| e.st < 2) }
     /// Propage la perte d'appuis ; renvoie les éléments tombés.
