@@ -1,5 +1,5 @@
 //! État et boucle de simulation. Aucun flottant, aucune itération non ordonnée.
-use crate::{build::*, catalog::catalog, fx::*, map::*, nav::*, rules::*};
+use crate::{build::*, catalog::catalog, fx::*, look::*, map::*, nav::*, rules::*};
 use serde::{Deserialize, Serialize};
 pub const NONE: u8 = 255;
 pub const DRILL: u8 = 2; // mode exercice : ni armée ni base au départ, ni fin de partie
@@ -76,7 +76,7 @@ impl World {
         let mut s = Self { w, h, height: map.height.clone(), tick: 0, rng: Rng(setup.seed ^ 0x5DEECE66D), units: vec![], free: vec![], buildings: vec![], trees: vec![], props: vec![], bridges: vec![], shells: vec![], mines: vec![], charges: vec![], strikes: vec![], falls: vec![], smokes: vec![], zones: vec![], players: vec![], cover: vec![0; n], vis: vec![vec![0; ((w / 4 + 1) * (h / 4 + 1)) as usize]; 8], winner: NONE, next_squad: 1, hold: (NONE, 0), begun: 0, limit: 0, nav: Nav::default(), raw: Default::default(), bcell: vec![], tcell: vec![], pcell: vec![], deck: vec![], ev: vec![], block: vec![], gs: vec![], gi: vec![], gt: vec![], hits: vec![], ai_cmds: vec![], setup, map };
         for ob in s.map.objs.clone() { let (x, y) = (cm(ob.x), cm(ob.y)); match ob.k {
             0..=4 => s.trees.push(Tree { x, y, k: ob.k, hp: 60, fall: 0, down: 0 }), o::LOGS..=o::FUEL => s.add_prop(ob.k, x, y, ob.rot),
-            o::HOUSE..=o::PLAN => { let id = s.buildings.len() as u32 + 1; let b = if ob.k == o::PLAN { s.map.plans[ob.rot as usize].raise(id) } else { Building::of(id, &ob) }; s.buildings.push(b); }
+            o::HOUSE..=o::PLAN => { let id = s.buildings.len() as u32 + 1; let b = s.map.raise(id, &ob); s.buildings.push(b); }
             o::BRIDGE => { let r = (ob.rot >> 14) as u8 % 2; let l = ob.v.clamp(1, 12) as i32 * 2 * M; let (dx, dy) = if r == 0 { (l, 0) } else { (0, l) }; let z = (s.z(x - dx, y - dy) + s.z(x + dx, y + dy)) / 2; s.bridges.push(Bridge { x: x / M * M, y: y / M * M, rot: r, z: z.max(WATER + 90), spans: vec![700; ob.v.clamp(1, 12) as usize], temp: false }); }
             o::CRATER => s.crater(x, y, cm(150 + ob.v as i32 * 10)), _ => {} } }
         s.zones = s.map.zones.iter().map(|z| Zone { k: z.k, x: cm(z.x), y: cm(z.y), team: NONE, owner: NONE, prog: 0, by: NONE }).collect();
@@ -535,11 +535,11 @@ impl World {
         // une façade touchée ne protège que ce qui se trouve de l'autre côté du bâtiment
         (0..n).filter(|&i| solid(i)).count() > if solid(0) { 3 } else { 0 }
     }
-    fn ignite(&mut self, b: u32) { let s = 45 + self.rng.below(50) as u16; let b = &mut self.buildings[b as usize - 1]; if !b.down && b.elems.iter().any(|e| b.fuel(e)) { b.burn = b.burn.max(s); } }
+    fn ignite(&mut self, b: u32) { let s = 45 + self.rng.below(50) as u16; let b = &mut self.buildings[b as usize - 1]; if !b.down && (0..b.elems.len()).any(|e| b.fuel(e)) { b.burn = b.burn.max(s); } }
     /// Incendies : toits, planchers et maisons de bois se consument, une fois par seconde.
     fn tick_fires(&mut self) {
         for i in 0..self.buildings.len() {
-            let b = &self.buildings[i]; if b.burn == 0 { continue; } let id = b.id; let l: Vec<usize> = if b.down { vec![] } else { (0..b.elems.len()).filter(|&e| b.fuel(&b.elems[e])).collect() };
+            let b = &self.buildings[i]; if b.burn == 0 { continue; } let id = b.id; let l: Vec<usize> = if b.down { vec![] } else { (0..b.elems.len()).filter(|&e| b.fuel(e)).collect() };
             if l.is_empty() { self.buildings[i].burn = b.burn.saturating_sub(3); continue; }
             for _ in 0..2 { let e = (0..3).map(|_| l[self.rng.below(l.len() as i32) as usize]).min_by_key(|&e| (self.buildings[i].elems[e].hp, e)).unwrap(); self.damage_elem(id, e, 14, NONE); }
             let out = self.rng.pct(60) as u16; let b = &mut self.buildings[i]; b.burn -= out; b.soot = b.soot.saturating_add(1);
@@ -625,6 +625,6 @@ impl World {
         let (w, h, np) = (self.w, self.h, self.players.len()); let c = (w.max(0) * h.max(0)) as usize; let own = |o: u8| o == NONE || (o as usize) < np; let at = |x: i32, y: i32| x >= 0 && y >= 0 && x < w * M && y < h * M;
         (64..=768).contains(&w) && (64..=768).contains(&h) && self.map.w == w && self.map.h == h && MapData::from_bytes(&self.map.to_bytes()).is_some() && self.height.len() == self.map.height.len() && self.cover.len() == c && self.vis.len() == 8 && self.vis.iter().all(|v| v.len() == ((w / 4 + 1) * (h / 4 + 1)) as usize) && np <= 8 && self.setup.players.len() == np
             && self.units.len() < 65536 && self.units.iter().all(|u| !u.alive || (u.kind as usize) < k::N && (u.owner as usize) < np && at(u.x, u.y) && u.in_b as usize <= self.buildings.len() && (u.in_b == 0 || u.post as usize <= self.buildings[u.in_b as usize - 1].elems.len())) && self.free.iter().all(|f| (*f as usize) < self.units.len())
-            && self.buildings.len() < 65535 && self.buildings.iter().enumerate().all(|(i, b)| b.id as usize == i + 1 && own(b.owner) && b.rot < 4 && (b.free.as_ref().map_or(b.shape != 12 && b.len <= 10 && b.floors <= 7, |p| b.shape == 12 && p.sane() && b.held.len() == b.elems.len() && (b.face.is_empty() || b.face.len() <= b.elems.len()) && b.elems.iter().all(|e| (e.side as usize) < b.dirs.len().max(2)))) && b.plan as usize <= catalog().len() && b.elems.iter().all(|e| e.f <= 40) && (b.def == 255 || (b.def as usize) < rules().buildings.len()) && b.queue.iter().all(|k| (*k as usize) < k::N)) && self.trees.len() < 65535 && self.props.len() < 65535 && self.bridges.len() < 65535 && self.zones.iter().all(|z| own(z.owner)) && self.charges.iter().all(|c| c.b as usize <= self.buildings.len() && own(c.owner)) && self.mines.iter().all(|m| own(m.owner)) && self.falls.iter().all(|f| f.b > 0 && f.b as usize <= self.buildings.len() && own(f.owner))
+            && self.buildings.len() < 65535 && self.buildings.iter().enumerate().all(|(i, b)| b.id as usize == i + 1 && own(b.owner) && b.rot < 4 && (b.free.as_ref().map_or(b.shape != 12 && b.len <= LEN && b.floors <= FLOORS, |p| b.shape == 12 && p.sane() && b.held.len() == b.elems.len() && (b.face.is_empty() || b.face.len() <= b.elems.len()) && b.elems.iter().all(|e| (e.side as usize) < b.dirs.len().max(2)))) && (b.coat.is_empty() || b.coat.len() == b.elems.len()) && b.signs.iter().all(|s| signed(s.2)) && b.plan as usize <= catalog().len() && b.elems.iter().all(|e| e.f <= 40) && (b.def == 255 || (b.def as usize) < rules().buildings.len()) && b.queue.iter().all(|k| (*k as usize) < k::N)) && self.trees.len() < 65535 && self.props.len() < 65535 && self.bridges.len() < 65535 && self.zones.iter().all(|z| own(z.owner)) && self.charges.iter().all(|c| c.b as usize <= self.buildings.len() && own(c.owner)) && self.mines.iter().all(|m| own(m.owner)) && self.falls.iter().all(|f| f.b > 0 && f.b as usize <= self.buildings.len() && own(f.owner))
     }
 }

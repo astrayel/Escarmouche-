@@ -31,16 +31,16 @@ pub fn like(cats: &[&str], len: u8, dep: u8, floors: u8, seed: u64) -> Option<u8
 }
 #[cfg(test)]
 mod t {
-    use super::*; use crate::build::*;
+    use super::*; use crate::{build::*, look::PLAIN};
     #[test] fn catalogue_coherent() {
         let c = catalog(); assert!((100..255).contains(&c.len()), "{}", c.len()); let mut seen = std::collections::BTreeSet::new();
         for (i, m) in c.iter().enumerate() {
-            assert!(seen.insert(&m.id), "{} en double", m.id); let mut b = Building::civil(1, i as u8, 0, 0, 0, 0); assert!(b.settle().is_empty(), "{} instable", m.id); if m.block > 0 { assert!(m.block > 7); continue; }
+            assert!(seen.insert(&m.id), "{} en double", m.id); let mut b = Building::civil(1, i as u8, 0, 0, 0, 0, &PLAIN); assert!(b.settle().is_empty(), "{} instable", m.id); if m.block > 0 { assert!(m.block > 7); continue; }
             assert!((2..=10).contains(&m.len()) && (2..=6).contains(&m.dep) && (1..=6).contains(&m.floors) && !m.skin.is_empty() && m.skin.iter().all(|s| *s < 8) && m.roof.iter().all(|r| *r < 6), "{}", m.id);
             assert!(m.front.iter().all(|f| f.len() == m.len() as usize) && m.side.iter().all(|f| f.len() == m.dep as usize) && m.front.iter().chain(&m.side).all(|f| f.bytes().all(|c| b"swfabvodDg".contains(&c))), "façades de {}", m.id);
             assert!(m.front[0].bytes().any(|c| b"dDgo".contains(&c)), "{} sans porte", m.id); assert!(m.deco.iter().all(|d| ["lucarne", "fronton", "clocheton", "store", "vent", "tuyau", "scie"].contains(&d.as_str())), "{}", m.id);
             for (n, e) in b.elems.iter().enumerate() { if matches!(e.k, Ek::Solid | Ek::Window | Ek::Door) { assert_eq!(role(b.letter(n).unwrap()).0, e.k, "{}", m.id); } }
         }
     }
-    #[test] fn effondrement() { let n = find("grand_magasin") as u8; let mut b = Building::civil(1, n, 0, 0, 0, 0); for e in &mut b.elems { if e.f == 0 && e.side != 2 { e.st = 2; } } b.settle(); assert!(b.down); }
+    #[test] fn effondrement() { let n = find("grand_magasin") as u8; let mut b = Building::civil(1, n, 0, 0, 0, 0, &PLAIN); for e in &mut b.elems { if e.f == 0 && e.side != 2 { e.st = 2; } } b.settle(); assert!(b.down); }
 }

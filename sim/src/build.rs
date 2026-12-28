@@ -1,5 +1,5 @@
 //! Bâtiments modulaires : panneaux de 2 m, étages de 2,6 m, graphe de portance.
-use crate::{catalog::{catalog, role, Model}, fx::*, map::{o, Obj}, plan::{Plan, NONE}};
+use crate::{catalog::{catalog, role, Model}, fx::*, look::*, map::{o, Obj}, plan::{Plan, NONE}};
 use serde::{Deserialize, Serialize};
 pub const FLOOR_CM: i32 = 260;
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -9,7 +9,7 @@ pub enum Ek { Solid, Window, Door, Slab, Roof, Gable, Spire }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Elem { pub k: Ek, pub lx: i16, pub lz: i16, pub f: u8, pub side: u8, pub hp: i16, pub max: i16, pub st: u8 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub struct Building { pub id: u32, pub def: u8, /* 255 = civil, sinon index de rules.buildings */ pub shape: u8, /* 0 maison, 1 nef, 2 clocher, 3 halle d'usine, puis blocs d'un seul tenant : 4 casemate, 5 cheminée, 6 château d'eau, 7 moulin, 8 haut fourneau, 9 silo, 10 gazomètre, 11 fontaine, 12 emprise réelle */ pub x: i32, pub y: i32, pub rot: u8, pub len: u8, pub dep: u8, pub floors: u8, pub skin: u8, pub roof: u8, pub owner: u8, pub elems: Vec<Elem>, pub inside: Vec<u32>, pub queue: Vec<u8>, pub prog: i32, pub rally: Option<(i32, i32)>, pub done: i32, pub need: i32, pub down: bool, /* profil de ruine, voir `ruin` */ pub wreck: u8, /* cap de la chute */ pub lean: u16, /* incendie : secondes restantes */ pub burn: u16, /* secondes brûlées */ pub soot: u8, /* rang dans le catalogue + 1 ; 0 : gabarit libre */ pub plan: u8, /* emprise réelle, puis lettre de chaque panneau, appuis de chaque élément et cap de chaque mur */ pub free: Option<Box<Plan>>, pub face: Vec<u8>, pub held: Vec<[u16; 2]>, pub dirs: Vec<u16> }
+pub struct Building { pub id: u32, pub def: u8, /* 255 = civil, sinon index de rules.buildings */ pub shape: u8, /* 0 maison, 1 nef, 2 clocher, 3 halle d'usine, puis blocs d'un seul tenant : 4 casemate, 5 cheminée, 6 château d'eau, 7 moulin, 8 haut fourneau, 9 silo, 10 gazomètre, 11 fontaine, 12 emprise réelle */ pub x: i32, pub y: i32, pub rot: u8, pub len: u8, pub dep: u8, pub floors: u8, pub skin: u8, pub roof: u8, pub owner: u8, pub elems: Vec<Elem>, pub inside: Vec<u32>, pub queue: Vec<u8>, pub prog: i32, pub rally: Option<(i32, i32)>, pub done: i32, pub need: i32, pub down: bool, /* profil de ruine, voir `ruin` */ pub wreck: u8, /* cap de la chute */ pub lean: u16, /* incendie : secondes restantes */ pub burn: u16, /* secondes brûlées */ pub soot: u8, /* rang dans le catalogue + 1 ; 0 : gabarit libre */ pub plan: u8, /* emprise réelle, puis lettre de chaque panneau (0 : celle du modèle), appuis de chaque élément et cap de chaque mur */ pub free: Option<Box<Plan>>, pub face: Vec<u8>, pub held: Vec<[u16; 2]>, pub dirs: Vec<u16>, /* matériau de chaque élément, vide si uniforme */ pub coat: Vec<u8>, /* écriteaux : mur, étage, modèle + 1 */ pub signs: Vec<(u8, u8, u8)> }
 /// Profils de ruine d'un bâtiment à terre.
 pub mod ruin { pub const HEAP: u8 = 0; /* basculé d'un bloc */ pub const TOPPLE: u8 = 1; pub const FRONT: u8 = 2; pub const ANGLE: u8 = 3; pub const GABLE: u8 = 4; /* murs calcinés */ pub const SHELL: u8 = 5; /* affaissé d'un côté */ pub const SPREAD: u8 = 6; }
 fn mix(a: u32, b: u32) -> u32 { let h = (a ^ b).wrapping_mul(16777619); h ^ h >> 13 }
@@ -17,7 +17,7 @@ impl Ek { pub fn wall(self) -> bool { matches!(self, Ek::Solid | Ek::Window | Ek
 impl Elem { pub fn wall(&self) -> bool { self.k.wall() } }
 pub fn wall_hp(skin: u8) -> i16 { match skin { 3 => 900, 4 => 720, 5 => 360, 6 => 460, 7 => 980, _ => 580 } }
 /// Emprise au sol en mètres, bornes hautes exclues.
-pub fn foot(b: &Obj) -> [i32; 4] { if b.k == o::PLAN { let (x, y, a, c) = (b.x / 100, b.y / 100, b.v as i32 + 1, b.w as i32 + 1); return [x - a, y - c, x + a, y + c]; } let (hx, hy) = Building::of(0, b).half(); let (x, y, hx, hy) = (b.x / 100, b.y / 100, hx / M, hy / M); [x - hx, y - hy, x + hx, y + hy] }
+pub fn foot(b: &Obj) -> [i32; 4] { if b.k == o::PLAN { let (x, y, a, c) = (b.x / 100, b.y / 100, b.v as i32 + 1, b.w as i32 + 1); return [x - a, y - c, x + a, y + c]; } let (hx, hy) = Building::of(0, b, &PLAIN).half(); let (x, y, hx, hy) = (b.x / 100, b.y / 100, hx / M, hy / M); [x - hx, y - hy, x + hx, y + hy] }
 /// Décalage (m) qui met l'emprise `f` contre un voisin, à `gap` mètres, façades alignées si possible : 4 m au plus, 10 si la place est prise ; (0, 0) sinon.
 pub fn snug(f: [i32; 4], near: &[([i32; 4], Option<&Plan>)], gap: i32, fits: impl Fn(i32, i32) -> bool) -> (i32, i32) {
     let reach = if fits(0, 0) { 4 } else { 10 }; let over = |a: [i32; 4], b: [i32; 4], k: usize, g: i32| a[k] < b[k + 2] + g && b[k] < a[k + 2] + g; let (mut l, mut solid) = (vec![], vec![]);
@@ -36,23 +36,25 @@ pub fn snug(f: [i32; 4], near: &[([i32; 4], Option<&Plan>)], gap: i32, fits: imp
 }
 impl Building {
     pub fn new(id: u32, shape: u8, x: i32, y: i32, rot: u8, len: u8, floors: u8, skin: u8, roof: u8) -> Self {
-        let (len, dep, floors) = match shape { 2 => (2, 2, floors.clamp(4, 7)), 1 => (len.clamp(3, 7), 3, 2), 3 => (len.clamp(4, 10), 5, floors.clamp(2, 3)), 4 => (2, 2, 1), 5 => (1, 1, 6), 6 => (2, 2, 4), 7 => (2, 2, 4), _ => (len.clamp(2, 7), 3, floors.clamp(1, 6)) };
+        let (len, dep, floors) = match shape { 2 => (2, 2, floors.clamp(4, FLOORS)), 1 => (len.clamp(3, LEN), 3, 2), 3 => (len.clamp(4, LEN), 5, floors.clamp(2, FLOORS)), 4 => (2, 2, 1), 5 => (1, 1, 6), 6 => (2, 2, 4), 7 => (2, 2, 4), _ => (len.clamp(2, LEN), 3, floors.clamp(1, FLOORS)) };
         Self::raise(id, shape, x, y, rot, (len, dep, floors), skin, roof, 0)
     }
     /// Bâtiment du catalogue ; `w` choisit l'habillage (4 bits bas) et le toit (4 bits hauts) parmi ceux du modèle.
-    pub fn civil(id: u32, n: u8, w: u8, x: i32, y: i32, rot: u8) -> Self {
+    pub fn civil(id: u32, n: u8, w: u8, x: i32, y: i32, rot: u8, k: &Look) -> Self {
         let n = (n as usize).min(catalog().len() - 1); let m = &catalog()[n]; let pick = |l: &[u8], i: u8| if l.is_empty() { 0 } else { l[i as usize % l.len()] };
-        let (shape, size) = match m.block { 0 => (if m.hall { 3 } else { 0 }, (m.len(), m.dep, m.floors)), 8 => (8, (3, 3, 4)), 9 => (9, (2, 2, 5)), 10 => (10, (4, 4, 3)), k => (k, (2, 2, 1)) };
-        Self::raise(id, shape, x, y, rot, size, pick(&m.skin, w & 15), pick(&m.roof, w >> 4), n as u8 + 1)
+        let (shape, size) = match m.block { 0 => (if m.hall { 3 } else { 0 }, (m.len(), m.dep, if k.floors > 0 { k.floors } else { m.floors })), 8 => (8, (3, 3, 4)), 9 => (9, (2, 2, 5)), 10 => (10, (4, 4, 3)), k => (k, (2, 2, 1)) };
+        Self::raise(id, shape, x, y, rot, size, Look::or(k.skin, pick(&m.skin, w & 15)), Look::or(k.roof, pick(&m.roof, w >> 4)), n as u8 + 1)
     }
     /// Coquille vide, à garnir d'éléments.
-    pub fn bare(id: u32, shape: u8, x: i32, y: i32, (len, dep, floors): (u8, u8, u8), skin: u8, roof: u8) -> Self { Self { id, def: 255, shape, x, y, rot: 0, len, dep, floors, skin, roof, owner: 255, elems: vec![], inside: vec![], queue: vec![], prog: 0, rally: None, done: 1, need: 1, down: false, wreck: 0, lean: 0, burn: 0, soot: 0, plan: 0, free: None, face: vec![], held: vec![], dirs: vec![] } }
-    pub fn of(id: u32, b: &Obj) -> Self { let (x, y, r) = (cm(b.x) / M * M, cm(b.y) / M * M, (b.rot >> 14) as u8); if b.k == o::CIVIL { Self::civil(id, b.v, b.w, x, y, r) } else { Self::new(id, b.k - o::HOUSE, x, y, r, b.v & 15, b.v >> 4, b.w & 15, b.w >> 4) } }
+    pub fn bare(id: u32, shape: u8, x: i32, y: i32, (len, dep, floors): (u8, u8, u8), skin: u8, roof: u8) -> Self { Self { id, def: 255, shape, x, y, rot: 0, len, dep, floors, skin, roof, owner: 255, elems: vec![], inside: vec![], queue: vec![], prog: 0, rally: None, done: 1, need: 1, down: false, wreck: 0, lean: 0, burn: 0, soot: 0, plan: 0, free: None, face: vec![], held: vec![], dirs: vec![], coat: vec![], signs: vec![] } }
+    /// Bâtiment d'un objet de la carte, sans ses réglages de façade (voir `MapData::raise`).
+    pub fn of(id: u32, b: &Obj, k: &Look) -> Self { let (x, y, r) = (cm(b.x) / M * M, cm(b.y) / M * M, (b.rot >> 14) as u8); if b.k == o::CIVIL { Self::civil(id, b.v, b.w, x, y, r, k) } else { Self::new(id, b.k - o::HOUSE, x, y, r, b.v & 15 | b.v >> 3 & 16, if k.floors > 0 { k.floors } else { b.v >> 4 & 7 }, Look::or(k.skin, b.w & 15), Look::or(k.roof, b.w >> 4)) } }
     pub fn model(&self) -> Option<&'static Model> { catalog().get((self.plan as usize).wrapping_sub(1)) }
     /// Rang d'un panneau dans sa façade, vue de l'extérieur.
-    pub fn rank(&self, e: &Elem) -> usize { let (u, n) = match e.side { 0 => (e.lx, self.len), 1 => (-e.lz, self.dep), 2 => (-e.lx, self.len), _ => (e.lz, self.dep) }; ((u / 100 + n as i16 - 1) / 2).max(0) as usize }
-    /// Lettre du catalogue pour ce panneau.
-    pub fn letter(&self, i: usize) -> Option<u8> { if self.free.is_some() { return self.face.get(i).copied(); } let e = &self.elems[i]; self.model().filter(|m| m.block == 0 && matches!(e.k, Ek::Solid | Ek::Window | Ek::Door)).map(|m| m.panel(e.side, e.f, self.rank(e))) }
+    pub fn rank(&self, i: usize) -> usize { let e = &self.elems[i]; if self.free.is_some() { return self.elems[..i].iter().rev().take_while(|q| q.wall() && (q.side, q.f) == (e.side, e.f)).count(); } self.place(e.side, e.lx, e.lz) }
+    fn place(&self, side: u8, lx: i16, lz: i16) -> usize { let (u, n) = match side { 0 => (lx, self.len), 1 => (-lz, self.dep), 2 => (-lx, self.len), _ => (lz, self.dep) }; ((u / 100 + n as i16 - 1) / 2).max(0) as usize }
+    /// Lettre réglée ou du catalogue pour ce panneau.
+    pub fn letter(&self, i: usize) -> Option<u8> { if let Some(c) = self.face.get(i).filter(|c| **c > 0) { return Some(*c); } let e = &self.elems[i]; self.model().filter(|m| m.block == 0 && e.wall()).map(|m| m.panel(e.side, e.f, self.rank(i))) }
     #[allow(clippy::too_many_arguments)]
     fn raise(id: u32, shape: u8, x: i32, y: i32, rot: u8, (len, dep, floors): (u8, u8, u8), skin: u8, roof: u8, plan: u8) -> Self {
         let model = catalog().get((plan as usize).wrapping_sub(1)); let mut e = vec![]; let hp = wall_hp(skin); let (l, d) = (len as i16, dep as i16);
@@ -93,7 +95,7 @@ impl Building {
         let e = &self.elems[i]; let mut lz = e.lz as i32; if e.k == Ek::Roof && self.free.is_none() { lz = self.dep as i32 * if e.side == 0 { 50 } else { -50 }; }
         let (x, y) = self.to_world(cm(e.lx as i32), cm(lz)); (x, y, e.f as i32 * self.fh() + if e.k == Ek::Slab { 0 } else { 130 })
     }
-    pub fn cap(&self) -> usize { match self.shape { 12 => (0..self.elems.len()).filter(|i| matches!(self.elems[*i].k, Ek::Window | Ek::Door)).count().clamp(4, 48), 4 => 8, 7 => 6, 5.. => 0, _ => self.len as usize * self.floors as usize * 2 } }
+    pub fn cap(&self) -> usize { match self.shape { 12 => (0..self.elems.len()).filter(|i| matches!(self.elems[*i].k, Ek::Window | Ek::Door)).count().clamp(4, 48), 4 => 8, 7 => 6, 5.. => 0, _ => (self.len as usize * self.floors as usize * 2).min(100) } }
     /// Poste de tir utilisable : ouverture debout sur un plancher intact.
     pub fn post_ok(&self, i: usize) -> bool { let Some(e) = self.elems.get(i) else { return false }; matches!(e.k, Ek::Window | Ek::Door) && e.st < 2 && !self.fell(i) }
     /// Le plancher sous ce poste a disparu.
@@ -103,7 +105,11 @@ impl Building {
     pub fn post_pos(&self, i: usize) -> (i32, i32) { if self.free.is_some() { let (p, o) = (self.elem_pos(i), polar(self.post_dir(i), cm(-55))); return (p.0 + o.0, p.1 + o.1); } let e = &self.elems[i]; let (dx, dz) = [(0, -55), (-55, 0), (0, 55), (55, 0)][e.side as usize]; let (x, y) = self.to_world(cm(e.lx as i32 + dx), cm(e.lz as i32 + dz)); (x, y) }
     pub fn height_cm(&self) -> i32 { self.floors as i32 * self.fh() + match self.shape { 2 => 300, 12 if self.free.as_ref().is_some_and(|p| p.slope == 0) => 60, 4 | 11 => 0, _ => if self.roof == 3 { 60 } else { 150 } } }
     pub fn integrity(&self) -> i32 { let (mut a, mut b) = (0i32, 0i32); for e in &self.elems { a += if e.st == 2 { 0 } else { e.hp as i32 }; b += e.max as i32; } a * 100 / b.max(1) }
-    fn find(&self, side: u8, f: u8, lx: i16, lz: i16) -> Option<bool> { self.elems.iter().find(|e| e.f == f && e.side == side && e.lx == lx && e.lz == lz && e.wall()).map(|e| e.st < 2) }
+    /// Panneau debout ? Rang calculé d'après l'ordre de `raise`.
+    fn find(&self, side: u8, f: u8, lx: i16, lz: i16) -> Option<bool> {
+        let (l, d, n) = (self.len as usize, self.dep as usize, f as usize); let i = n * 2 * (l + d) + if self.shape == 3 { 0 } else { n.saturating_sub(1) * l } + [0, l, l + d, 2 * l + d][side as usize & 3] + self.place(side, lx, lz);
+        self.elems.get(i).filter(|e| e.f == f && e.side == side && e.lx == lx && e.lz == lz && e.wall()).map(|e| e.st < 2)
+    }
     /// Propage la perte d'appuis ; renvoie les éléments tombés.
     pub fn settle(&mut self) -> Vec<usize> {
         let mut fell = self.sink(); let base = |st: u8| (0..self.elems.len()).filter(|i| self.grounded(*i) && self.elems[*i].st < st).count();
@@ -116,7 +122,7 @@ impl Building {
     /// Durée d'une bascule, en tics.
     pub fn topple(&self) -> u32 { 30 + self.height_cm() as u32 / 40 }
     /// L'élément peut-il brûler ?
-    pub fn fuel(&self, e: &Elem) -> bool { e.st < 2 && (self.shape < 4 || self.free.as_ref().is_some_and(|p| !p.monument())) && (e.k == Ek::Slab && self.skin != 7 || e.k == Ek::Roof && !matches!(self.roof, 2..=4) || matches!(self.skin, 5 | 6)) }
+    pub fn fuel(&self, i: usize) -> bool { let e = &self.elems[i]; e.st < 2 && (self.shape < 4 || self.free.as_ref().is_some_and(|p| !p.monument())) && (e.k == Ek::Slab && self.skin != 7 || e.k == Ek::Roof && !matches!(self.roof, 2..=4) || matches!(self.coat(i), 5 | 6)) }
     /// Effondrement final. Les appuis restants fixent le cap de chute ; ils décident, avec l'état du bâtiment, de ce qui reste debout.
     fn crumble(&mut self, fell: &mut Vec<usize>) {
         let seed = self.elems.iter().fold(mix(2166136261, self.id), |h, e| mix(h, e.hp as u32)); let (mut x, mut z, mut all) = (0i64, 0i64, 0i64); let mut side = [0i64; 4];

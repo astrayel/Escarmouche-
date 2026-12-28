@@ -1,10 +1,10 @@
 //! Pose d'objets dans l'éditeur. L'aperçu et la pose partagent les mêmes règles.
-use crate::{build::{foot, snug}, fx::*, map::*, mapgen::quarter_fits, plan::Plan, quarter};
+use crate::{build::{foot, snug}, fx::*, look::*, map::*, mapgen::quarter_fits, plan::Plan, quarter};
 /// Genres propres à l'éditeur, au-delà de ceux de `map::o` : zones 100 à 102, départ, quartier `v`.
 pub mod kind { pub const ZONE: i32 = 100; pub const START: i32 = 110; pub const QUARTER: i32 = 120; }
-/// Demande de pose, en cm. `v` et `w` comme dans `Obj` ; pour `o::PLAN`, `v` est la nature du monument ; pour un quartier, `w` est la graine.
+/// Demande de pose, en cm. `v` et `w` comme dans `Obj` ; pour `o::PLAN`, `v` est la nature du monument ; pour un quartier, `w` est la graine. Au-delà de l'octet bas, réglages propres (0 : aucun) : `v` porte les étages << 8, `w` le matériau + 1 << 8 et le toit + 1 << 16.
 #[derive(Clone, Copy, Debug)]
-pub struct Put { pub k: i32, pub x: i32, pub y: i32, pub rot: u16, pub v: u8, pub w: u8 }
+pub struct Put { pub k: i32, pub x: i32, pub y: i32, pub rot: u16, pub v: u32, pub w: u32 }
 const APRON: f32 = 8.0; // raccord du terrain autour d'un monument, en mètres
 /// Emprise en mètres d'un bâtiment ou d'un pont.
 fn area(b: &Obj) -> [i32; 4] { if b.k != o::BRIDGE { return foot(b); } let (x, y, l) = (b.x / 100, b.y / 100, b.v as i32 * 2); if (b.rot >> 14) % 2 == 0 { [x - l, y - 3, x + l, y + 3] } else { [x - 3, y - l, x + 3, y + l] } }
@@ -17,8 +17,8 @@ impl Put {
     pub fn turn(&self) -> u8 { (self.rot.wrapping_add(8192) >> 14) as u8 }
     fn obj(&self) -> (Obj, Option<Plan>) {
         let (k, cap) = (self.k as u8, self.turn() as u16 * 16384); let (x, y) = (self.x / 100 * 100, self.y / 100 * 100);
-        if k == o::PLAN { let p = Plan::special(self.v, x, y, self.rot); let (v, w) = p.half(); return (Obj { k, x, y, rot: 0, v, w }, Some(p)); }
-        (if o::built(k) { Obj { k, x, y, rot: cap, v: self.v, w: self.w } } else { Obj { k, x: self.x, y: self.y, rot: if k == o::BRIDGE { cap } else { self.rot }, v: self.v, w: self.w } }, None)
+        if k == o::PLAN { let p = Plan::special(self.v as u8, x, y, self.rot); let (v, w) = p.half(); return (Obj { k, x, y, rot: 0, v, w }, Some(p)); }
+        (if o::built(k) { Obj { k, x, y, rot: cap, v: self.v as u8, w: self.w as u8 } } else { Obj { k, x: self.x, y: self.y, rot: if k == o::BRIDGE { cap } else { self.rot }, v: self.v as u8, w: self.w as u8 } }, None)
     }
     /// La pose est-elle possible ?
     pub fn fits(&self, m: &MapData) -> bool {
@@ -43,6 +43,7 @@ impl Put {
             kind::START => { if m.starts.len() >= 8 { m.starts.remove(0); } m.starts.push((x, y)); return true; }
             kind::ZONE.. => { m.zones.push(ZoneDef { k: (self.k - kind::ZONE) as u8, x, y }); return true; } _ => {} }
         let (b, p) = self.obj(); if !o::built(b.k) { m.objs.push(b); return true; }
+        let l = Look { floors: ((self.v >> 8) as u8).min(FLOORS), skin: ((self.w >> 8) as u8).wrapping_sub(1), roof: ((self.w >> 16) as u8).wrapping_sub(1), ..PLAIN.clone() }; m.looks.remove(&(b.x, b.y)); if l != PLAIN { m.looks.insert((b.x, b.y), l); }
         let f = area(&b); let h = m.hv(b.x / 100, b.y / 100); m.objs.retain(|q| o::built(q.k) || q.k == o::BRIDGE || !covers(&b, p.as_ref(), q.x, q.y));
         let Some(mut p) = p else { // le sol des voisins mitoyens ne bouge pas
             let near: Vec<[i32; 4]> = m.objs.iter().filter(|q| o::built(q.k)).map(area).filter(|g| g[0] <= f[2] + 1 && f[0] - 1 <= g[2] && g[1] <= f[3] + 1 && f[1] - 1 <= g[3]).collect();
@@ -58,7 +59,7 @@ impl Put {
 #[cfg(test)]
 mod t {
     use super::*; use crate::{plan::kind::BASILICA, world::*};
-    fn at(k: u8, x: i32, y: i32, rot: u16, v: u8) -> Put { Put { k: k as i32, x: x * 100, y: y * 100, rot, v, w: 4 } }
+    fn at(k: u8, x: i32, y: i32, rot: u16, v: u8) -> Put { Put { k: k as i32, x: x * 100, y: y * 100, rot, v: v as u32, w: 4 } }
     #[test] fn basilique_posee() {
         for rot in [0u16, 5000, 16384, 41000] {
             let mut m = MapData::blank("b", 192, 192); for (i, h) in m.height.iter_mut().enumerate() { *h = (i % 193) as i16; } m.objs.push(Obj { k: 0, x: 9600, y: 9700, rot: 0, v: 0, w: 0 }); let b = at(o::PLAN, 96, 96, rot, BASILICA);
