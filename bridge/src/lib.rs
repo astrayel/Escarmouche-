@@ -123,7 +123,8 @@ impl Core {
     /// Ouvre une sauvegarde dans le salon LAN déjà hébergé.
     #[func] fn load_lan(&mut self, b: PackedByteArray) -> bool { let (Some((s, w)), Some(q)) = (open(&b), &mut self.ses) else { return false }; q.restore(w, s.me); self.marks = s.marks; true }
     #[func] fn saved_marks(&mut self) -> PackedByteArray { PackedByteArray::from(std::mem::take(&mut self.marks).as_slice()) }
-    #[func] fn replay(&mut self) -> PackedByteArray { if self.rep.setup.is_none() { return PackedByteArray::new(); } self.rep.len = self.tick; PackedByteArray::from(self.rep.to_bytes().as_slice()) }
+    /// Tous les tours simulés, y compris ceux en avance sur l'affichage : la victoire s'y trouve.
+    #[func] fn replay(&self) -> PackedByteArray { if self.rep.setup.is_none() { return PackedByteArray::new(); } PackedByteArray::from(self.rep.to_bytes().as_slice()) }
     #[func] fn watch(&mut self, b: PackedByteArray) -> bool { let Some(r) = Replay::from_bytes(b.as_slice()) else { return false }; self.quit(); self.me = 254; let w = World::new(r.setup.clone().unwrap(), r.map.clone()); self.launch(w); self.team = NONE; self.work = Some(spawn(self.world.clone().unwrap(), NONE)); self.play = Some((r, 0, 0)); true }
     #[func] fn watching(&self) -> bool { self.play.is_some() }
     /// Avance réseau et simulation ; renvoie les événements réseau.
