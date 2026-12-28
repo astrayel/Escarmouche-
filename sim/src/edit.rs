@@ -24,7 +24,8 @@ impl Put {
     pub fn fits(&self, m: &MapData) -> bool {
         let (x, y) = (self.x, self.y); if x < 200 || y < 200 || x > m.w * 100 - 200 || y > m.h * 100 - 200 || m.objs.len() > 50000 { return false; }
         match self.k { kind::QUARTER => return quarter_fits(m, self.v as usize, x / 100, y / 100, self.turn()), kind::START => return true, kind::ZONE.. => return m.zones.len() < 24, _ => {} }
-        let (b, p) = self.obj(); if !o::built(b.k) && b.k != o::BRIDGE { return b.k > o::HOUSE || !m.objs.iter().any(|q| q.k < o::HOUSE && (q.x - x).abs() < 70 && (q.y - y).abs() < 70 || under(m, q, x, y)); }
+        let (b, p) = self.obj(); if o::WHEELS.contains(&b.k) { return [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|d| m.hv(x / 100 + d.0, y / 100 + d.1) <= WATER - 25) && !m.objs.iter().any(|q| o::WHEELS.contains(&q.k) && (q.x - x).abs() < 400 && (q.y - y).abs() < 400 || under(m, q, x, y)); }
+        if !o::built(b.k) && b.k != o::BRIDGE { return b.k > o::HOUSE || !m.objs.iter().any(|q| q.k < o::HOUSE && (q.x - x).abs() < 70 && (q.y - y).abs() < 70 || under(m, q, x, y)); }
         let f = area(&b); let cells = || -> Vec<(i32, i32)> { p.as_ref().map_or_else(|| (f[1]..f[3]).flat_map(|y| (f[0]..f[2]).map(move |x| (x, y))).collect(), Plan::cells) };
         if let Some(p) = &p { if f[0] < 2 || f[1] < 2 || f[2] > m.w - 2 || f[3] > m.h - 2 || m.plans.len() > 3990 || p.cells().iter().any(|c| matches!(m.ground[(c.1 * m.w + c.0) as usize], g::DEEP | g::FORD)) || m.starts.iter().any(|s| p.has(s.0, s.1)) || m.zones.iter().any(|z| p.has(z.x, z.y)) { return false; } }
         !m.objs.iter().filter(|q| o::built(q.k) || q.k == o::BRIDGE && b.k != o::BRIDGE).any(|q| { let g = area(q); let r = plan(m, q); f[0] < g[2] && g[0] < f[2] && f[1] < g[3] && g[1] < f[3] && (p.is_none() && r.is_none() || cells().iter().any(|c| covers(q, r, c.0 * 100 + 50, c.1 * 100 + 50))) })
@@ -77,6 +78,10 @@ mod t {
         let mut m = MapData::blank("c", 192, 192); assert!(at(o::PLAN, 96, 96, 5000, BASILICA).add(&mut m)); let c = m.plans[0].cells(); let top = c.iter().filter(|c| (91..101).contains(&c.0)).map(|c| c.1).max().unwrap() + 1; let p = h(96, top + 6, 0).snug(&m); assert!(p.fits(&m) && !Put { y: p.y - 100, ..p }.fits(&m), "{p:?} {top}");
     }
     #[test] fn mitoyens_en_pente() { let mut m = MapData::blank("p", 128, 128); for (i, h) in m.height.iter_mut().enumerate() { *h = (i % 129) as i16 * 10; } for x in [64, 74] { assert!(at(o::HOUSE, x, 64, 0, 5 | 2 << 4).add(&mut m)); } assert!((61..=67).all(|y| (59..=69).all(|x| m.hv(x, y) == 640)) && m.hv(74, 64) == 740); }
+    #[test] fn roues_a_eau() {
+        let mut m = MapData::blank("e", 128, 128); let w = |x| at(o::WHEEL, x, 64, 5000, 0); assert!(!w(64).fits(&m), "à sec"); for y in 0..=128 { for x in 60..80 { m.height[y * 129 + x] = -260; } }
+        assert!(w(66).add(&mut m) && !w(68).fits(&m) && w(72).fits(&m) && !w(60).fits(&m)); let q = MapData::from_bytes(&m.to_bytes()).unwrap(); let w = World::new(Setup { mode: 0, players: vec![], size: 0, fog: false, res: [0, 0], seed: 1, minutes: 0, deploy: false, share: 0 }, q); assert_eq!((w.props.len(), w.props[0].k, w.props[0].rot), (1, o::WHEEL, 5000));
+    }
     #[test] fn regles() {
         let mut m = MapData::blank("r", 128, 128); assert!(at(o::HOUSE, 64, 64, 0, 5 | 2 << 4).add(&mut m)); assert!(!at(o::HOUSE, 72, 64, 0, 5).fits(&m)); assert!(at(o::HOUSE, 72, 64, 16384, 5).fits(&m), "tournée, elle tient"); assert!(!at(o::WIRE, 64, 64, 0, 0).fits(&m)); assert!(!at(o::BRIDGE, 64, 70, 16384, 3).fits(&m)); assert!(at(o::BRIDGE, 64, 100, 0, 3).add(&mut m) && !at(o::HOUSE, 69, 100, 0, 3).fits(&m)); assert!(under(&m, &m.objs[0], 6800, 6400) && !under(&m, &m.objs[0], 7000, 6400));
     }

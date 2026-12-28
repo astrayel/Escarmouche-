@@ -1,7 +1,9 @@
 """Décor : modules de bâtiments, ponts, obstacles, végétation. Dimensions alignées sur sim/src/build.rs."""
 from units import *
 W = {**PAL, 'plaster':('#c9c9c9',.95,'',1), 'plaster2':('#cf9f78',.95), 'plaster3':('#b9bfae',.95), 'inn':('#b7a98c',.95), 'brick':('#9a4a32',.95), 'stone':('#8f8878',.9), 'stone2':('#a59c88',.9), 'brick2':('#7d3b29',.95), 'brick3':('#b06a50',.95), 'gravat':('#8d7d69',.98), 'gravat2':('#b3a58f',.97), 'tile':('#a9492b',.8), 'tile2':('#8c3c26',.8), 'tile3':('#bd6236',.8), 'slate':('#565c69',.6), 'slate2':('#484d5a',.6),
-  'shut':('#4c6f7c',.7), 'shut2':('#56704a',.7), 'plank':('#6f4c2f',.9), 'beam':('#4b3322',.9), 'frame':('#ddd2b8',.7), 'zinc':('#7b8488',.4), 'bark':('#54402e',.95), 'sack':('#a08c62',.95), 'wire':('#4a3a30',.5), 'fabric':('#6e7443',.7), 'fab2':('#c9b98c',.8), 'iron':('#6d6a66',.55), 'straw':('#b39a55',.95), 'smoke':('#5d554d',1), 'fire':('#ff8a20',1), 'dirt':('#5d432c',.95)}
+  'shut':('#4c6f7c',.7), 'shut2':('#56704a',.7), 'plank':('#6f4c2f',.9), 'beam':('#4b3322',.9), 'frame':('#ddd2b8',.7), 'zinc':('#7b8488',.4), 'bark':('#54402e',.95), 'sack':('#a08c62',.95), 'wire':('#4a3a30',.5), 'fabric':('#6e7443',.7), 'fab2':('#c9b98c',.8), 'iron':('#6d6a66',.55), 'straw':('#b39a55',.95), 'smoke':('#5d554d',1), 'fire':('#ff8a20',1), 'dirt':('#5d432c',.95),
+  # parements teintés par l'instance (sim/materiaux.json) : gris de même valeur, quatrième champ à 1
+  'briq':('#c9c9c9',.95,'',1), 'pier':('#c9c9c9',.9,'',1), 'planc':('#c9c9c9',.9,'',1), 'tole':('#c9c9c9',.5,'',1), 'crepi':('#c9c9c9',.95,'',1), 'cimt':('#c9c9c9',.93,'',1), 'ecaille':('#c9c9c9',.75,'',1)}
 def modular(span=2.):
     """Module juxtaposé en x : bruit raccordable d'un voisin à l'autre ; le dernier argument est le numéro de variante."""
     def deco(f):
@@ -27,11 +29,14 @@ def groove(u, y, w, h, g=.02, dep=.018):
     row = np.floor(y/h); a = (u/w+.5*(row%2)) % 1; b = (y/h) % 1; e = np.minimum(np.minimum(a, 1-a)*w, np.minimum(b, 1-b)*h); return dep*np.clip(1-e/g, 0, 1)
 
 rot3 = lambda g: tuple(g.uniform(-3, 3, 3)); T_ = .26
-SKINS = {'plaster':'brick', 'stone':'stone', 'brick':'brick', 'wood':'plank'}
+SKINS = {'plaster':'brick', 'stone':'pier', 'brick':'briq', 'wood':'planc', 'iron':'tole'}
+def paroi(fam):
+    """Matière teintable et relief d'un ouvrage massif ; les assises sont dessinées par model.gdshader, plus fines que les voxels."""
+    m, a, k = {'brick':('briq',.008,.2), 'stone':('pier',.022,.3), 'plaster':('crepi',.012,.5), 'conc':('cimt',.01,.4), 'wood':('planc',.008,.25), 'iron':('tole',.004,.5)}[fam]; return m, lambda x, y, z: a*noise(x, y, z, k)
 def shell(S, skin, C, lo, hi, top=None):
     """Mur : parement extérieur (z=0) selon l'habillage, coeur, enduit intérieur."""
     clip = (lambda x, y: np.maximum(np.maximum(lo[0]-x, x-hi[0]), np.maximum(lo[1]-y, y-hi[1]))) if top is None else (lambda x, y: np.maximum(lo[1]-y, y-top(x)))
-    base = {'plaster':lambda x, y, z: groove(x, y, .25, .1), 'brick':lambda x, y, z: groove(x, y, .25, .1, .016, .014), 'stone':lambda x, y, z: groove(x, y, .5, .26, .03, .03)+.012*noise(x, y, z, .28), 'wood':lambda x, y, z: .02*np.clip(1-np.abs((x/.2)%1-.5)*-1-1.38, 0, 1)*0+.02*(np.abs((x/.2) % 1-.5) > .455)+.004*noise(x, y*.4, z, .2, sx=6)}[skin]; dp = .03 if skin == 'plaster' else 0.; bw, bh = {'stone':(.5,.26), 'wood':(.2,3.)}.get(skin, (.25,.1))
+    base = {'plaster':lambda x, y, z: groove(x, y, .25, .1), 'brick':lambda x, y, z: groove(x, y, .25, .1, .016, .014), 'stone':lambda x, y, z: groove(x, y, .5, .26, .03, .03)+.012*noise(x, y, z, .28), 'wood':lambda x, y, z: .02*(np.abs((x/.2) % 1-.5) > .455)+.004*noise(x, y*.4, z, .2, sx=6), 'iron':lambda x, y, z: .02+.02*np.sin(x*31.416)+.014*(((y+.02)/1.3) % 1 < .025)}[skin]; dp = .03 if skin == 'plaster' else 0.; bw, bh = {'stone':(.5,.26), 'wood':(.2,3.)}.get(skin, (.25,.1))
     def core(x, y, z):
         d = np.maximum(np.maximum(clip(x, y), z+dp), -(z+T_-.03))+base(x, y, z)
         if C: row = np.floor(y/bh); u = (np.floor(x/bw+.5*(row%2))+.5-.5*(row%2))*bw; d = np.where(C(u, (row+.5)*bh, z*0-.1) < 0, np.maximum(d, .05), d)
@@ -59,7 +64,7 @@ HOLES = {'solid':(((-.5,2.1,0,.85),(.75,.9,0,.4)), ((.35,.75,0,.7),(-.75,1.9,0,.
 @modular()
 def panel(name, kind, skin, st, k):
     """Panneau de 2 x 2,6 m. st : 0 intact, 1 endommagé, 2 moignon."""
-    S = Sculpt((-1.5,-.12,-.42), (1.5,2.8,.5), .0165); C = blasts(*HOLES[kind][k]) if st == 1 else None; trim = 'beam' if skin == 'wood' else 'stone2'
+    S = Sculpt((-1.5,-.12,-.42), (1.5,2.8,.5), .0165); C = blasts(*HOLES[kind][k]) if st == 1 else None; trim = 'beam' if skin in ('wood','iron') else 'stone2'
     if st == 2: C = lambda x, y, z: .5+.28*noise(x, y*0, z*0, .9)+.1*noise(x, y, z, .3)-y
     shell(S, skin, C, (-1.4,0), (1.4,2.62))
     if skin == 'wood': [S.box((x,1.3,.0), (.07,1.3,.05), 'beam', r=.012) for x in (-1,1) if st != 2]; st == 0 and S.box((0,2.52,.0), (1.4,.08,.05), 'beam', r=.012)
@@ -75,7 +80,7 @@ def corner(name, m):
 def plinth(name, k): S = Sculpt((-1.4,-.8,-.3), (1.4,.45,.25), .02); [S.box((x,-.55+j*.24,-.02+.02*(j%2)), (.235,.11,.13), 'stone', r=.03, disp=lambda x, y, z: .01*noise(x, y, z, .2)) for j in range(4) for x in np.arange(-1.5+.25*(j%2), 1.6, .5)]; S.bake(name, W, clip={0:(-1,1)}, lap=.8, tris=(420, 80), size=256, mud=.3)
 RISE = 2.2
 def gable(name, skin, st):
-    S = Sculpt((-3.3,-.12,-.42), (3.3,2.5,.35), .021); C = blasts((-1.1,1.5,0,1.0),(1.9,.5,0,.5)) if st else None; shell(S, skin, C, (-3,0), (3,RISE), top=lambda x: RISE*(1-np.abs(x)/3)-.03); opening(S, C, 'window', 'beam' if skin == 'wood' else 'stone2', .75, .42, .3, shut=False); S.bake(name, W, wash=(.05,.16), post=scorch(C), zen=.12, tris=(1500, 300), size=512)
+    S = Sculpt((-3.3,-.12,-.42), (3.3,2.5,.35), .021); C = blasts((-1.1,1.5,0,1.0),(1.9,.5,0,.5)) if st else None; shell(S, skin, C, (-3,0), (3,RISE), top=lambda x: RISE*(1-np.abs(x)/3)-.03); opening(S, C, 'window', 'beam' if skin in ('wood','iron') else 'stone2', .75, .42, .3, shut=False); S.bake(name, W, wash=(.05,.16), post=scorch(C), zen=.12, tris=(1500, 300), size=512)
 @modular()
 def roof(name, mat, st, k):
     """Pan de 2 m : faîte en z=0, égout en z=3,42."""
@@ -110,7 +115,10 @@ def spire(name, st):
                 for i in range(n):
                     x = -hw+(i+.5)*2*hw/n; ok_(C, *S.w((x,.15+r*.36,hw))) and S.box((x,.18+r*.36,hw-.05), (hw/n*.95,.24,.025), ['slate','slate2'][(i*7+r*3)%3 == 0], r=.01, rot=(-.5,0,0), mg=.03)
     S.cut = None; S.cyl((0,4.3,0), (0,4.7,0), .1, 'zinc'); S.box((0,5.15,0), (.035,.5,.035), 'dark'); S.box((0,5.25,0), (.24,.035,.035), 'dark'); S.bake(name, W, wash=(.06,.2), post=scorch(C) if C else None, zen=.12, tris=(2600, 500), size=1024)
-def chimney(name): S = Sculpt((-.6,-1.6,-.6), (.6,2.0,.6), .02); S.box((0,0,0), (.4,1.45,.34), 'brick', r=.02, disp=lambda x, y, z: groove(x+z, y, .25, .1)); S.box((0,1.45,0), (.47,.08,.41), 'stone2', r=.03); [S.cyl((o,1.48,0), (o,1.8,0), .11, 'tile', hole=.07) for o in (-.2,.2)]; S.bake(name, W, tris=(700, 120), size=256)
+def chimney(name, fam):
+    m, d = paroi(fam)
+    if fam == 'iron': S = Sculpt((-.45,-1.6,-.45), (.45,2.3,.45), .02); S.cyl((0,-1.5,0), (0,1.75,0), .15, m, rd=.01); [S.tor((0,y,0), .155, .02, 'iron') for y in (-.6,.3,1.2)]; [S.cap((np.sin(a)*.13,1.7,np.cos(a)*.13), (np.sin(a)*.15,1.95,np.cos(a)*.15), .014, 'iron') for a in np.arange(3)*2.09]; S.cyl((0,1.92,0), (0,2.12,0), .26, m, r2=.03, rd=.01); S.bake(name, W, tris=(420, 90), size=256); return
+    S = Sculpt((-.6,-1.6,-.6), (.6,2.0,.6), .02); S.box((0,0,0), (.4,1.45,.34), m, r=.02, disp=d); S.box((0,1.45,0), (.47,.08,.41), 'brick2' if fam == 'plaster' else 'stone2', r=.03); [S.cyl((o,1.48,0), (o,1.8,0), .11, 'tile', hole=.07) for o in (-.2,.2)]; S.bake(name, W, tris=(700, 120), size=256)
 
 def pile(name, ms, frag, rx=1.25, rz=.85, hh=.62, n=150, beams=3, k=0):
     """Gravats : buttes irrégulières, pans de maçonnerie `frag`, débris `ms` et poussière. Chaque variante a sa propre silhouette (graine tirée du nom)."""
@@ -241,7 +249,7 @@ def tuft(name, sd, n, hgt, spread, w):
     """Touffe d'herbe : lames triangulaires, couleur modulée par le terrain."""
     g = np.random.default_rng(sd); a = g.uniform(0, 6.283, n); q = spread*np.sqrt(g.random(n)); b = np.stack([np.cos(a)*q, 0*a-.02, np.sin(a)*q], 1); hh = hgt*g.uniform(.5,1.2,n); ln = np.stack([np.cos(a), 0*a, np.sin(a)], 1)*(hh*g.uniform(.15,.6,n))[:,None]; t = g.uniform(0, 6.283, n); s = np.stack([np.cos(t), 0*t, np.sin(t)], 1)*w; up = np.outer(hh, (0,1,0))
     P = np.stack([b-s, b+s, b+ln+up], 1).reshape(-1,3); N = np.tile(A((0,1,0.)), (n*3,1))+np.repeat(ln, 3, 0); N /= np.linalg.norm(N, axis=1, keepdims=True); c = np.tile(A([.55,.55,1.])[:,None]*np.ones(3), (n,1))*np.repeat(g.uniform(.8,1.,n), 3)[:,None]; i = np.arange(n)[:,None]*3; write(name, [(P, N, np.tile(A([(0,0),(1,0),(.5,1)]), (n,1)), np.concatenate([c, c[:,:1]*0+1], 1), np.zeros((n*3,3)), i+A([(0,1,2)]))], 0)
-JOBS = {'plinth':(plinth,0), 'corner_stone':(corner,'stone2'), 'corner_beam':(corner,'beam'), 'spire0':(spire,0), 'spire1':(spire,1), 'slab0':(slab,0,0), 'slab1':(slab,1,0), 'chimney':(chimney,),
+JOBS = {'plinth':(plinth,0), 'corner_stone':(corner,'stone2'), 'corner_beam':(corner,'beam'), 'spire0':(spire,0), 'spire1':(spire,1), 'slab0':(slab,0,0), 'slab1':(slab,1,0), **{f'chimney_{f}':(chimney,f) for f in ('brick','stone','plaster','iron')},
   'span0':(span,0,0), 'span1':(span,1,0), 'span2':(span,2,0), 'span_t':(tspan,0), 'wire':(wire,), 'hedgehog':(hedgehog,), 'crates':(crates,), 'barrels':(barrels,), 'pole':(pole,), 'mine':(small,'mine'), 'grenade':(small,'grenade'), 'bomb':(small,'bomb'), 'plane':(plane,), 'stump':(stump,),
   'tree0':(tree,3,7,'rond'), 'tree1':(tree,11,6.2,'rond'), 'tree2':(tree,5,9.5,'fuseau'), 'tree3':(tree,7,8.5,'conifere'), 'tree4':(tree,9,6.5,'mort'), 'grass0':(tuft,1,26,.3,.34,.016), 'grass1':(tuft,2,18,.55,.25,.02), 'grass2':(tuft,3,34,.2,.42,.014)}
 def variants(jobs, n, count, f, *a):

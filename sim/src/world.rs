@@ -75,7 +75,7 @@ impl World {
         let (w, h) = (map.w, map.h); let n = (w * h) as usize;
         let mut s = Self { w, h, height: map.height.clone(), tick: 0, rng: Rng(setup.seed ^ 0x5DEECE66D), units: vec![], free: vec![], buildings: vec![], trees: vec![], props: vec![], bridges: vec![], shells: vec![], mines: vec![], charges: vec![], strikes: vec![], falls: vec![], smokes: vec![], zones: vec![], players: vec![], cover: vec![0; n], vis: vec![vec![0; ((w / 4 + 1) * (h / 4 + 1)) as usize]; 8], winner: NONE, next_squad: 1, hold: (NONE, 0), begun: 0, limit: 0, nav: Nav::default(), raw: Default::default(), bcell: vec![], tcell: vec![], pcell: vec![], deck: vec![], ev: vec![], block: vec![], gs: vec![], gi: vec![], gt: vec![], hits: vec![], ai_cmds: vec![], setup, map };
         for ob in s.map.objs.clone() { let (x, y) = (cm(ob.x), cm(ob.y)); match ob.k {
-            0..=4 => s.trees.push(Tree { x, y, k: ob.k, hp: 60, fall: 0, down: 0 }), o::LOGS..=o::FUEL => s.add_prop(ob.k, x, y, ob.rot),
+            0..=4 => s.trees.push(Tree { x, y, k: ob.k, hp: 60, fall: 0, down: 0 }), o::LOGS..=o::FUEL | o::WHEEL..=33 => s.add_prop(ob.k, x, y, ob.rot),
             o::HOUSE..=o::PLAN => { let id = s.buildings.len() as u32 + 1; let b = if ob.k == o::PLAN { s.map.plans[ob.rot as usize].raise(id) } else { Building::of(id, &ob) }; s.buildings.push(b); }
             o::BRIDGE => { let r = (ob.rot >> 14) as u8 % 2; let l = ob.v.clamp(1, 12) as i32 * 2 * M; let (dx, dy) = if r == 0 { (l, 0) } else { (0, l) }; let z = (s.z(x - dx, y - dy) + s.z(x + dx, y + dy)) / 2; s.bridges.push(Bridge { x: x / M * M, y: y / M * M, rot: r, z: z.max(WATER + 90), spans: vec![700; ob.v.clamp(1, 12) as usize], temp: false }); }
             o::CRATER => s.crater(x, y, cm(150 + ob.v as i32 * 10)), _ => {} } }
@@ -113,7 +113,7 @@ impl World {
             if v[0] != BLOCK { if sl > 60 { for q in &mut v { *q += 3; } } if sl > 150 { v[1] = BLOCK; v[2] = BLOCK; v[3] = BLOCK; } if sl > 260 { v[0] = BLOCK; } }
             let mut put = |a: [u8; 4]| for i in 0..4 { if v[i] != BLOCK { v[i] = v[i].max(a[i]); } };
             if self.tcell[c] > 0 { put([7, 10, BLOCK, 10]); }
-            if self.pcell[c] > 0 { put(match self.props[self.pcell[c] as usize - 1].k { o::WIRE => [16, BLOCK, BLOCK, 7], o::SANDBAG => [8, 10, BLOCK, 8], o::WALL => [10, 10, BLOCK, 8], o::FENCE => [8, 8, 8, 5], o::HAY | o::CART | o::STALL => [8, 10, BLOCK, 7], o::LOGS | o::PLANKS | o::COAL | o::CASTINGS => [12, BLOCK, BLOCK, BLOCK], o::LAMP => [5, 6, 9, 6], _ => [6, 8, BLOCK, BLOCK] }); if self.props[self.pcell[c] as usize - 1].k == o::BOULDER { v = [BLOCK; 4]; } }
+            if self.pcell[c] > 0 { put(match self.props[self.pcell[c] as usize - 1].k { o::WIRE => [16, BLOCK, BLOCK, 7], o::SANDBAG => [8, 10, BLOCK, 8], o::WALL => [10, 10, BLOCK, 8], o::FENCE => [8, 8, 8, 5], o::HAY | o::CART | o::STALL => [8, 10, BLOCK, 7], o::LOGS | o::PLANKS | o::COAL | o::CASTINGS => [12, BLOCK, BLOCK, BLOCK], o::LAMP => [5, 6, 9, 6], _ => [6, 8, BLOCK, BLOCK] }); if matches!(self.props[self.pcell[c] as usize - 1].k, o::BOULDER | o::WHEEL..=33) { v = [BLOCK; 4]; } }
             if self.deck_at(x * M + 512, y * M + 512).is_some() { v = [4; 4]; }
             if self.bcell[c] > 0 { let b = &self.buildings[self.bcell[c] as usize - 1]; v = if b.down { [9, BLOCK, BLOCK, 9] } else { [BLOCK; 4] }; }
             if x == 0 || y == 0 || x == self.w - 1 || y == self.h - 1 { v = [BLOCK; 4]; }
@@ -126,7 +126,7 @@ impl World {
     /// Les pieds dans l'eau : ni tir ni abri.
     fn wet(&self, x: i32, y: i32) -> bool { self.cell(x, y).is_some_and(|c| self.map.ground[c] == g::FORD) && self.deck_at(x, y).is_none() }
     fn renav_at(&mut self, x: i32, y: i32, r: i32) { self.renav((x - r) / M - 1, (y - r) / M - 1, (x + r) / M + 1, (y + r) / M + 1); }
-    fn add_prop(&mut self, k: u8, x: i32, y: i32, rot: u16) { self.props.push(Prop { k, x, y, rot, hp: match k { o::WIRE => 60, o::SANDBAG => 160, o::WALL => 180, o::FENCE | o::LAMP => 40, o::HAY | o::CART | o::STALL => 90, o::LOGS | o::PLANKS => 320, o::COAL | o::CASTINGS => 600, o::FUEL => 60, o::BOULDER => 900, _ => 500 } }); }
+    fn add_prop(&mut self, k: u8, x: i32, y: i32, rot: u16) { self.props.push(Prop { k, x, y, rot, hp: match k { o::WIRE => 60, o::SANDBAG => 160, o::WALL => 180, o::FENCE | o::LAMP => 40, o::HAY | o::CART | o::STALL => 90, o::LOGS | o::PLANKS => 320, o::COAL | o::CASTINGS => 600, o::FUEL => 60, o::BOULDER => 900, 32 => 700, _ => 500 } }); }
     // ---------------------------------------------------------------- création
     fn deploy(&mut self, p: u8, s: &PSetup) {
         if self.setup.mode == DRILL { return; }
