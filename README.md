@@ -136,6 +136,19 @@ Les quartiers (`sim/src/quarter.rs`) sont des trames d'îlots de 32 × 26 m, une
 
 `sim/tests/lieu.json` est un lieu fictif, sans donnée OpenStreetMap.
 
+### Lieux disparus
+
+Une ville rebâtie depuis 1945 ne se retrouve pas dans OpenStreetMap. `assetgen/photo1942.py` relève alors une photo aérienne d'époque déjà géoréférencée, et produit des données au format d'Overpass que l'import lit telles quelles.
+
+1. La photo est redressée selon la trame des rues.
+2. Rues, voies ferrées, rives, places et grands bâtiments sont saisis à la main ; la longueur des ombres donne le nombre d'étages.
+3. Les petites maisons sont détectées : rectangle homogène, ombré des deux côtés opposés au soleil, aligné sur la trame locale. Quelques cours ou arbres sont pris pour des maisons, et inversement.
+4. `cargo run --release -p sim --bin lieu` construit la carte avec le relief Terrain Tiles actuel.
+
+`assetgen/stalingrad.py` applique la méthode au centre de Stalingrad (1792 m), d'après la photo d'août 1942 publiée par [stalingrad1942-1943.ru](https://stalingrad1942-1943.ru/photomap) : gare, place des Combattants tombés, Univermag, maison de Pavlov, moulin Gerhardt, rive de la Volga. `python3 assetgen/stalingrad.py controle` dessine le relevé sur la photo. Le site demande un lien vers la source et interdit de republier les images d'archives sans accord : le dépôt ne contient que les tracés. Les droits d'origine de la photo sont à vérifier avant une diffusion publique. Dépendances : `numpy opencv-python-headless`.
+
+Champs ajoutés au format d'Overpass : `cap` (orientation imposée, en degrés), `source` (mention à citer), étiquette `keep=yes` (bâtiment jamais retiré).
+
 ## Leçons d'entraînement
 
 `sim/lecons.json` contient une leçon par type d'unité, dans l'ordre de `rules.json` : deux ou trois exercices (`parts`), puis le bilan (`plus`, `minus`). `sim/src/drill.rs` les déroule ; l'interface est dans `game/scripts/drill.gd`. Les coordonnées sont en mètres sur un terrain plat de 128 × 128 m. Un groupe en minuscules est au joueur, en majuscules à l'ennemi. Un texte peut citer les règles : `{range}` pour l'unité de la leçon, `{tank.armor}` pour une autre, `{k_smoke}` pour la touche d'un ordre.

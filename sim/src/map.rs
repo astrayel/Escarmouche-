@@ -20,7 +20,7 @@ impl MapData {
     pub fn from_bytes(b: &[u8]) -> Option<Self> {
         // Versions 1 et 2 : sans les deux ou le dernier champ, vides par défaut.
         let v = b.strip_prefix(b"RTSMAP")?; let m: Self = match (v.first()?, v.get(2..)?) { (b'3', b) => postcard::from_bytes(b), (n @ (b'1' | b'2'), b) => postcard::from_bytes(&[b, &[0u8, 0][(n - b'1') as usize..]].concat()), _ => return None }.ok()?;
-        let ok = (64..=768).contains(&m.w) && (64..=768).contains(&m.h) && m.height.len() == ((m.w + 1) * (m.h + 1)) as usize && m.ground.len() == (m.w * m.h) as usize && m.objs.len() < 60000 && m.zones.len() < 64 && m.starts.len() <= 8 && m.credit.len() < 400
+        let ok = (64..=2304).contains(&m.w) && (64..=2304).contains(&m.h) && m.height.len() == ((m.w + 1) * (m.h + 1)) as usize && m.ground.len() == (m.w * m.h) as usize && m.objs.len() < 60000 && m.zones.len() < 64 && m.starts.len() <= 8 && m.credit.len() < 400
             && m.plans.len() < 4000 && m.plans.iter().all(Plan::sane) && m.objs.iter().all(|o| o.k != o::PLAN || m.plans.get(o.rot as usize).is_some_and(|p| (p.x, p.y) == (o.x, o.y) && p.half() == (o.v, o.w)))
             && m.objs.iter().all(|o| o.x >= 0 && o.y >= 0 && o.x < m.w * 100 && o.y < m.h * 100) && m.starts.iter().all(|s| s.0 >= 0 && s.1 >= 0 && s.0 < m.w * 100 && s.1 < m.h * 100) && m.zones.iter().all(|z| z.x >= 0 && z.y >= 0 && z.x < m.w * 100 && z.y < m.h * 100);
         ok.then_some(m)
