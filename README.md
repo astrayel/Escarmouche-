@@ -112,6 +112,12 @@ Murs, clôtures et sacs de sable s'empilent jusqu'à 12 assises (`map::o::tall` 
 
 Les quartiers (`sim/src/quarter.rs`) sont des trames d'îlots de 32 × 26 m, une lettre par îlot. Ils se posent dans l'éditeur ou par le réglage « Quartiers » du générateur.
 
+### Matériaux
+
+`sim/materiaux.json` liste les matériaux de mur : une famille de modules (`plaster`, `stone`, `brick`, `wood`, `half`, `conc`, `iron`), un nom et une couleur. Les cartes désignent un matériau par son rang : ajouter à la fin, ne jamais réordonner. `auto` est son poids quand le jeu choisit la nuance. La famille fixe la solidité, le feu et les gravats.
+
+Les ouvrages d'un seul tenant (`assetgen/ouvrages.py`, `decor.py`, `ville.py`) ont un modèle par famille ; `works` et `HEADS` dans `sim/src/catalog.rs` disent lesquelles leur vont. Un château d'eau se compose d'un fût (`wt_*`) et d'une cuve (`wt_head0` à `5`), un moulin d'une tour et d'une calotte. Les roues à eau (objets 31 à 33) ne se posent que dans l'eau. La basilique, réplique d'un édifice réel, garde ses pierres.
+
 ### Églises
 
 `assetgen/eglise.py` sculpte les pièces, `bridge/src/eglise.rs` les assemble sur la nef, le clocher et les églises des lieux réels : lancettes, contreforts, portail, rosace, chevet à trois pans, beffroi. Le toit choisi dans l'éditeur fixe la coiffe du clocher ; la nef est en ardoise (ardoise, tôle, mansarde) ou en tuile (autres).

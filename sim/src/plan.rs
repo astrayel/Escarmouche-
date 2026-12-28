@@ -28,7 +28,7 @@ pub fn area2(p: &[V]) -> f32 { (0..p.len()).map(|i| cross(p[i], p[(i + 1) % p.le
 impl Plan {
     pub fn edges(&self) -> impl Iterator<Item = (V, V)> + '_ { let m = |p: (i16, i16)| (p.0 as f32 / 100.0, p.1 as f32 / 100.0); self.rings.iter().flat_map(move |r| (0..r.len()).map(move |i| (m(r[i]), m(r[(i + 1) % r.len()])))) }
     pub fn sane(&self) -> bool {
-        let n: usize = self.rings.iter().map(|r| r.len()).sum(); (1..=8).contains(&self.rings.len()) && n <= 200 && self.sides.len() == n && self.rings.iter().all(|r| r.len() > 2 && r.iter().all(|p| p.0.abs().max(p.1.abs()) <= 12000)) && self.kind < kind::N && (1..=12).contains(&self.floors) && (200..=420).contains(&self.fh) && self.skin < 8 && self.roof < 6 && self.slope <= 250
+        let n: usize = self.rings.iter().map(|r| r.len()).sum(); (1..=8).contains(&self.rings.len()) && n <= 200 && self.sides.len() == n && self.rings.iter().all(|r| r.len() > 2 && r.iter().all(|p| p.0.abs().max(p.1.abs()) <= 12000)) && self.kind < kind::N && (1..=20).contains(&self.floors) && (200..=420).contains(&self.fh) && self.skin < 8 && self.roof < 6 && self.slope <= 250
             && self.edges().map(|(a, b)| len(sub(b, a))).sum::<f32>() < 900.0
     }
     /// Demi-emprise en mètres.

@@ -9,7 +9,7 @@ def beton(S, C, top=None, hi=2.62, w=1.4):
     """Mur de béton banché : lignes de coffrage tous les 65 cm, trous de banche."""
     clip = (lambda x, y: np.maximum(np.maximum(-w-x, x-w), np.maximum(-y, y-hi))) if top is None else (lambda x, y: np.maximum(-y, y-top(x)))
     f = lambda x, y, z: np.maximum(np.maximum(clip(x, y), z), -z-T_)+.012*(np.abs((y/.65) % 1-.5) > .485)+.006*noise(x, y, z, .3)
-    S.cut = C; S.put(f, (-w,0,-T_), (w,hi,.02), 'cimb'); S.cut = None
+    S.cut = C; S.put(f, (-w,0,-T_), (w,hi,.02), 'cimt'); S.cut = None
 def pans(S, C, kind, hi=2.6):
     """Colombage : sablières, poteaux et écharpes de chêne sur torchis teinté."""
     S.cut = C; o = dict(r=.012, disp=grain(.2, .008))
@@ -147,22 +147,22 @@ def scie(name):
     [S.box((2.,.3+i*.09,.05), (.95,.035,.4), 'planche', r=.008, rot=(0,.03*(i%3-1),0)) for i in range(5)]; S.ell((1.0,.0,.75), (.8,.38,.42), 'sciure', disp=grain(.2, .04)); fin(S, name, None, (2200, 460, 110), 512, span=None)
 
 # ---------------------------------------------------------------- ouvrages
-def fourneau(name):
+def fourneau(name, fam):
     """Haut fourneau de fonderie : cuve cerclée, plate-forme de gueulard, monte-charge incliné, trou de coulée."""
-    S = Sculpt((-3.2,-.3,-3.2), (3.2,12.2,3.3), .05); S.box((0,.7,0), (2.5,.9,2.5), 'brick', r=.05, disp=bk); S.box((0,1.65,0), (2.6,.1,2.6), 'cimb2', r=.03); S.cyl((0,1.6,0), (0,8.2,0), 1.9, 'laitier', r2=1.25, rd=.04, disp=grain(.4, .03)); [S.tor((0,y,0), 1.93-.0985*(y-1.6), .06, 'fonte') for y in np.arange(2.1,8.2,.75)]; S.cyl((0,8.1,0), (0,8.3,0), 2.1, 'fonte', rd=.03); [S.cap((np.sin(a)*2.02,8.3,np.cos(a)*2.02), (np.sin(a)*2.02,9.2,np.cos(a)*2.02), .035, 'fonte') for a in np.arange(12)*.5236]; S.tor((0,9.2,0), 2.02, .035, 'fonte'); S.cyl((0,8.2,0), (0,9.7,0), 1.0, 'rouille', r2=.55, rd=.04); S.cyl((0,9.6,0), (0,11.7,0), .34, 'rouille'); S.cyl((0,11.6,0), (0,11.9,0), .5, 'fonte', r2=.3)
+    S = Sculpt((-3.2,-.3,-3.2), (3.2,12.2,3.3), .05); m, d = paroi(fam); S.box((0,.7,0), (2.5,.9,2.5), m, r=.05, disp=d); S.box((0,1.65,0), (2.6,.1,2.6), 'cimb2', r=.03); S.cyl((0,1.6,0), (0,8.2,0), 1.9, 'laitier', r2=1.25, rd=.04, disp=grain(.4, .03)); [S.tor((0,y,0), 1.93-.0985*(y-1.6), .06, 'fonte') for y in np.arange(2.1,8.2,.75)]; S.cyl((0,8.1,0), (0,8.3,0), 2.1, 'fonte', rd=.03); [S.cap((np.sin(a)*2.02,8.3,np.cos(a)*2.02), (np.sin(a)*2.02,9.2,np.cos(a)*2.02), .035, 'fonte') for a in np.arange(12)*.5236]; S.tor((0,9.2,0), 2.02, .035, 'fonte'); S.cyl((0,8.2,0), (0,9.7,0), 1.0, 'rouille', r2=.55, rd=.04); S.cyl((0,9.6,0), (0,11.7,0), .34, 'rouille'); S.cyl((0,11.6,0), (0,11.9,0), .5, 'fonte', r2=.3)
     S.tube([(.4,9.3,0),(1.9,9.9,0),(2.55,9.3,0),(2.6,1.6,0)], .3, 'rouille'); [S.tor((2.58,y,0), .32, .05, 'fonte') for y in (3,5,7)]
     a = A((0,.3,-3.0)); b = A((0,8.7,-1.6)); [S.cap(a+A((s*.45,0,0)), b+A((s*.45,0,0)), .07, 'fonte') for s in (1,-1)]; [S.cap(a+(b-a)*t+A((-.45,0,0)), a+(b-a)*t+A((.45,0,0)), .035, 'fonte') for t in np.arange(.05,1.,.075)]; S.box(tuple(a+(b-a)*.55+A((0,.1,-.2))), (.4,.4,.35), 'rouille', r=.03, rot=(-.16,0,0))
     S.box((0,.6,2.5), (.55,.55,.4), None, sub=True); S.box((0,.35,2.2), (.45,.3,.1), 'lave', r=.02); S.box((0,.08,2.9), (.35,.1,.35), 'fonte', r=.02); S.cyl((-2.1,2.9,0), (-2.1,2.9,.01), .1, 'fonte'); S.tor((0,2.6,0), 2.15, .14, 'rouille'); [S.cap((np.sin(a)*2.15,2.6,np.cos(a)*2.15), (np.sin(a)*1.75,2.2,np.cos(a)*1.75), .07, 'fonte') for a in np.arange(8)*.7854]; fin(S, name, None, (4600, 1000, 240), 1024, span=None)
-def silo(name):
-    S = Sculpt((-2.3,-.3,-2.3), (2.3,13.9,2.3), .05); [S.box((x,1.0,z), (.2,1.1,.2), 'cimb2', r=.03) for x in (-1.45,1.45) for z in (-1.45,1.45)]; S.cyl((0,.9,0), (0,2.2,0), .4, 'cimb', r2=1.7, rd=.03); S.cyl((0,2.1,0), (0,11.6,0), 1.9, 'cimb', rd=.03, disp=lambda x, y, z: .016*(np.abs((y/1.1) % 1-.5) > .485)+.01*noise(x, y, z, .5)); S.cyl((0,11.6,0), (0,11.8,0), 2.02, 'cimb2', rd=.03); S.box((0,12.5,0), (1.1,.75,.9), 'cimb', r=.03); S.box((0,13.3,0), (1.25,.08,1.05), 'zinc', r=.02); [S.box((x,12.6,.88), (.25,.35,.08), 'dark', r=.01) for x in (-.55,.55)]
+def silo(name, fam):
+    m, d = paroi(fam); S = Sculpt((-2.3,-.3,-2.3), (2.3,13.9,2.3), .05); [S.box((x,1.0,z), (.2,1.1,.2), 'cimb2', r=.03) for x in (-1.45,1.45) for z in (-1.45,1.45)]; S.cyl((0,.9,0), (0,2.2,0), .4, 'cimb', r2=1.7, rd=.03); S.cyl((0,2.1,0), (0,11.6,0), 1.9, m, rd=.03, disp=d); fam == 'wood' and [S.tor((0,y,0), 1.92, .04, 'fonte') for y in np.arange(2.8,11.5,1.4)]; S.cyl((0,11.6,0), (0,11.8,0), 2.02, 'cimb2', rd=.03); S.box((0,12.5,0), (1.1,.75,.9), m, r=.03); S.box((0,13.3,0), (1.25,.08,1.05), 'zinc', r=.02); [S.box((x,12.6,.88), (.25,.35,.08), 'dark', r=.01) for x in (-.55,.55)]
     [S.cap((s*.2,0,2.02), (s*.2,11.8,2.02), .03, 'fonte') for s in (1,-1)]; [S.cap((-.2,y,2.02), (.2,y,2.02), .02, 'fonte') for y in np.arange(.4,11.8,.5)]; S.cyl((-1.95,.2,-.5), (-1.95,12.4,-.5), .16, 'rouille'); fin(S, name, None, (2200, 480, 130), 1024, span=None)
-def gazometre(name):
+def gazometre(name, fam):
     """Gazomètre à cloche télescopique dans sa cage de guidage."""
-    S = Sculpt((-4.2,-.3,-4.2), (4.2,9.3,4.2), .055); S.cyl((0,-.2,0), (0,1.4,0), 3.7, 'brick', rd=.04, disp=lambda x, y, z: groove(np.arctan2(x, z)*3.7, y, .25, .12, .03, .02)); S.cyl((0,1.35,0), (0,1.5,0), 3.82, 'cimb2', rd=.03); S.cyl((0,1.4,0), (0,5.2,0), 3.35, 'gaz', rd=.05, disp=lambda x, y, z: .02*(np.abs((np.arctan2(x, z)*3.82) % 1-.5) > .47)+.02*(np.abs((y/.95) % 1-.5) > .47)); S.ell((0,5.15,0), (3.3,.75,3.3), 'gaz'); [S.tor((0,y,0), 3.37, .06, 'fonte') for y in (3.3,5.15)]
+    S = Sculpt((-4.2,-.3,-4.2), (4.2,9.3,4.2), .055); m, d = paroi(fam); S.cyl((0,-.2,0), (0,1.4,0), 3.7, m, rd=.04, disp=d); S.cyl((0,1.35,0), (0,1.5,0), 3.82, 'cimb2', rd=.03); S.cyl((0,1.4,0), (0,5.2,0), 3.35, 'gaz', rd=.05, disp=lambda x, y, z: .02*(np.abs((np.arctan2(x, z)*3.82) % 1-.5) > .47)+.02*(np.abs((y/.95) % 1-.5) > .47)); S.ell((0,5.15,0), (3.3,.75,3.3), 'gaz'); [S.tor((0,y,0), 3.37, .06, 'fonte') for y in (3.3,5.15)]
     n = 10; P = lambda i, y: A((np.sin(i*2*np.pi/n)*3.82,y,np.cos(i*2*np.pi/n)*3.82)); [S.cap(P(i, 1.4), P(i, 8.9), .1, 'fonte') for i in range(n)]; [S.cap(P(i, y), P(i+1, y), .06, 'fonte') for i in range(n) for y in (5.1,8.75)]; [S.cap(P(i, 5.1), P(i+1, 8.75), .03, 'fonte') for i in range(n)]; fin(S, name, None, (4200, 900, 220), 1024, span=None)
-def fontaine(name):
-    S = Sculpt((-2.1,-.2,-2.1), (2.1,3.7,2.1), .03); oct_ = lambda r: lambda x, z: np.maximum(np.maximum(np.abs(x), np.abs(z)), (np.abs(x)+np.abs(z))*.7071)-r
-    S.put(lambda x, y, z: np.maximum(np.maximum(oct_(1.95)(x, z), -np.maximum(oct_(1.62)(x, z), .2-y)), np.maximum(y-.62, -y)), (-2,0,-2), (2,.65,2), 'stone', disp=grain(.2, .01)); S.cyl((0,.2,0), (0,.46,0), 1.66, 'eau', rd=.01); S.box((0,.9,0), (.42,.85,.42), 'stone2', r=.04); S.box((0,1.8,0), (.52,.09,.52), 'stone', r=.03); S.cyl((0,1.85,0), (0,2.6,0), .2, 'stone2', r2=.14); S.cyl((0,2.5,0), (0,2.75,0), .3, 'stone2', r2=.85, rd=.03); S.cyl((0,2.7,0), (0,2.8,0), .72, 'eau', rd=.01); S.cap((0,2.7,0), (0,3.25,0), .1, 'stone'); S.ell((0,3.35,0), (.17,.22,.17), 'stone2')
+def fontaine(name, fam):
+    m, d = paroi(fam); S = Sculpt((-2.1,-.2,-2.1), (2.1,3.7,2.1), .03); oct_ = lambda r: lambda x, z: np.maximum(np.maximum(np.abs(x), np.abs(z)), (np.abs(x)+np.abs(z))*.7071)-r
+    S.put(lambda x, y, z: np.maximum(np.maximum(oct_(1.95)(x, z), -np.maximum(oct_(1.62)(x, z), .2-y)), np.maximum(y-.62, -y)), (-2,0,-2), (2,.65,2), m, disp=d); S.cyl((0,.2,0), (0,.46,0), 1.66, 'eau', rd=.01); S.box((0,.9,0), (.42,.85,.42), m, r=.04, disp=d); S.box((0,1.8,0), (.52,.09,.52), 'stone', r=.03); S.cyl((0,1.85,0), (0,2.6,0), .2, 'stone2', r2=.14); S.cyl((0,2.5,0), (0,2.75,0), .3, 'stone2', r2=.85, rd=.03); S.cyl((0,2.7,0), (0,2.8,0), .72, 'eau', rd=.01); S.cap((0,2.7,0), (0,3.25,0), .1, 'stone'); S.ell((0,3.35,0), (.17,.22,.17), 'stone2')
     [S.tube([(np.sin(a)*.42,1.35,np.cos(a)*.42),(np.sin(a)*.75,1.35,np.cos(a)*.75),(np.sin(a)*.8,1.25,np.cos(a)*.8)], .035, 'fonte') for a in np.arange(4)*1.5708]; fin(S, name, None, (2000, 420, 110), 512, span=None)
 
 # ---------------------------------------------------------------- dépôts ; longueur selon z, comme les murets
@@ -208,12 +208,12 @@ def enseigne(name, txt, cat):
     for n_, o, a_, b in ((A((0,0,1.)),A((0,0,.04)),A((1.8,0,0)),A((0,.225,0))), (A((0,1.,0)),A((0,.225,0)),A((1.8,0,0)),A((0,0,-.04))), (A((0,-1.,0)),A((0,-.225,0)),A((1.8,0,0)),A((0,0,.04))), (A((1.,0,0)),A((1.8,0,0)),A((0,0,-.04)),A((0,.225,0))), (A((-1.,0,0)),A((-1.8,0,0)),A((0,0,.04)),A((0,.225,0)))):
         i = len(P)*1; P += [o-a_-b, o+a_-b, o+a_+b, o-a_+b]; N += [n_]*4; U += [(0,1),(1,1),(1,0),(0,0)] if n_[2] else [(.002,.5)]*4; F += [(i,i+1,i+2),(i,i+2,i+3)]
     write(name, [(A(P), A(N), A(U), np.ones((len(P),4)), np.tile(A((0,0,255)), (len(P),1)), A(F))], 1)
-JOBS = {'gable_flat0':(bout_plat,0), 'gable_flat1':(bout_plat,1), 'balcony':(balcon,), 'dormer':(lucarne,), 'pediment':(fronton,), 'cupola':(clocheton,), 'vent':(lanterneau,), 'flue':(tuyau,), 'sawbench':(scie,), 'furnace':(fourneau,), 'silo':(silo,), 'gasometer':(gazometre,), 'fountain':(fontaine,), 'castings':(moulages,), 'corner_conc':(corner,'cimb')}
+JOBS = {'gable_flat0':(bout_plat,0), 'gable_flat1':(bout_plat,1), 'balcony':(balcon,), 'dormer':(lucarne,), 'pediment':(fronton,), 'cupola':(clocheton,), 'vent':(lanterneau,), 'flue':(tuyau,), 'sawbench':(scie,), **{f'{n}_{s}':(f, s) for n, f, l in (('furnace',fourneau,('brick','stone','conc')), ('silo',silo,('conc','brick','iron','wood')), ('gasometer',gazometre,('brick','stone','conc')), ('fountain',fontaine,('stone','brick','conc'))) for s in l}, 'castings':(moulages,), 'corner_conc':(corner,'cimb')}
 for n, c, f in (('awning',2,store), ('logs',2,pile_bois), ('planks',2,pile_planches), ('coal',2,tas_charbon), ('stall',2,etal)): variants(JOBS, n, c, f)
 for st in range(2):
     for n, c, f in (('shop',3,vitrine), ('shopdoor',1,entree), ('gate',2,portail), ('open',2,poteaux), ('cbay',2,verriere), ('roof_flat',2,terrasse), ('roof_shed',2,shed), ('roof_mans',2-st,mansarde)): variants(JOBS, f'{n}{st}', c, f, st)
     for s in ('plaster','stone','brick'): JOBS[f'gable_mans_{s}{st}'] = (bout_mansarde, s, st)
-    for s in ('plaster','stone','brick','conc'): variants(JOBS, f'tall_{s}{st}', 2 if st else 1, mur, 'tall', s, st)
+    for s in ('plaster','stone','brick','conc','iron'): variants(JOBS, f'tall_{s}{st}', 2 if st else 1, mur, 'tall', s, st)
     for s in ('half','conc'):
         JOBS[f'gable_{s}{st}'] = (pignon, s, st); variants(JOBS, f'window_{s}{st}', 2 if st or s == 'half' else 1, mur, 'window', s, st); variants(JOBS, f'door_{s}{st}', 1, mur, 'door', s, st)
     for s in ('brick','conc'): JOBS[f'gable_shed_{s}{st}'] = (bout_shed, s, -1, st); JOBS[f'gable_shed_{s}w{st}'] = (bout_shed, s, 1, st)

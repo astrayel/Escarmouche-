@@ -36,7 +36,7 @@ fn terrain(p: &Part) -> MapData {
             "road" => { let l = dist(n[0], n[1], n[2], n[3]).max(1); for i in 0..=l * 2 { let (x, y) = (n[0] + (n[2] - n[0]) * i / l / 2, n[1] + (n[3] - n[1]) * i / l / 2); for a in -2..3 { for b in -2..3 { soil(&mut m, x + a, y + b, g::ROAD); } } } }
             "zone" => m.zones.push(ZoneDef { k: 0, x: n[0] * 100, y: n[1] * 100 }),
             // maison : x, z, quarts de tour, longueur, étages
-            "house" => assert!(Put { k: o::HOUSE as i32, x: n[0] * 100, y: n[1] * 100, rot: (at(2, 0) * 16384) as u16, v: (at(3, 4) | at(4, 2) << 4) as u8, w: (m.objs.len() % 5) as u8 }.add(&mut m), "pose impossible : {q}"),
+            "house" => assert!(Put { k: o::HOUSE as i32, x: n[0] * 100, y: n[1] * 100, rot: (at(2, 0) * 16384) as u16, v: (at(3, 4) | at(4, 2) << 4) as u32, w: (m.objs.len() % 5) as u32 }.add(&mut m), "pose impossible : {q}"),
             k => { let k = match k { "wire" => o::WIRE, "sandbag" => o::SANDBAG, "wall" => o::WALL, "hedgehog" => o::HEDGEHOG, _ => panic!("décor inconnu : {q}") }; let (dx, dy) = (n[2] - n[0], n[3] - n[1]); let l = (dist(dx * 100, dy * 100, 0, 0) / 200).max(1); for i in 0..=l { Put { k: k as i32, x: n[0] * 100 + dx * 100 * i / l, y: n[1] * 100 + dy * 100 * i / l, rot: heading(dx, dy), v: 0, w: 0 }.add(&mut m); } }
         }
     }

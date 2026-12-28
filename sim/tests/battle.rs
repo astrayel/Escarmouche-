@@ -115,7 +115,7 @@ fn site(k: u8, v: u8, w: u8) -> World { let mut m = flat(); m.objs.push(Obj { k,
     let mut w = World::new(setup(2, 0, 100, 0, 5), flat()); let p = w.players[0].pop; w.begun = 0; w.apply(0, Cmd::Recruit { kind: 0, n: 1 }); assert_eq!(w.players[0].pop, p, "armée fixe");
 }
 /// Une ligne de murs nord-sud à x = 64 m, de `rows` assises.
-fn walled(rows: u8) -> World { let mut m = flat(); for i in 0..63 { sim::edit::Put { k: o::WALL as i32, x: 6450, y: 200 + i * 200, rot: 0, v: 0, w: rows - 1 }.add(&mut m); } World::new(Setup { fog: false, ..setup(2, 0, 0, 0, 5) }, m) }
+fn walled(rows: u8) -> World { let mut m = flat(); for i in 0..63 { sim::edit::Put { k: o::WALL as i32, x: 6450, y: 200 + i * 200, rot: 0, v: 0, w: rows as u32 - 1 }.add(&mut m); } World::new(Setup { fog: false, ..setup(2, 0, 0, 0, 5) }, m) }
 #[test] fn murs_empiles() {
     let pass = |w: &mut World, cl| { w.nav.flows.clear(); let t = w.tick; w.nav.reachable(cl, 50 * M, 64 * M, 80 * M, 64 * M, t) };
     for (rows, foot, track, eye) in [(1, true, true, true), (2, false, true, false), (4, false, true, false), (5, false, false, false)] { let mut w = walled(rows); assert_eq!((pass(&mut w, 0), pass(&mut w, 3), w.los(60 * M, 64 * M, 150, 70 * M, 64 * M, 150, [0; 2])), (foot, track, eye), "{rows} assises"); }

@@ -1,10 +1,10 @@
 //! Pose d'objets dans l'éditeur. L'aperçu et la pose partagent les mêmes règles.
-use crate::{build::{area, snug}, fx::*, map::*, mapgen::quarter_fits, plan::Plan, quarter};
+use crate::{build::{area, snug}, fx::*, look::*, map::*, mapgen::quarter_fits, plan::Plan, quarter};
 /// Genres propres à l'éditeur, au-delà de ceux de `map::o` : zones 100 à 102, départ, quartier `v`.
 pub mod kind { pub const ZONE: i32 = 100; pub const START: i32 = 110; pub const QUARTER: i32 = 120; }
-/// Demande de pose, en cm. `v` et `w` comme dans `Obj` ; pour `o::PLAN`, `v` est la nature du monument ; pour un quartier, `w` est la graine ; pour ce qui s'empile, `v` = 1 au-dessus de l'existant et `w` compte les assises en plus.
+/// Demande de pose, en cm. `v` et `w` comme dans `Obj` ; pour `o::PLAN`, `v` est la nature du monument ; pour un quartier, `w` est la graine ; pour ce qui s'empile, `v` = 1 au-dessus de l'existant et `w` compte les assises en plus. Pour un bâtiment, au-delà de l'octet bas, réglages propres (0 : aucun) : `v` porte les étages << 8, `w` le matériau + 1 << 8, le toit + 1 << 16 et les cheminées + 1 << 24.
 #[derive(Clone, Copy, Debug)]
-pub struct Put { pub k: i32, pub x: i32, pub y: i32, pub rot: u16, pub v: u8, pub w: u8 }
+pub struct Put { pub k: i32, pub x: i32, pub y: i32, pub rot: u16, pub v: u32, pub w: u32 }
 /// Assez proches pour se toucher, hors emprises réelles.
 fn near(a: &Obj, b: &Obj) -> bool { (a.x - b.x).abs() < 6000 && (a.y - b.y).abs() < 6000 }
 const APRON: f32 = 8.0; // raccord du terrain autour d'un monument, en mètres
@@ -19,14 +19,15 @@ impl Put {
     pub fn turn(&self) -> u8 { (self.rot.wrapping_add(8192) >> 14) as u8 }
     fn obj(&self) -> (Obj, Option<Plan>) {
         let k = self.k as u8; let cap = if o::built(k) { self.rot } else { self.turn() as u16 * 16384 }; let (x, y) = if square(cap) { (self.x / 100 * 100, self.y / 100 * 100) } else { (self.x, self.y) };
-        if k == o::PLAN { let (x, y) = (self.x / 100 * 100, self.y / 100 * 100); let p = Plan::special(self.v, x, y, self.rot); let (v, w) = p.half(); return (Obj { k, x, y, rot: 0, v, w }, Some(p)); }
-        (if o::built(k) { Obj { k, x, y, rot: cap, v: self.v, w: self.w } } else { Obj { k, x: self.x, y: self.y, rot: if k == o::BRIDGE { cap } else { self.rot }, v: self.v, w: self.w } }, None)
+        if k == o::PLAN { let (x, y) = (self.x / 100 * 100, self.y / 100 * 100); let p = Plan::special(self.v as u8, x, y, self.rot); let (v, w) = p.half(); return (Obj { k, x, y, rot: 0, v, w }, Some(p)); }
+        (if o::built(k) { Obj { k, x, y, rot: cap, v: self.v as u8, w: self.w as u8 } } else { Obj { k, x: self.x, y: self.y, rot: if k == o::BRIDGE { cap } else { self.rot }, v: self.v as u8, w: self.w as u8 } }, None)
     }
     /// La pose est-elle possible ?
     pub fn fits(&self, m: &MapData) -> bool {
         let (x, y) = (self.x, self.y); if x < 200 || y < 200 || x > m.w * 100 - 200 || y > m.h * 100 - 200 || m.objs.len() > 50000 { return false; }
         match self.k { kind::QUARTER => return quarter_fits(m, self.v as usize, x / 100, y / 100, self.turn()), kind::START => return true, kind::ZONE.. => return m.zones.len() < 24, _ => {} }
-        let (b, p) = self.obj(); if !o::built(b.k) && b.k != o::BRIDGE { return b.k > o::HOUSE || (o::tall(b.k) == 0 || courses(m, x, y).count() + (self.w as usize) < o::ROWS) && !m.objs.iter().any(|q| q.k < o::HOUSE && !(self.v == 1 && o::tall(b.k) > 0 && o::tall(q.k) > 0 && (q.x, q.y) == (x, y)) && (q.x - x).abs() < 70 && (q.y - y).abs() < 70 || under(m, q, x, y)); }
+        let (b, p) = self.obj(); if o::WHEELS.contains(&b.k) { return [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|d| m.hv(x / 100 + d.0, y / 100 + d.1) <= WATER - 25) && !m.objs.iter().any(|q| o::WHEELS.contains(&q.k) && (q.x - x).abs() < 400 && (q.y - y).abs() < 400 || under(m, q, x, y)); }
+        if !o::built(b.k) && b.k != o::BRIDGE { return b.k > o::HOUSE || (o::tall(b.k) == 0 || courses(m, x, y).count() + (self.w as usize) < o::ROWS) && !m.objs.iter().any(|q| q.k < o::HOUSE && !(self.v == 1 && o::tall(b.k) > 0 && o::tall(q.k) > 0 && (q.x, q.y) == (x, y)) && (q.x - x).abs() < 70 && (q.y - y).abs() < 70 || under(m, q, x, y)); }
         let a = area(&b); let f = a.foot(); let cells = || p.as_ref().map_or_else(|| a.cells(), Plan::cells);
         if let Some(p) = &p { if f[0] < 2 || f[1] < 2 || f[2] > m.w - 2 || f[3] > m.h - 2 || m.plans.len() > 3990 || p.cells().iter().any(|c| matches!(m.ground[(c.1 * m.w + c.0) as usize], g::DEEP | g::FORD)) || m.starts.iter().any(|s| p.has(s.0, s.1)) || m.zones.iter().any(|z| p.has(z.x, z.y)) { return false; } }
         !m.objs.iter().filter(|q| o::built(q.k) || q.k == o::BRIDGE && b.k != o::BRIDGE).filter(|q| p.is_some() || q.k == o::PLAN || near(&b, q)).any(|q| { let r = plan(m, q); a.hits(&area(q)) && (p.is_none() && r.is_none() || cells().iter().any(|c| covers(q, r, c.0 * 100 + 50, c.1 * 100 + 50))) })
@@ -52,6 +53,7 @@ impl Put {
             kind::START => { if m.starts.len() >= 8 { m.starts.remove(0); } m.starts.push((x, y)); return true; }
             kind::ZONE.. => { m.zones.push(ZoneDef { k: (self.k - kind::ZONE) as u8, x, y }); return true; } _ => {} }
         let (b, p) = self.obj(); if o::tall(b.k) > 0 { for i in 0..=self.w { m.objs.push(Obj { v: (self.v == 1 || i > 0) as u8, w: 0, ..b.clone() }); } return true; } if !o::built(b.k) { m.objs.push(b); return true; }
+        let l = Look { floors: ((self.v >> 8) as u8).min(FLOORS), skin: ((self.w >> 8) as u8).wrapping_sub(1), roof: ((self.w >> 16) as u8).wrapping_sub(1), flue: ((self.w >> 24) as u8).wrapping_sub(1), ..PLAIN.clone() }; m.looks.remove(&(b.x, b.y)); if l != PLAIN { m.looks.insert((b.x, b.y), l); }
         let a = area(&b); let f = a.foot(); let h = m.hv(b.x / 100, b.y / 100); m.objs.retain(|q| o::built(q.k) || q.k == o::BRIDGE || !covers(&b, p.as_ref(), q.x, q.y));
         let Some(mut p) = p else { // le sol des voisins mitoyens ne bouge pas
             let (a, near): (_, Vec<_>) = (a.grow(M * 3 / 2), m.objs.iter().filter(|q| o::built(q.k)).map(|q| area(q).grow(M / 2)).filter(|g| g.hits(&a.grow(M * 3 / 2))).collect());
@@ -67,7 +69,7 @@ impl Put {
 #[cfg(test)]
 mod t {
     use super::*; use crate::{plan::kind::BASILICA, world::*};
-    fn at(k: u8, x: i32, y: i32, rot: u16, v: u8) -> Put { Put { k: k as i32, x: x * 100, y: y * 100, rot, v, w: 4 } }
+    fn at(k: u8, x: i32, y: i32, rot: u16, v: u8) -> Put { Put { k: k as i32, x: x * 100, y: y * 100, rot, v: v as u32, w: 4 } }
     #[test] fn basilique_posee() {
         for rot in [0u16, 5000, 16384, 41000] {
             let mut m = MapData::blank("b", 192, 192); for (i, h) in m.height.iter_mut().enumerate() { *h = (i % 193) as i16; } m.objs.push(Obj { k: 0, x: 9600, y: 9700, rot: 0, v: 0, w: 0 }); let b = at(o::PLAN, 96, 96, rot, BASILICA);
@@ -108,5 +110,9 @@ mod t {
     #[test] fn mitoyens_en_pente() { let mut m = MapData::blank("p", 128, 128); for (i, h) in m.height.iter_mut().enumerate() { *h = (i % 129) as i16 * 10; } for x in [64, 74] { assert!(at(o::HOUSE, x, 64, 0, 5 | 2 << 4).add(&mut m)); } assert!((61..=67).all(|y| (59..=69).all(|x| m.hv(x, y) == 640)) && m.hv(74, 64) == 740); }
     #[test] fn regles() {
         let mut m = MapData::blank("r", 128, 128); assert!(at(o::HOUSE, 64, 64, 0, 5 | 2 << 4).add(&mut m)); assert!(!at(o::HOUSE, 72, 64, 0, 5).fits(&m)); assert!(at(o::HOUSE, 72, 64, 16384, 5).fits(&m), "tournée, elle tient"); assert!(!at(o::WIRE, 64, 64, 0, 0).fits(&m)); assert!(!at(o::BRIDGE, 64, 70, 16384, 3).fits(&m)); assert!(at(o::BRIDGE, 64, 100, 0, 3).add(&mut m) && !at(o::HOUSE, 69, 100, 0, 3).fits(&m)); assert!(under(&m, &m.objs[0], 6800, 6400) && !under(&m, &m.objs[0], 7000, 6400));
+    }
+    #[test] fn roues_a_eau() {
+        let mut m = MapData::blank("e", 128, 128); let w = |x| at(o::WHEEL, x, 64, 5000, 0); assert!(!w(64).fits(&m), "à sec"); for y in 0..=128 { for x in 60..80 { m.height[y * 129 + x] = -260; } }
+        assert!(w(66).add(&mut m) && !w(68).fits(&m) && w(72).fits(&m) && !w(60).fits(&m)); let q = MapData::from_bytes(&m.to_bytes()).unwrap(); let w = World::new(Setup { mode: 0, players: vec![], size: 0, fog: false, res: [0, 0], seed: 1, minutes: 0, deploy: false, share: 0 }, q); assert_eq!((w.props.len(), w.props[0].k, w.props[0].rot), (1, o::WHEEL, 5000));
     }
 }
