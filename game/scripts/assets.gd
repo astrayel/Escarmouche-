@@ -109,7 +109,7 @@ static func _add(core: Object, root: Node, n: String, ms: Array, d: Array, mat: 
 	var mms: Array[MultiMeshInstance3D] = []
 	for l in ms.size():
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms[l]
-		var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.custom_aabb = AABB(Vector3(-100, -50, -100), Vector3(2504, 250, 2504)); i.name = "%s_%d" % [n, l]; mms.append(i)
+		var i := MultiMeshInstance3D.new(); i.multimesh = mm; i.custom_aabb = AABB(Vector3(-100, -50, -100), Vector3(2600, 300, 2600)); i.name = "%s_%d" % [n, l]; mms.append(i)
 		var m: ShaderMaterial = mat.call(l)
 		if overlay: m.render_priority = overlay
 		i.material_override = m; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if overlay or n in ["mine", "chunk_d", "chunk_b"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON

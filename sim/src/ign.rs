@@ -5,10 +5,10 @@ use serde_json::{json, Map, Value};
 pub const CREDIT: &str = "IGN BD TOPO, LiDAR HD (Licence Ouverte 2.0)";
 /// Chemins des requêtes (service : `ign` dans options.json) pour un carré de demi-côté `r` mètres ; `Null` hors de France. Les listes se lisent page par page, tant qu'une page est pleine.
 pub fn plan(lat: f64, lon: f64, r: f64) -> Value {
-    if !((41.3..51.2).contains(&lat) && (-5.3..9.7).contains(&lon)) { return Value::Null; } let (x, y) = l93(lat, lon); let (x, y, r) = (x.round(), y.round(), r.ceil() + 24.0); let b = format!("{},{},{},{}", x - r, y - r, x + r, y + r); let n = (r * 2.0) as i64;
+    if !((41.3..51.2).contains(&lat) && (-5.3..9.7).contains(&lon)) { return Value::Null; } let (x, y) = l93(lat, lon); let (x, y, r) = (x.round(), y.round(), r.ceil() + 24.0); let b = format!("{},{},{},{}", x - r, y - r, x + r, y + r); let n = (r * 2.0) as i64; let pages = |k: f64| (k * (r / 580.0).powi(2)).ceil().max(k) as i32;
     let v = |t: &str, m: i32| (0..m).map(|i| format!("/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=BDTOPO_V3:{t}&SRSNAME=CRS:84&BBOX={b},EPSG:2154&OUTPUTFORMAT=application/json&SORTBY=cleabs&COUNT=1000&STARTINDEX={}", i * 1000)).collect::<Vec<_>>();
     let g = |l: &str| format!("/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS={l}&STYLES=&CRS=EPSG:2154&BBOX={b}&WIDTH={n}&HEIGHT={n}&FORMAT=image/x-bil;bits=32");
-    json!({"x": x - r, "y": y + r, "n": n, "bati": v("batiment", 5), "routes": v("troncon_de_route", 2), "sol": g("IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93"), "sol2": g("ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES"), "sursol": g("IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93")})
+    json!({"x": x - r, "y": y + r, "n": n, "bati": v("batiment", pages(5.0)), "routes": v("troncon_de_route", pages(2.0)), "sol": g("IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93"), "sol2": g("ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES"), "sursol": g("IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93")})
 }
 // Lambert 93 (EPSG:2154) : conique conforme sur l'ellipsoïde GRS80.
 const N: f64 = 0.725_607_765_053_267; const C: f64 = 11_754_255.426_096; const X: f64 = 700_000.0; const Y: f64 = 12_655_612.049_876; const E: f64 = 0.081_819_191_042_816;

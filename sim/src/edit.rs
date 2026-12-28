@@ -1,5 +1,5 @@
 //! Pose d'objets dans l'éditeur. L'aperçu et la pose partagent les mêmes règles.
-use crate::{build::{foot, snug}, fx::*, map::*, mapgen::quarter_fits, plan::Plan, quarter};
+use crate::{build::{foot, snug}, fx::*, map::*, mapgen::{grade, quarter_fits}, plan::Plan, quarter};
 /// Genres propres à l'éditeur, au-delà de ceux de `map::o` : zones 100 à 102, départ, quartier `v`.
 pub mod kind { pub const ZONE: i32 = 100; pub const START: i32 = 110; pub const QUARTER: i32 = 120; }
 /// Demande de pose, en cm. `v` et `w` comme dans `Obj` ; pour `o::PLAN`, `v` est la nature du monument ; pour un quartier, `w` est la graine.
@@ -22,8 +22,8 @@ impl Put {
     }
     /// La pose est-elle possible ?
     pub fn fits(&self, m: &MapData) -> bool {
-        let (x, y) = (self.x, self.y); if x < 200 || y < 200 || x > m.w * 100 - 200 || y > m.h * 100 - 200 || m.objs.len() > 50000 { return false; }
-        match self.k { kind::QUARTER => return quarter_fits(m, self.v as usize, x / 100, y / 100, self.turn()), kind::START => return true, kind::ZONE.. => return m.zones.len() < 24, _ => {} }
+        let (x, y) = (self.x, self.y); if x < 200 || y < 200 || x > m.w * 100 - 200 || y > m.h * 100 - 200 || m.objs.len() > OBJS - 5000 { return false; }
+        match self.k { kind::QUARTER => return quarter_fits(m, self.v as usize, x / 100, y / 100, self.turn()), kind::START => return true, kind::ZONE.. => return m.zones.len() < 72, _ => {} }
         let (b, p) = self.obj(); if !o::built(b.k) && b.k != o::BRIDGE { return b.k > o::HOUSE || !m.objs.iter().any(|q| q.k < o::HOUSE && (q.x - x).abs() < 70 && (q.y - y).abs() < 70 || under(m, q, x, y)); }
         let f = area(&b); let cells = || -> Vec<(i32, i32)> { p.as_ref().map_or_else(|| (f[1]..f[3]).flat_map(|y| (f[0]..f[2]).map(move |x| (x, y))).collect(), Plan::cells) };
         if let Some(p) = &p { if f[0] < 2 || f[1] < 2 || f[2] > m.w - 2 || f[3] > m.h - 2 || m.plans.len() > 3990 || p.cells().iter().any(|c| matches!(m.ground[(c.1 * m.w + c.0) as usize], g::DEEP | g::FORD)) || m.starts.iter().any(|s| p.has(s.0, s.1)) || m.zones.iter().any(|z| p.has(z.x, z.y)) { return false; } }
@@ -39,7 +39,7 @@ impl Put {
     pub fn add(&self, m: &mut MapData) -> bool {
         if !self.fits(m) { return false; } let (x, y) = (self.x, self.y);
         match self.k {
-            kind::QUARTER => { let mut occ = vec![false; m.ground.len()]; quarter::lay(m, &mut occ, &mut Rng(self.w as u64), self.v as usize, (x / 100, y / 100), 0.0, self.turn()); return true; }
+            kind::QUARTER => { let mut occ = vec![false; m.ground.len()]; quarter::level(m, self.v as usize, (x / 100, y / 100), self.turn(), i32::MAX); quarter::lay(m, &mut occ, &mut Rng(self.w as u64), self.v as usize, (x / 100, y / 100), 0.0, self.turn()); return true; }
             kind::START => { if m.starts.len() >= 8 { m.starts.remove(0); } m.starts.push((x, y)); return true; }
             kind::ZONE.. => { m.zones.push(ZoneDef { k: (self.k - kind::ZONE) as u8, x, y }); return true; } _ => {} }
         let (b, p) = self.obj(); if !o::built(b.k) { m.objs.push(b); return true; }
@@ -55,6 +55,30 @@ impl Put {
         for (x, y) in p.cells() { m.ground[(y * m.w + x) as usize] = g::COBBLE; } m.add_plan(p); true
     }
 }
+// ---------------------------------------------------------------- routes
+/// Aucun bâtiment sur la chaussée ni ses abords.
+pub fn road_fits(m: &MapData, r: &Road) -> bool {
+    let e = r.edge() + 0.3; let l = r.line(0.5); if m.roads.len() > 7900 || l.iter().any(|p| p.0 < 0.0 || p.1 < 0.0 || p.0 > m.w as f32 || p.1 > m.h as f32) { return false; }
+    let b = l.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p.0 - e), b[1].min(p.1 - e), b[2].max(p.0 + e), b[3].max(p.1 + e)]);
+    !m.objs.iter().filter(|q| o::built(q.k)).any(|q| { let f = area(q).map(|v| v as f32); let p = plan(m, q); f[0] < b[2] && b[0] < f[2] && f[1] < b[3] && b[1] < f[3] && l.iter().any(|c| (c.0 - c.0.clamp(f[0], f[2])).hypot(c.1 - c.1.clamp(f[1], f[3])) < e && p.is_none_or(|p| (0..12).any(|a| { let t = a as f32 * 0.5236; p.has(((c.0 + e * t.cos()) * 100.0) as i32, ((c.1 + e * t.sin()) * 100.0) as i32) }))) })
+}
+/// Trace une route : terrain nivelé sauf sous les bâtiments, végétation et mobilier écartés de la chaussée.
+pub fn road(m: &mut MapData, k: u8, half: f32, kerb: bool, pts: &[(f32, f32)]) -> bool {
+    let Some(r) = Road::draw(k, half, kerb, pts).filter(|r| road_fits(m, r)) else { return false }; let l = r.line(0.5); let w = m.w + 1;
+    let kept: Vec<(usize, i16)> = m.objs.iter().filter(|q| o::built(q.k)).map(area).flat_map(|f| (f[1]..=f[3]).flat_map(move |j| (f[0]..=f[2]).map(move |i| (i, j)))).filter(|c| c.0 >= 0 && c.1 >= 0 && c.0 < w && c.1 <= m.h).map(|c| { let i = (c.1 * w + c.0) as usize; (i, m.height[i]) }).collect();
+    grade(m, &l, r.edge() - 1.0, true); for (i, h) in kept { m.height[i] = h; }
+    let mut on = std::collections::HashSet::new(); let e = r.edge(); for p in &l { for y in (p.1 - e) as i32..=(p.1 + e) as i32 { for x in (p.0 - e) as i32..=(p.0 + e) as i32 { if (x as f32 + 0.5 - p.0).hypot(y as f32 + 0.5 - p.1) < half + 0.7 { on.insert((x, y)); } } } }
+    m.objs.retain(|q| o::built(q.k) || matches!(q.k, o::BRIDGE | o::RAIL) || !on.contains(&(q.x / 100, q.y / 100))); m.pave(r);
+    let b = l.iter().fold([i32::MAX, i32::MAX, 0, 0], |b, p| [b[0].min(p.0 as i32), b[1].min(p.1 as i32), b[2].max(p.0 as i32), b[3].max(p.1 as i32)]); m.roll(b[0] - 9, b[1] - 9, b[2] + 9, b[3] + 9); true
+}
+/// Point le plus proche sur l'axe d'une route, à moins de `r` mètres.
+pub fn road_near(m: &MapData, x: f32, y: f32, r: f32) -> Option<(f32, f32)> { let d = |p: &(f32, f32)| (p.0 - x).hypot(p.1 - y); m.roads.iter().filter(|q| q.pts.iter().any(|p| d(&(p.0 as f32 / 100.0, p.1 as f32 / 100.0)) < r + 12.0)).flat_map(|q| q.line(1.0)).filter(|p| d(p) < r).min_by(|a, b| d(a).total_cmp(&d(b))) }
+/// Efface les routes à moins de `r` mètres ; leur sol redevient de l'herbe, sauf sous les routes voisines.
+pub fn unroad(m: &mut MapData, x: f32, y: f32, r: f32) {
+    let far = |a: f32, b: f32| (a - x).hypot(b - y) > r; let gone: Vec<(f32, f32, f32)> = m.roads.iter().filter(|q| q.pts.iter().any(|p| !{ let (a, b) = (p.0 as f32 / 100.0, p.1 as f32 / 100.0); (a - x).hypot(b - y) > r + 12.0 })).flat_map(|q| { let e = q.edge(); q.line(0.5).into_iter().filter(|p| !far(p.0, p.1)).map(move |p| (p.0, p.1, e)) }).collect(); if gone.is_empty() { return; }
+    for (a, b, e) in gone { for j in (b - e) as i32..=(b + e) as i32 { for i in (a - e) as i32..=(a + e) as i32 { if i >= 0 && j >= 0 && i < m.w && j < m.h && (i as f32 + 0.5 - a).hypot(j as f32 + 0.5 - b) < e { let c = &mut m.ground[(j * m.w + i) as usize]; if g::hard(*c) { *c = g::GRASS; } } } } }
+    m.cut_roads(far); let (near, rest): (Vec<Road>, Vec<Road>) = std::mem::take(&mut m.roads).into_iter().partition(|q| q.pts.iter().any(|p| (p.0 as f32 / 100.0 - x).hypot(p.1 as f32 / 100.0 - y) < r + 20.0)); m.roads = rest; for q in near { m.pave(q); }
+}
 #[cfg(test)]
 mod t {
     use super::*; use crate::{plan::kind::BASILICA, world::*};
@@ -67,6 +91,13 @@ mod t {
         }
         // de biais, l'angle libre du rectangle englobant reste constructible
         let mut m = MapData::blank("b", 192, 192); assert!(at(o::PLAN, 96, 96, 8192, BASILICA).add(&mut m)); assert_eq!(at(o::HOUSE, 126, 126, 0, 3 | 1 << 4).fits(&m), !m.plans[0].has(12600, 12600)); assert_ne!(at(o::HOUSE, 126, 126, 0, 3).fits(&m), at(o::HOUSE, 126, 66, 0, 3).fits(&m));
+    }
+    #[test] fn routes() {
+        let mut m = MapData::blank("r", 192, 192); for (i, h) in m.height.iter_mut().enumerate() { *h = ((i % 193) as f32 / 9.0).sin().mul_add(150.0, 200.0) as i16; } for x in [50, 90] { m.objs.push(Obj { k: 0, x: x * 100, y: 9600, rot: 0, v: 0, w: 0 }); } let l = [(20.0, 96.0), (100.0, 96.0), (170.0, 120.0)];
+        assert!(road(&mut m, 0, 3.0, true, &l)); assert_eq!(m.roads.len(), 1); let soil = |m: &MapData, x: i32, y: i32| m.ground[(y * 192 + x) as usize]; assert_eq!((soil(&m, 60, 96), soil(&m, 60, 99), soil(&m, 60, 103)), (g::TAR, g::COBBLE, g::GRASS)); assert_eq!(m.objs.len(), 0, "arbres écartés"); assert!((30..160).all(|x| (m.hv(x, 96) - m.hv(x + 1, 96)).abs() <= 40), "pente");
+        let q = road_near(&m, 60.0, 99.0, 6.0).unwrap(); assert!((q.1 - 96.0).abs() < 0.6); assert!(road_near(&m, 60.0, 140.0, 6.0).is_none()); assert!(MapData::from_bytes(&m.to_bytes()).unwrap().roads == m.roads);
+        assert!(at(o::HOUSE, 64, 40, 0, 5 | 2 << 4).add(&mut m)); let n = m.roads.len(); assert!(!road(&mut m, 2, 2.5, false, &[(64.0, 20.0), (64.0, 60.0)]), "maison sur le tracé"); assert_eq!(m.roads.len(), n);
+        unroad(&mut m, 60.0, 96.0, 10.0); assert_eq!((m.roads.len(), soil(&m, 60, 96), soil(&m, 90, 96)), (2, g::GRASS, g::TAR)); assert!(m.roads.iter().all(|r| r.line(1.0).iter().all(|p| (p.0 - 60.0).hypot(p.1 - 96.0) > 9.0)));
     }
     #[test] fn collage() {
         let h = |x, y, rot| at(o::HOUSE, x, y, rot, 5 | 2 << 4); let mut m = MapData::blank("c", 128, 128); assert!(h(64, 64, 0).add(&mut m)); // emprise [59, 61, 69, 67]

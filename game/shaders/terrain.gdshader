@@ -10,8 +10,8 @@ uniform vec4 zone = vec4(0.0); // zone de déploiement : x, z, rayon maximal
 uniform float edge[64]; // étendue par cap
 varying vec3 wpos;
 varying vec3 wn;
-// herbe, sec, boue, route, gué, fond, roche, champ, pavé, sable, marais, sentier -> couche ; échelle par couche
-const int LAYER[12] = int[](0, 1, 2, 3, 2, 2, 6, 4, 5, 7, 8, 9);
+// herbe, sec, boue, route, gué, fond, roche, champ, pavé, sable, marais, sentier, goudron, pavés de rue -> couche (la surface d'une route est peinte par road.gdshader) ; échelle par couche
+const int LAYER[14] = int[](0, 1, 2, 3, 2, 2, 6, 4, 5, 7, 8, 9, 3, 5);
 const float SCALE[10] = float[](0.17, 0.17, 0.16, 0.17, 0.1, 0.15, 0.11, 0.12, 0.13, 0.17);
 const mat2 TURN = mat2(vec2(0.52, 0.66), vec2(-0.66, 0.52));
 void vertex() {
@@ -27,7 +27,7 @@ void soil(int l, vec2 p, mat2 g, float m, out vec4 a, out vec3 n) {
 void fragment() {
 	vec2 p = wpos.xz; float far = length(VERTEX); vec4 n = texture(g_noise, p * 0.021), n2 = texture(g_noise, p * 0.17); mat2 g = mat2(dFdx(p), dFdy(p)); float m = smoothstep(0.40, 0.60, texture(g_noise, p * 0.037 + 0.5).b + (n2.g - 0.5) * 0.3);
 	vec2 q = p + (n2.rg - 0.5) * 1.7 + (texture(g_noise, p * 0.71).ba - 0.5) * 0.5 - 0.5; vec2 f = fract(q); ivec2 c = ivec2(floor(q)); ivec2 hi = ivec2(g_size) - 1; int t[4]; float w[4]; int top = 0;
-	for (int k = 0; k < 4; k++) { ivec2 d = ivec2(k & 1, k >> 1); t[k] = int(texelFetch(g_ground, clamp(c + d, ivec2(0), hi), 0).r * 12.75 + 0.5); w[k] = (d.x == 1 ? f.x : 1.0 - f.x) * (d.y == 1 ? f.y : 1.0 - f.y); for (int j = 0; j < k; j++) { if (t[j] == t[k] && w[k] > 0.0) { w[j] += w[k]; w[k] = 0.0; } } }
+	for (int k = 0; k < 4; k++) { ivec2 d = ivec2(k & 1, k >> 1); t[k] = soil_of(texelFetch(g_ground, clamp(c + d, ivec2(0), hi), 0).r); w[k] = (d.x == 1 ? f.x : 1.0 - f.x) * (d.y == 1 ? f.y : 1.0 - f.y); for (int j = 0; j < k; j++) { if (t[j] == t[k] && w[k] > 0.0) { w[j] += w[k]; w[k] = 0.0; } } }
 	for (int k = 1; k < 4; k++) { if (w[k] > w[top]) { top = k; } }
 	if (far < 55.0) { vec3 v = normalize(CAMERA_POSITION_WORLD - wpos); int l = LAYER[t[top]]; float z = m > 0.5 && l != 4 && l != 5 ? textureLod(layers, vec3(TURN * p * SCALE[l] + 0.37, float(l)), 1.0).a : textureLod(layers, vec3(p * SCALE[l], float(l)), 1.0).a; p -= v.xz / max(v.y, 0.45) * (1.0 - z) * 0.055 * smoothstep(55.0, 25.0, far); }
 	vec3 col = vec3(0.0), r = vec3(0.0); float h = 0.0, tot = 0.0, damp = 0.0;

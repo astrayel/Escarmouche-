@@ -2,6 +2,7 @@ class_name World3
 extends Node3D
 ## Rendu du champ de bataille : relief, eau, herbe, lumière, brouillard de guerre, traces persistantes, caméra.
 const CH := 32
+const TOP := 100.  # altitude maximale du terrain
 const FAR := 700.  # recul maximal de la caméra
 const END := FAR * 2.3  # portée d'affichage : couvre les coins de l'image en 21:9 au recul maximal
 var core: Object
@@ -10,8 +11,8 @@ var cam := Camera3D.new()
 var focus := Vector3(96, 0, 96); var yaw := 0.; var dist := 46.
 var _yaw := 0.; var _dist := 46.; var _focus := Vector3.ZERO; var shake := 0.; var _ground := 0.; var tilt := 0.  # inclinaison choisie, en degrés
 var env := Environment.new(); var sun := DirectionalLight3D.new(); var lens := CanvasLayer.new()
-var land := Node3D.new(); var vp := SubViewport.new(); var pen := Stamps.new(); var ground_mat: ShaderMaterial
-var t_h: ImageTexture; var t_f: ImageTexture; var t_g: ImageTexture; var _fog_t := 0.; var _land_t := 0.; var _reach := 0.; var lawn: ShaderMaterial; var hover := 0; var planes := []; var _late := 0
+var land := Node3D.new(); var vp := SubViewport.new(); var pen := Stamps.new(); var ground_mat: ShaderMaterial; var road_mat: ShaderMaterial; var ways := Node3D.new()
+var t_h: ImageTexture; var t_f: ImageTexture; var t_g: ImageTexture; var _fog_t := 0.; var _land_t := 0.; var _reach := 0.; var lawn: ShaderMaterial; var hover := 0; var planes := []; var _late := 0; var turf := {}
 
 ## Dessine les empreintes accumulées dans la texture de traces (rouge : ornières, vert : brûlé, bleu : pas).
 class Stamps extends Node2D:
@@ -41,6 +42,7 @@ func _ready() -> void:
 	vp.disable_3d = true; vp.transparent_bg = true; vp.render_target_update_mode = SubViewport.UPDATE_DISABLED; vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE; vp.add_child(pen); add_child(vp)
 	ground_mat = Assets.smat("terrain", {"layers": Assets.soils(""), "reliefs": Assets.soils("_n")})
 	apply_options(); App.options_changed.connect(apply_options)
+	road_mat = Assets.smat("road", {"layers": Assets.soils(""), "reliefs": Assets.soils("_n")}); add_child(ways)
 	Assets.batches(core, self, [.7, 1., 1.6][App.opt.detail]); _yaw = yaw; _dist = dist
 
 func apply_options() -> void:
@@ -55,32 +57,49 @@ func rebuild(marks := PackedByteArray()) -> void:
 	var w := float(size.x); var h := float(size.y); gset("g_size", Vector2(w, h)); t_h = null; _heights()
 	t_g = ImageTexture.create_from_image(core.ground_image()); gset("g_ground", t_g)
 	var fi := Image.create(4, 4, false, Image.FORMAT_R8); fi.fill(Color.WHITE); t_f = ImageTexture.create_from_image(fi); gset("g_fog", t_f); refresh_fog(1.)
-	pen.k = minf(5., 2048. / maxf(w, h)); vp.size = Vector2i(size.x * pen.k, size.y * pen.k); pen.list.clear(); pen.img = null
+	pen.k = minf(5., (2048. if maxf(w, h) <= 768. else 3072.) / maxf(w, h)); vp.size = Vector2i(size.x * pen.k, size.y * pen.k); pen.list.clear(); pen.img = null
 	if marks: var im := Image.new(); if im.load_webp_from_buffer(marks) == OK: pen.img = ImageTexture.create_from_image(im)
 	vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE; _print(); _late = 3
 	var pm := PlaneMesh.new(); pm.size = Vector2(CH, CH); pm.subdivide_width = CH - 1; pm.subdivide_depth = CH - 1
-	for y in ceili(h / CH): for x in ceili(w / CH): _part(pm, ground_mat, Vector3((x + .5) * CH, 0, (y + .5) * CH)).custom_aabb = AABB(Vector3(-CH / 2., -5, -CH / 2.), Vector3(CH, 40, CH))
+	for y in ceili(h / CH): for x in ceili(w / CH): _part(pm, ground_mat, Vector3((x + .5) * CH, 0, (y + .5) * CH)).custom_aabb = AABB(Vector3(-CH / 2., -5, -CH / 2.), Vector3(CH, TOP + 5., CH))
 	var wm := PlaneMesh.new(); wm.size = Vector2(w, h); _part(wm, Assets.smat("water", {"waves": Assets.tex("water_n")}), Vector3(w / 2, -1.1, h / 2)).cast_shadow = 0
 	var em := Assets.smat("edge")
 	for i in 4:
 		var l := w if i % 2 == 0 else h; var q := PlaneMesh.new(); q.orientation = PlaneMesh.FACE_Z; q.size = Vector2(l, 1); q.subdivide_width = int(l) - 1
-		var p := _part(q, em, [Vector3(w / 2, 0, h), Vector3(w, 0, h / 2), Vector3(w / 2, 0, 0), Vector3(0, 0, h / 2)][i]); p.rotation.y = [0, PI / 2, PI, -PI / 2][i]; p.custom_aabb = AABB(Vector3(-l / 2, -6, -1), Vector3(l, 42, 2)); p.cast_shadow = 0
-	var tm := PlaneMesh.new(); tm.size = Vector2(5000, 5000); var tb := StandardMaterial3D.new(); tb.albedo_color = Color("3a2a1e"); tb.roughness = .75; _part(tm, tb, Vector3(w / 2, -4.5, h / 2)).cast_shadow = 0
-	_grass()
+		var p := _part(q, em, [Vector3(w / 2, 0, h), Vector3(w, 0, h / 2), Vector3(w / 2, 0, 0), Vector3(0, 0, h / 2)][i]); p.rotation.y = [0, PI / 2, PI, -PI / 2][i]; p.custom_aabb = AABB(Vector3(-l / 2, -6, -1), Vector3(l, TOP + 6., 2)); p.cast_shadow = 0
+	var tm := PlaneMesh.new(); tm.size = Vector2.ONE * maxf(5000., maxf(w, h) * 4.); var tb := StandardMaterial3D.new(); tb.albedo_color = Color("3a2a1e"); tb.roughness = .75; _part(tm, tb, Vector3(w / 2, -4.5, h / 2)).cast_shadow = 0
+	_grass(); roads()
 	focus = Vector3(w / 2, 0, h / 2)
 
 func _part(m: Mesh, mat: Material, p: Vector3) -> MeshInstance3D: var i := MeshInstance3D.new(); i.mesh = m; i.material_override = mat; i.position = p; land.add_child(i); return i
 
 func _grass() -> void:
-	var q: float = [0., .45, 1., 1.8][App.opt.grass]; if q == 0.: return
+	turf = {}; var q: float = [0., .45, 1., 1.8][App.opt.grass]; if q == 0.: return
 	var r := RandomNumberGenerator.new(); r.seed = 5; var g := 16.; var ms := []; var far: float = [70., 90., 130.][App.opt.detail]; lawn = Assets.smat("grass", {"reach": far})
 	for k in 6:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.mesh = Assets.mesh("grass%d" % (k % 3))[0][0]; mm.instance_count = int(330 * q)
 		for i in mm.instance_count: mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * r.randf_range(.7, 1.25)), Vector3(r.randf() * g - g / 2, 0, r.randf() * g - g / 2))); mm.set_instance_color(i, Color(1, 1, 1, r.randf()))
 		ms.append(mm)
-	for y in ceili(size.y / g): for x in ceili(size.x / g): for k in 2:
-		var i := MultiMeshInstance3D.new(); i.multimesh = ms[(x * 7 + y * 3 + k * 3) % 6]; i.material_override = lawn; i.position = Vector3((x + .5) * g, 0, (y + .5) * g); i.rotation.y = ((x * 5 + y) % 4) * PI / 2; i.cast_shadow = 0
-		i.custom_aabb = AABB(Vector3(-g / 2, -4, -g / 2), Vector3(g, 38, g)); i.visibility_range_end = far + g; land.add_child(i)
+	turf = {"g": g, "ms": ms, "n": Vector2i(mini(ceili(size.x / g), ceili((far + g) * 2. / g) + 1), mini(ceili(size.y / g), ceili((far + g) * 2. / g) + 1)), "at": Vector2i.MAX, "l": []}
+	for i in turf.n.x * turf.n.y * 2:
+		var m := MultiMeshInstance3D.new(); m.material_override = lawn; m.cast_shadow = 0; m.visible = false; m.set_meta("c", Vector2i.MAX)
+		m.custom_aabb = AABB(Vector3(-g / 2, -4, -g / 2), Vector3(g, TOP + 4., g)); m.visibility_range_end = far + g; land.add_child(m); turf.l.append(m)
+	_sow()
+## Pose les touffes autour de la caméra : un nombre fixe de carrés, recyclés quand la vue avance.
+func _sow() -> void:
+	if turf.is_empty(): return
+	var g: float = turf.g; var n: Vector2i = turf.n; var last := Vector2i(ceili(size.x / g), ceili(size.y / g)) - n; var at := Vector2i(clampi(roundi(cam.position.x / g) - n.x / 2, 0, last.x), clampi(roundi(cam.position.z / g) - n.y / 2, 0, last.y)); if at == turf.at: return
+	turf.at = at
+	for y in range(at.y, at.y + n.y): for x in range(at.x, at.x + n.x): for k in 2:
+		var i: MultiMeshInstance3D = turf.l[((y % n.y) * n.x + x % n.x) * 2 + k]; var c := Vector2i(x, y); if i.get_meta("c") == c: continue
+		i.set_meta("c", c); i.multimesh = turf.ms[(x * 7 + y * 3 + k * 3) % 6]; i.position = Vector3((x + .5) * g, 0, (y + .5) * g); i.rotation.y = ((x * 5 + y) % 4) * PI / 2; i.visible = true
+## Rubans des routes ; à rappeler quand leur tracé change.
+func roads() -> void: ribbon(ways, core.road_parts(), road_mat)
+static func ribbon(root: Node3D, l: Array, mat: Material) -> void:
+	for c in root.get_children(): c.queue_free()
+	for a in l:
+		var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a); var i := MeshInstance3D.new(); i.mesh = m; i.material_override = mat; i.cast_shadow = 0
+		var b := m.get_aabb(); i.custom_aabb = AABB(b.position - Vector3(1, 5, 1), b.size + Vector3(2, TOP + 5., 2)); root.add_child(i)
 
 func _heights() -> void:
 	var im: Image = core.height_image()
@@ -104,7 +123,7 @@ func stamp(x: float, z: float, a: float, hx: float, hz: float, c: Color, soft :=
 ## Avance le rendu d'une image ; `evs` : événements de la simulation.
 func frame(dt: float, evs: Array) -> void:
 	_fog_t += dt; _land_t -= dt
-	if _land_t < 0.: _land_t = .12; _heights()
+	if _land_t < 0.: _land_t = maxf(.12, size.x * size.y * 1e-7); _heights()  # la texture entière est renvoyée à la carte graphique
 	if _late > 0: _late -= 1; gset("g_marks", vp.get_texture())
 	if _fog_t > .07: _fog_t = 0.; refresh_fog()
 	for e: PackedFloat32Array in evs:
@@ -128,7 +147,7 @@ func frame(dt: float, evs: Array) -> void:
 	var g := Vector3(_focus.x, maxf(0., core.ground_y(_focus.x, _focus.z)), _focus.z); g.y = lerpf(_ground, g.y, 1. - exp(-dt * 6.)); _ground = g.y; var pitch := deg_to_rad(lerpf(33., 62., smoothstep(12., 95., _dist)) + tilt)
 	var d := Vector3(sin(_yaw) * cos(pitch), sin(pitch), cos(_yaw) * cos(pitch)); shake = maxf(0., shake - dt * 2.2); var j := Vector3(randf() - .5, randf() - .5, randf() - .5) * shake * shake * .6
 	cam.look_at_from_position(g + d * _dist + j, g + j * .5)
-	cam.position.y = maxf(cam.position.y, core.ground_y(cam.position.x, cam.position.z) + 3.); _shade(pitch)
+	cam.position.y = maxf(cam.position.y, core.ground_y(cam.position.x, cam.position.z) + 3.); _shade(pitch); _sow()
 	core.render(dt, cam.global_position, cam.get_frustum(), cam.global_basis.x, cam.global_basis.y, hover)
 
 ## Cascades d'ombre calées sur la bande de terrain réellement vue : ni coupure au loin, ni résolution perdue devant la caméra.

@@ -4,7 +4,7 @@ extends PanelContainer
 signal closed
 signal made(map: PackedByteArray)
 const AGENT := "User-Agent: Escarmouche/%s (jeu de strategie Godot, import a la demande)"
-const SIZES := [256, 384, 512, 640, 768]
+const SIZES := [256, 384, 512, 640, 768, 1024, 1536, 2304]
 var find := LineEdit.new(); var hits := VBoxContainer.new(); var note := App.text("", 15, App.GOLD); var go: Button; var back: Button; var search: Button; var house: Button; var at := Vector2i.ZERO; var label := ""; var size_i := 1; var players := 2; var busy := false
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_CENTER); grow_horizontal = GROW_DIRECTION_BOTH; grow_vertical = GROW_DIRECTION_BOTH; var v := VBoxContainer.new(); v.custom_minimum_size.x = 760; add_child(v); v.add_child(App.text("OSM_TITLE", 28, App.GOLD, true))
