@@ -2,10 +2,11 @@ extends Node
 ## Enchaînement des écrans : menu (avec bataille de démonstration), partie, éditeur.
 var core: Object = ClassDB.instantiate("Core")
 var screen: Node
+var maj := Maj.new()
 func _ready() -> void:
 	randomize(); await get_tree().process_frame; await Icons.make(self)
 	if Bench.wanted(): add_child(Bench.new(self)); return
-	menu()
+	menu(); add_child(maj)
 func swap(n: Node) -> void:
 	if screen: remove_child(screen); screen.queue_free()
 	screen = n; add_child(n)
