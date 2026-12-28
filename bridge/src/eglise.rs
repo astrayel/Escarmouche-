@@ -1,6 +1,6 @@
 //! Églises et clochers : pièces d'assetgen/eglise.py choisies d'après le bâtiment simulé, sans effet sur celui-ci.
 use crate::scene::*;
-use sim::{build::*, plan::{self, kind}};
+use sim::{build::*, catalog::family, plan::{self, kind}};
 /// Largeur des pièces d'origine : nef de 6 m, clocher de 4 m ; pignon et toit de nef montent à 4,2 m.
 const RISE: f32 = 4.2; const ROOF: f32 = 2.2; const APSE: f32 = 2.25;
 type Wall = (plan::V, plan::V);
@@ -37,8 +37,8 @@ impl Church {
         }).collect()
     }
     /// Pièces rapportées : contreforts, portails, rosaces, cordons, horloges et pan axial du chevet ; chacune tombe avec le panneau qui la porte.
-    pub fn trim(&self, s: &Scene, b: &Building, skin: &str, root: [f32; 12], col: [f32; 4], v: &mut Vec<Inst>) {
-        let (fh, n) = (b.fh() as f32 / 100.0, b.floors); let put = |v: &mut Vec<Inst>, name: &str, own: Option<usize>, p: [f32; 3], a: f32, k: [f32; 3]| if let Some(i) = own.filter(|i| b.elems[*i].st < 2) { v.extend(s.vary(name, b.id * 131 + i as u32, mul(root, xf(p, a, k)), col).map(|q| Inst { src: TRIM + i as u16, ..q })); };
+    pub fn trim(&self, s: &Scene, b: &Building, root: [f32; 12], tone: &impl Fn(usize) -> [f32; 4], v: &mut Vec<Inst>) {
+        let (fh, n) = (b.fh() as f32 / 100.0, b.floors); let put = |v: &mut Vec<Inst>, name: &str, own: Option<usize>, p: [f32; 3], a: f32, k: [f32; 3]| if let Some(i) = own.filter(|i| b.elems[*i].st < 2) { v.extend(s.vary(name, b.id * 131 + i as u32, mul(root, xf(p, a, k)), tone(i)).map(|q| Inst { src: TRIM + i as u32, ..q })); };
         for (side, w) in self.walls.iter().enumerate() {
             let d = (w.1.0 - w.0.0, w.1.1 - w.0.1); let len = plan::len(d).max(0.01); let u = (d.0 / len, d.1 / len); let out = (-u.1, u.0); let a = out.0.atan2(out.1); let m = mid(w); let on = |t: f32| (m.0 + u.0 * t, m.1 + u.1 * t);
             let own = |f: u8, t: f32| { let p = on(t); let far = |i: &usize| { let e = &b.elems[*i]; plan::len((e.lx as f32 / 100.0 - p.0, e.lz as f32 / 100.0 - p.1)) }; (0..b.elems.len()).filter(|i| { let e = &b.elems[*i]; e.wall() && e.f == f && e.side as usize == side }).min_by(|i, j| far(i).total_cmp(&far(j))) };
@@ -54,7 +54,7 @@ impl Church {
             }
             if b.shape == 1 { if side != 1 { let q = if side == 0 { 1.0 } else { -1.0 }; for j in 0..b.len as i32 { props(v, (j * 2 - b.len as i32) as f32 * q, n); }
                 // épaulement entre la nef et le chevet, plus étroit
-                let x = b.len as f32 - 2.0; for f in 0..n { put(v, &format!("solid_{skin}0"), own(f, (x - 1.0) * q), [x, f as f32 * fh, q * (b.dep as f32 - 0.24)], std::f32::consts::FRAC_PI_2, [0.25, 1.0, 1.0]); } } }
+                let x = b.len as f32 - 2.0; for f in 0..n { let own = own(f, (x - 1.0) * q); put(v, &format!("solid_{}0", family(own.map_or(b.skin, |i| b.coat(i)))), own, [x, f as f32 * fh, q * (b.dep as f32 - 0.24)], std::f32::consts::FRAC_PI_2, [0.25, 1.0, 1.0]); } } }
             else if !party { let k = plan::panels(w.0, w.1); for i in (2..k.saturating_sub(2)).step_by(2) { let t = ((i as f32 + 0.5) / k as f32 - 0.5) * len; if own(0, t).is_some_and(|i| b.elems[i].k == Ek::Solid) { props(v, t, n); } } }
         }
         if b.shape == 1 { let k = b.dep as f32 / 3.0; put(v, &format!("croupe_{}0", Self::roof(b)), b.elems.iter().position(|e| e.k == Ek::Gable && e.side == 1), [b.len as f32 - APSE * k, n as f32 * fh, 0.0], std::f32::consts::FRAC_PI_2, [k; 3]); }

@@ -6,21 +6,23 @@ const BASILICA := 7  # rang du monument, voir plan::kind
 const SQUARE := PI / 2  # ponts et quartiers suivent la trame ; le reste tourne au degré
 const LINES := [10, 11, 12, 14]  # se posent en ligne, au glisser
 const PILES := [11, 12, 14]  # s'empilent, voir map::o::tall
-const T := {"RELIEF": [["RAISE", 0], ["LOWER", 1], ["SMOOTH", 2], ["FLAT", 3]], "NATURE": [["TREE0", 0], ["TREE1", 1], ["TREE2", 2], ["TREE3", 3], ["TREE4", 4], ["BOULDER", 16], ["HAY", 15]], "BUILDINGS": [["HOUSE", 20], ["NAVE", 21], ["TOWER", 22], ["FACTORY", 23], ["BUNKER", 24], ["STACK", 25], ["WATERTOWER", 26], ["MILL", 27], ["BASILICA", 29]], "TOWN": [["maison", 200], ["ouvrier", 201], ["immeuble", 202], ["commerce", 203], ["ecole", 204], ["public", 205], ["industrie", 206], ["fonderie", 207], ["scierie", 208], ["ferme", 209], ["quarters", 120]], "WORKS": [["BRIDGE", 40], ["WALL", 12], ["WIRE", 10], ["SANDBAG", 11], ["HEDGEHOG", 13], ["FENCE", 14], ["LAMP", 17], ["CART", 18], ["FUEL", 19], ["LOGS", 5], ["PLANKS", 6], ["COAL", 7], ["CASTINGS", 8], ["STALL", 9], ["WHEEL0", 31], ["WHEEL1", 32], ["WHEEL2", 33], ["CRATER", 50]], "RULES": [["ZONE0", 100], ["ZONE1", 101], ["ZONE2", 102], ["START", 110]]}
+const T := {"RELIEF": [["RAISE", 0], ["LOWER", 1], ["SMOOTH", 2], ["FLAT", 3]], "NATURE": [["TREE0", 0], ["TREE1", 1], ["TREE2", 2], ["TREE3", 3], ["TREE4", 4], ["BOULDER", 16], ["HAY", 15]], "BUILDINGS": [["HOUSE", 20], ["NAVE", 21], ["TOWER", 22], ["FACTORY", 23], ["BUNKER", 24], ["STACK", 25], ["WATERTOWER", 26], ["MILL", 27], ["BASILICA", 29]], "TOWN": [["maison", 200], ["ouvrier", 201], ["immeuble", 202], ["commerce", 203], ["ecole", 204], ["public", 205], ["industrie", 206], ["fonderie", 207], ["scierie", 208], ["ferme", 209], ["quarters", 120]], "FACADES": [["FACADE", 130]], "WORKS": [["BRIDGE", 40], ["WALL", 12], ["WIRE", 10], ["SANDBAG", 11], ["HEDGEHOG", 13], ["FENCE", 14], ["LAMP", 17], ["CART", 18], ["FUEL", 19], ["LOGS", 5], ["PLANKS", 6], ["COAL", 7], ["CASTINGS", 8], ["STALL", 9], ["WHEEL0", 31], ["WHEEL1", 32], ["WHEEL2", 33], ["CRATER", 50]], "RULES": [["ZONE0", 100], ["ZONE1", 101], ["ZONE2", 102], ["START", 110]]}
 var cat: Dictionary = JSON.parse_string(ClassDB.class_call_static("Core", "catalog"))  ## modèles par catégorie, noms des quartiers
 var main: Node; var core: Object; var w: World3; var data: PackedByteArray; var ui := Control.new(); var tool := ["RELIEF", 0]; var radius := 6.; var force := 12.; var rot := 0.; var opt := {"len": 5, "floors": 2, "skin": 0, "roof": 0, "flue": -1, "spans": 5, "rows": 1, "pick": 0, "dens": .5}; var undo := []; var painting := false; var tick := 0.; var brush := MeshInstance3D.new(); var ghost: Ghost; var seed_ := randi() & 255; var laid := Vector3.INF; var cap: SpinBox; var lift := 0.; var first := false; var marks := Node3D.new(); var props := VBoxContainer.new(); var note: Label; var last := Vector3.INF; var dirty := false; var name_ed := LineEdit.new(); var testing := false
+var aimed := PackedInt32Array(); var span := 1; var frame := MultiMeshInstance3D.new()  ## façade choisie [bâtiment, mur, étage, panneau], portée des réglages, cadre affiché
 func _init(m: Node, b: PackedByteArray) -> void: main = m; core = m.core; data = b
 func _ready() -> void:
-	core.ed_open(data); w = World3.new(core); w.dist = 90.; add_child(w); w.rebuild(); w.snap_cam(w.focus); w.ground_mat.set_shader_parameter("grid", 1.); w.add_child(marks); w.add_child(brush); ghost = Ghost.new(core); w.add_child(ghost); var rm := PlaneMesh.new(); rm.size = Vector2(2, 2); brush.mesh = rm; brush.material_override = Assets.smat("overlay", {"kind": 0}); Snd.music("jeu"); Snd.want = 0.
+	core.ed_open(data); w = World3.new(core); w.dist = 90.; add_child(w); w.rebuild(); w.snap_cam(w.focus); w.ground_mat.set_shader_parameter("grid", 1.); w.add_child(marks); w.add_child(brush); ghost = Ghost.new(core); w.add_child(ghost); w.add_child(frame); var rm := PlaneMesh.new(); rm.size = Vector2(2, 2); brush.mesh = rm; brush.material_override = Assets.smat("overlay", {"kind": 0}); Snd.music("jeu"); Snd.want = 0.
+	frame.material_override = Assets.smat("frame", {}); frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; frame.multimesh = MultiMesh.new(); frame.multimesh.transform_format = MultiMesh.TRANSFORM_3D; frame.multimesh.mesh = QuadMesh.new()
 	var cl := CanvasLayer.new(); add_child(cl); ui.theme = App.theme; ui.set_anchors_preset(Control.PRESET_FULL_RECT); ui.mouse_filter = Control.MOUSE_FILTER_IGNORE; cl.add_child(ui); _build(); _marks()
 ## L'outil pose un objet orientable.
 func _placing() -> bool: return tool[0] in ["BUILDINGS", "TOWN", "WORKS"] and tool[1] != 50
 func _build() -> void:
 	var p := PanelContainer.new(); ui.add_child(p); p.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE); var v := VBoxContainer.new(); v.custom_minimum_size.x = 250; p.add_child(v); v.add_child(App.text("EDITOR", 24, App.GOLD, true)); name_ed.text = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).name; name_ed.max_length = 40; name_ed.text_changed.connect(func(t): core.ed_name(t)); v.add_child(name_ed)
 	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL; sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; v.add_child(sc); var b := VBoxContainer.new(); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(b); var bg := ButtonGroup.new()
-	for c: String in ["RELIEF", "SOIL", "NATURE", "BUILDINGS", "TOWN", "WORKS", "RULES", "ERASE"]:
+	for c: String in ["RELIEF", "SOIL", "NATURE", "BUILDINGS", "TOWN", "FACADES", "WORKS", "RULES", "ERASE"]:
 		b.add_child(App.text("ED_" + c, 15, App.GOLD)); var g := GridContainer.new(); g.columns = 2; b.add_child(g); var l: Array = range(G.size()).map(func(i): return [G[i], i]) if c == "SOIL" else ([["ERASER", 5]] if c == "ERASE" else T[c])
-		for t in l: var q := App.button("ED_" + t[0], func(): tool = [c, t[1], t[0]]; opt.pick = 0; laid = Vector3.INF; _turn(0); _coats(); _props(), 118); q.toggle_mode = true; q.button_group = bg; q.add_theme_font_size_override("font_size", 13); g.add_child(q); if c == "RELIEF" and t[1] == 0: q.set_pressed_no_signal(true)
+		for t in l: var q := App.button("ED_" + t[0], func(): tool = [c, t[1], t[0]]; opt.pick = 0; laid = Vector3.INF; aimed.clear(); _turn(0); _coats(); _props(), 118); q.toggle_mode = true; q.button_group = bg; q.add_theme_font_size_override("font_size", 13); g.add_child(q); if c == "RELIEF" and t[1] == 0: q.set_pressed_no_signal(true)
 	v.add_child(HSeparator.new()); v.add_child(props); note = App.text("", 14, Color.WHITE); note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(note); var src: String = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).credit; if src: v.add_child(App.credit(src))
 	var acts := GridContainer.new(); acts.columns = 2; v.add_child(acts)
 	for r in [["ED_UNDO", _undo], ["ED_CHECK", _check], ["SAVE", _save], ["ED_TEST", _test]]: var q := App.button(r[0], r[1], 118); q.add_theme_font_size_override("font_size", 13); q.size_flags_horizontal = Control.SIZE_EXPAND_FILL; acts.add_child(q)
@@ -32,7 +34,7 @@ func _props() -> void:
 	if tool[0] == "RELIEF": props.add_child(App.slider(2., 160., 2., force, func(x): force = x, tr("ED_FORCE") + " %d"))
 	if tool[0] == "NATURE": props.add_child(App.slider(.1, 1., .05, opt.dens, func(x): opt.dens = x, tr("ED_DENS") + " %d", 100.))
 	if _plain():
-		props.add_child(App.row("ED_LEN", App.choice(range(2, 11), opt.len - 2, func(i): opt.len = i + 2))); props.add_child(App.row("ED_FLOORS", App.choice(range(1, 8), opt.floors - 1, func(i): opt.floors = i + 1)))
+		props.add_child(App.row("ED_LEN", App.choice(range(2, cat.max[0] + 1), opt.len - 2, func(i): opt.len = i + 2))); props.add_child(App.row("ED_FLOORS", App.choice(range(1, cat.max[1] + 1), opt.floors - 1, func(i): opt.floors = i + 1)))
 	if tool[1] == 40 and tool[0] == "WORKS": props.add_child(App.row("ED_SPANS", App.choice(range(2, 11), opt.spans - 2, func(i): opt.spans = i + 2)))
 	if tool[0] == "TOWN":
 		var l := OptionButton.new(); for m in _models(): l.add_item(tr("QRT_" + m[0]) if tool[1] == 120 else m[2 if App.opt.lang == "en" else 1])
@@ -42,6 +44,7 @@ func _props() -> void:
 		var works: Array = cat.works[_shape()]; props.add_child(App.row("ED_SKIN", _coat("skin", works)))
 		if works.is_empty() or _shape() in [6, 7]: var n: String = "HEAD" if _shape() == 6 else "ROOF"; var auto := [] if _plain() else ["AUTO"]; props.add_child(App.row("ED_HEAD" if _shape() == 6 else "ED_ROOF", App.choice(auto + range(3 if _shape() == 7 else 6).map(func(i): return n + str(i)), opt.roof + auto.size(), func(i): opt.roof = i - auto.size())))
 		if works.is_empty() and tool[1] != 23: props.add_child(App.row("ED_FLUE", _coat("flue", ["plaster", "stone", "brick", "conc", "iron"])))
+	_facade()
 	if _placing():
 		var h := HBoxContainer.new(); cap = SpinBox.new(); cap.step = rad_to_deg(_step()); cap.max_value = 360. - cap.step; cap.suffix = "°"; cap.value_changed.connect(func(x): rot = deg_to_rad(x))
 		for r in [["turn", 1], ["", 0], ["turn_r", -1]]:
@@ -78,15 +81,32 @@ func _item(g: Vector3, a: float) -> Array:
 	elif k == 29: v = BASILICA
 	elif k == 40: v = opt.spans
 	elif k in PILES: v = 0; u = opt.rows - 1
-	elif _plain(): v = opt.len | opt.floors << 4
+	elif _plain(): v = opt.len & 15 | opt.len >> 4 << 7 | mini(opt.floors, 7) << 4 | (opt.floors << 8 if opt.floors > 7 else 0)
 	if _shape() >= 0: u |= opt.skin + 1 << 8 | opt.roof + 1 << 16 | opt.flue + 1 << 24  # voir Put::add
 	lift = 0.
 	if App.opt.magnet: var q: Vector4 = core.ed_snug(k, g, a, v, u); g = Vector3(q.x, 0, q.z); a = q.w; lift = q.y; v = 1 if lift > 0. else v
 	return [k, g.x, g.z, a, v, u]
+## Réglages de la façade choisie, et cadre autour de ce qu'ils couvrent.
+func _facade() -> void:
+	var d: Dictionary = JSON.parse_string(core.ed_wall(aimed, span)) if tool[0] == "FACADES" and aimed else {}; var l: Array = d.get("quads", []); frame.multimesh.instance_count = l.size()
+	for i in l.size(): var q: Array = l[i]; var b := Basis(Vector3.UP, q[3]); frame.multimesh.set_instance_transform(i, Transform3D(b * Basis.from_scale(Vector3(q[4], q[5], 1)), Vector3(q[0], q[1] + q[5] / 2., q[2]) + b.z * .2))
+	if tool[0] != "FACADES": return
+	if l.is_empty(): var h := App.text("ED_FACADE_TIP", 14); h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(h); return
+	props.add_child(App.text(tr("ED_AT").format({"f": aimed[2] + 1, "p": aimed[3] + 1, "n": int(d.n)}) if d.n else tr("ED_GABLE"), 15, App.GOLD)); props.add_child(App.row("ED_SPAN", App.choice(range(5).map(func(i): return "SPAN%d" % i), span, func(i): span = i; _later())))
+	var lang := "en" if App.opt.lang == "en" else "fr"; var own := func(t: String) -> String: return "%s (%s)" % [tr("ED_OWN"), t] if t else tr("ED_OWN")
+	var pick := func(t: String, what: int, items: Array, now: int) -> void:  # items : [code, nom] ; le premier rend l'origine
+		var at := items.find_custom(func(q): return int(q[0]) == now); props.add_child(App.row(t, App.choice(items.map(func(q): return q[1]), maxi(at, 0), func(i): _dress(what, int(items[i][0])))))
+	if span > 0: var m: Array = cat.materials; pick.call("ED_SKIN", 0, [[255, own.call(m[d.base][lang])]] + range(m.size()).map(func(i): return [i, m[i][lang]]), d.skin)
+	if d.n: pick.call("ED_PANEL", 1, [[0, own.call("")]] + cat.panels.map(func(c): return [c, "PANEL_" + char(c)]), d.panel)
+	if d.n and span == 1: pick.call("ED_SIGN", 2, [[0, own.call("")], [255, "ED_NOSIGN"]] + cat.signs, d.sign)
+	props.add_child(App.button("ED_RESET", _dress.bind(3, 0)))
+func _dress(what: int, v: int) -> void:
+	_push(); var ok: bool = core.ed_dress(aimed, span, what, v); _place(ok); _later()
+func _aim(p: Vector2) -> void: aimed = core.ed_wall_at(w.cam.project_ray_origin(p), w.cam.project_ray_normal(p)); note.text = ""; _props()
 func _models() -> Array: return cat.quarters if tool[1] == 120 else cat.cats[tool[2]]
 func _push() -> void: undo.append(core.ed_bytes()); dirty = true; if undo.size() > 40: undo.pop_front()
 func _undo() -> void:
-	if undo: core.ed_open(undo.pop_back()); w.refresh_ground(); _marks()
+	if undo: core.ed_open(undo.pop_back()); w.refresh_ground(); _marks(); if aimed: _props()
 func _check() -> void: var l: PackedStringArray = core.ed_check(); note.modulate = Color("9fe08a") if l.is_empty() else Color("ffb08a"); note.text = tr("CHK_OK") if l.is_empty() else "\n".join(Array(l).map(func(k): return "• " + tr(k)))
 func _path() -> String: return "user://maps/%s.rtsmap" % App.clean(name_ed.text)
 func _save() -> void: _check(); var f := FileAccess.open(_path(), FileAccess.WRITE); if f: f.store_buffer(core.ed_bytes()); f.close(); dirty = false; note.text += "\n" + tr("SAVED") + " : " + name_ed.text
@@ -110,7 +130,7 @@ func _process(dt: float) -> void:
 	core.events(); w.frame(dt, [])
 ## Montre l'objet à poser sous le curseur, sauf sur celui qui vient d'être posé.
 func _ghost(g: Vector3) -> void:
-	var r := radius if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] else 3.; brush.visible = g.y > -100.; brush.position = g + Vector3.UP * .2; brush.scale = Vector3(r, 1, r)
+	var r := radius if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] else 3.; brush.visible = g.y > -100. and tool[0] != "FACADES"; brush.position = g + Vector3.UP * .2; brush.scale = Vector3(r, 1, r)
 	ghost.visible = brush.visible and _placing() and g.distance_to(laid) > 1.5 and get_viewport().gui_get_hovered_control() == null; if not ghost.visible: return
 	laid = Vector3.INF; var i := _item(g, rot); ghost.pick(i[0], i[4], i[5]); brush.visible = false; g = Vector3(i[1], 0, i[2]); var p := Ghost.snap(g, i[3] if i[0] < 29 else 0.) if (i[0] in range(20, 29) or i[0] == 40 or i[0] == 29) or i[0] == 120 else g; ghost.put([[Vector3(p.x, maxf(core.ground_y(p.x, p.z) + lift, -1.1 if i[0] in range(31, 34) else -100.), p.z), i[3]]], core.callv("ed_can", i))
 func _paint(g: Vector3) -> void:
@@ -132,7 +152,9 @@ func _paint(g: Vector3) -> void:
 func _place(ok: bool) -> void: note.modulate = Color("ffb08a"); note.text = "" if ok else tr("ED_BAD"); core.ed_refresh(); _marks()
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton:
-		if e.button_index == MOUSE_BUTTON_LEFT:
+		if e.button_index == MOUSE_BUTTON_LEFT and tool[0] == "FACADES":
+			if e.pressed: get_viewport().gui_release_focus(); _aim(e.position)
+		elif e.button_index == MOUSE_BUTTON_LEFT:
 			painting = e.pressed; last = Vector3.INF; tick = .05
 			if e.pressed: get_viewport().gui_release_focus(); _push(); _paint(w.ground(e.position))
 			elif tool[0] == "RELIEF": core.ed_refresh(); _marks()

@@ -106,6 +106,8 @@ Ouvrir sur l'hôte TCP 47800 (partie) et UDP 47801 (découverte). La découverte
 
 Une carte désigne un modèle par son rang : ajouter à la fin du fichier, sans réordonner. Le modèle nouveau apparaît seul dans l'éditeur ; son enseigne se génère avec `assetgen/build.py sign_<id>`.
 
+Un bâtiment libre va jusqu'à 20 panneaux (40 m) et 20 étages. L'outil « Façades » de l'éditeur règle le matériau, les panneaux et l'écriteau d'un bâtiment posé, façade d'étage par façade d'étage ; les ouvrages d'un seul tenant et les monuments en sont exclus. Ces réglages (`sim/src/look.rs`) sont dans le champ `looks` de la carte, rangés par position. Ils comptent dans la simulation : résistance, inflammabilité, ouvertures de tir.
+
 Les règles de pose sont dans `sim/src/edit.rs`, communes à l'aperçu (`game/scripts/ghost.gd`, aussi utilisé en bataille) et à la pose. Bâtiments, monuments et mobilier s'orientent au degré : pas de 15°, de 1° avec Ctrl, ou valeur saisie ; ponts et quartiers pivotent par quarts de tour. Un bâtiment droit est calé au mètre, un bâtiment de biais au centimètre pour rester collé à ses voisins de même cap.
 
 Murs, clôtures et sacs de sable s'empilent jusqu'à 12 assises (`map::o::tall` donne leur hauteur), en choisissant le nombre d'assises ou en repassant sur l'existant. À partir de 1,5 m, un empilement arrête tout sauf les chars, qui l'abattent jusqu'à 3,5 m ; murs et sacs masquent alors la vue et les tirs directs, pas les clôtures. Une assise détruite entraîne celles du dessus.
