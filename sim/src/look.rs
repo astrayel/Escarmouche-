@@ -1,5 +1,5 @@
 //! Réglages propres à un bâtiment : hauteur, matériaux, et chaque façade étage par étage. La carte les range par position ; sans fiche, un bâtiment suit son objet et son modèle.
-use crate::{build::*, catalog::{catalog, role}, map::*};
+use crate::{build::*, catalog::{catalog, family, role, shade}, map::*};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 /// Matériau inchangé.
@@ -15,8 +15,8 @@ pub const LEN: u8 = 20;
 pub struct Face { pub skin: u8, pub row: Vec<u8>, pub sign: u8 }
 /// `floors` 0, `skin` et `roof` `KEEP` : ceux de l'objet. `faces` : par mur et par étage, le pignon étant l'étage au-dessus du dernier.
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
-pub struct Look { pub floors: u8, pub skin: u8, pub roof: u8, pub faces: BTreeMap<(u8, u8), Face> }
-pub static PLAIN: Look = Look { floors: 0, skin: KEEP, roof: KEEP, faces: BTreeMap::new() };
+pub struct Look { pub floors: u8, pub skin: u8, pub roof: u8, /* cheminées, `KEEP` : assorties aux murs */ pub flue: u8, pub faces: BTreeMap<(u8, u8), Face> }
+pub static PLAIN: Look = Look { floors: 0, skin: KEEP, roof: KEEP, flue: KEEP, faces: BTreeMap::new() };
 impl Default for Face { fn default() -> Self { Self { skin: KEEP, row: vec![], sign: 0 } } }
 impl Look {
     pub fn sane(&self) -> bool { self.floors <= FLOORS && self.faces.len() <= 4000 && self.faces.values().all(|f| f.row.len() <= 200 && f.row.iter().all(|c| *c == 0 || LETTERS.contains(c)) && signed(f.sign)) }
@@ -62,7 +62,7 @@ impl MapData {
     /// Bâtiment simulé d'un objet de la carte.
     pub fn raise(&self, id: u32, b: &Obj) -> Building {
         let l = self.look(b); if b.k != o::PLAN { return Building::of(id, b, l).dress(l); } let mut p = self.plans[b.rot as usize].clone();
-        if !p.monument() { if l.floors > 0 { p.floors = l.floors; } p.skin = Look::or(l.skin, p.skin); p.roof = Look::or(l.roof, p.roof); } p.raise(id).dress(l)
+        if !p.monument() { if l.floors > 0 { p.floors = l.floors; } p.skin = Look::or(l.skin, shade(&[family(p.skin)], (b.y as u64) << 20 ^ b.x as u64)); p.roof = Look::or(l.roof, p.roof); } Building { flue: l.flue, ..p.raise(id) }.dress(l)
     }
     /// Oublie les réglages des bâtiments disparus.
     pub fn prune(&mut self) { let l: std::collections::HashSet<_> = self.objs.iter().filter(|b| o::built(b.k)).map(|b| (b.x, b.y)).collect(); self.looks.retain(|p, _| l.contains(p)); }

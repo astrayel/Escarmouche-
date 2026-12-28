@@ -1,5 +1,5 @@
 //! Bâtiments modulaires : panneaux de 2 m, étages de 2,6 m, graphe de portance.
-use crate::{catalog::{catalog, family, role, Model}, fx::*, look::*, map::{o, Obj}, plan::{Plan, NONE}};
+use crate::{catalog::{catalog, family, outfit, role, shade, Model}, fx::*, look::*, map::{o, Obj}, plan::{Plan, NONE}};
 use serde::{Deserialize, Serialize};
 pub const FLOOR_CM: i32 = 260;
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -9,7 +9,7 @@ pub enum Ek { Solid, Window, Door, Slab, Roof, Gable, Spire }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Elem { pub k: Ek, pub lx: i16, pub lz: i16, pub f: u8, pub side: u8, pub hp: i16, pub max: i16, pub st: u8 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub struct Building { pub id: u32, pub def: u8, /* 255 = civil, sinon index de rules.buildings */ pub shape: u8, /* 0 maison, 1 nef, 2 clocher, 3 halle d'usine, puis blocs d'un seul tenant : 4 casemate, 5 cheminée, 6 château d'eau, 7 moulin, 8 haut fourneau, 9 silo, 10 gazomètre, 11 fontaine, 12 emprise réelle */ pub x: i32, pub y: i32, pub rot: u8, pub len: u8, pub dep: u8, pub floors: u8, pub skin: u8, pub roof: u8, pub owner: u8, pub elems: Vec<Elem>, pub inside: Vec<u32>, pub queue: Vec<u8>, pub prog: i32, pub rally: Option<(i32, i32)>, pub done: i32, pub need: i32, pub down: bool, /* profil de ruine, voir `ruin` */ pub wreck: u8, /* cap de la chute */ pub lean: u16, /* incendie : secondes restantes */ pub burn: u16, /* secondes brûlées */ pub soot: u8, /* rang dans le catalogue + 1 ; 0 : gabarit libre */ pub plan: u8, /* emprise réelle, puis lettre de chaque panneau (0 : celle du modèle), appuis de chaque élément et cap de chaque mur */ pub free: Option<Box<Plan>>, pub face: Vec<u8>, pub held: Vec<[u16; 2]>, pub dirs: Vec<u16>, /* matériau de chaque élément, vide si uniforme */ pub coat: Vec<u8>, /* écriteaux : mur, étage, modèle + 1 */ pub signs: Vec<(u8, u8, u8)> }
+pub struct Building { pub id: u32, pub def: u8, /* 255 = civil, sinon index de rules.buildings */ pub shape: u8, /* 0 maison, 1 nef, 2 clocher, 3 halle d'usine, puis blocs d'un seul tenant : 4 casemate, 5 cheminée, 6 château d'eau, 7 moulin, 8 haut fourneau, 9 silo, 10 gazomètre, 11 fontaine, 12 emprise réelle */ pub x: i32, pub y: i32, pub rot: u8, pub len: u8, pub dep: u8, pub floors: u8, pub skin: u8, pub roof: u8, pub owner: u8, pub elems: Vec<Elem>, pub inside: Vec<u32>, pub queue: Vec<u8>, pub prog: i32, pub rally: Option<(i32, i32)>, pub done: i32, pub need: i32, pub down: bool, /* profil de ruine, voir `ruin` */ pub wreck: u8, /* cap de la chute */ pub lean: u16, /* incendie : secondes restantes */ pub burn: u16, /* secondes brûlées */ pub soot: u8, /* rang dans le catalogue + 1 ; 0 : gabarit libre */ pub plan: u8, /* emprise réelle, puis lettre de chaque panneau (0 : celle du modèle), appuis de chaque élément et cap de chaque mur */ pub free: Option<Box<Plan>>, pub face: Vec<u8>, pub held: Vec<[u16; 2]>, pub dirs: Vec<u16>, /* matériau de chaque élément, vide si uniforme */ pub coat: Vec<u8>, /* écriteaux : mur, étage, modèle + 1 */ pub signs: Vec<(u8, u8, u8)>, /* matériau des cheminées, `KEEP` : assorti aux murs */ pub flue: u8 }
 /// Profils de ruine d'un bâtiment à terre.
 pub mod ruin { pub const HEAP: u8 = 0; /* basculé d'un bloc */ pub const TOPPLE: u8 = 1; pub const FRONT: u8 = 2; pub const ANGLE: u8 = 3; pub const GABLE: u8 = 4; /* murs calcinés */ pub const SHELL: u8 = 5; /* affaissé d'un côté */ pub const SPREAD: u8 = 6; }
 fn mix(a: u32, b: u32) -> u32 { let h = (a ^ b).wrapping_mul(16777619); h ^ h >> 13 }
@@ -39,16 +39,17 @@ impl Building {
         let (len, dep, floors) = match shape { 2 => (2, 2, floors.clamp(4, FLOORS)), 1 => (len.clamp(3, LEN), 3, 2), 3 => (len.clamp(4, LEN), 5, floors.clamp(2, FLOORS)), 4 => (2, 2, 1), 5 => (1, 1, 6), 6 => (2, 2, 4), 7 => (2, 2, 4), _ => (len.clamp(2, LEN), 3, floors.clamp(1, FLOORS)) };
         Self::raise(id, shape, x, y, rot, (len, dep, floors), skin, roof, 0)
     }
-    /// Bâtiment du catalogue ; `w` choisit l'habillage (4 bits bas) et le toit (4 bits hauts) parmi ceux du modèle.
+    /// Bâtiment du catalogue ; `w` choisit la famille d'habillage (4 bits bas) et le toit (4 bits hauts) parmi ceux du modèle, puis la nuance.
     pub fn civil(id: u32, n: u8, w: u8, x: i32, y: i32, rot: u8, k: &Look) -> Self {
         let n = (n as usize).min(catalog().len() - 1); let m = &catalog()[n]; let pick = |l: &[u8], i: u8| if l.is_empty() { 0 } else { l[i as usize % l.len()] };
         let (shape, size) = match m.block { 0 => (if m.hall { 3 } else { 0 }, (m.len(), m.dep, if k.floors > 0 { k.floors } else { m.floors })), 8 => (8, (3, 3, 4)), 9 => (9, (2, 2, 5)), 10 => (10, (4, 4, 3)), k => (k, (2, 2, 1)) };
-        Self::raise(id, shape, x, y, rot, size, Look::or(k.skin, pick(&m.skin, w & 15)), Look::or(k.roof, pick(&m.roof, w >> 4)), n as u8 + 1)
+        let seed = (n << 8 | w as usize) as u64; let (skin, roof) = if m.block > 0 { outfit(shape, seed) } else { (shade(&[family(pick(&m.skin, w & 15))], seed), pick(&m.roof, w >> 4)) };
+        Self { flue: k.flue, ..Self::raise(id, shape, x, y, rot, size, Look::or(k.skin, skin), Look::or(k.roof, roof), n as u8 + 1) }
     }
     /// Coquille vide, à garnir d'éléments.
-    pub fn bare(id: u32, shape: u8, x: i32, y: i32, (len, dep, floors): (u8, u8, u8), skin: u8, roof: u8) -> Self { Self { id, def: 255, shape, x, y, rot: 0, len, dep, floors, skin, roof, owner: 255, elems: vec![], inside: vec![], queue: vec![], prog: 0, rally: None, done: 1, need: 1, down: false, wreck: 0, lean: 0, burn: 0, soot: 0, plan: 0, free: None, face: vec![], held: vec![], dirs: vec![], coat: vec![], signs: vec![] } }
+    pub fn bare(id: u32, shape: u8, x: i32, y: i32, (len, dep, floors): (u8, u8, u8), skin: u8, roof: u8) -> Self { Self { id, def: 255, shape, x, y, rot: 0, len, dep, floors, skin, roof, owner: 255, elems: vec![], inside: vec![], queue: vec![], prog: 0, rally: None, done: 1, need: 1, down: false, wreck: 0, lean: 0, burn: 0, soot: 0, plan: 0, free: None, face: vec![], held: vec![], dirs: vec![], coat: vec![], signs: vec![], flue: KEEP } }
     /// Bâtiment d'un objet de la carte, sans ses réglages de façade (voir `MapData::raise`).
-    pub fn of(id: u32, b: &Obj, k: &Look) -> Self { let (x, y, r) = (cm(b.x) / M * M, cm(b.y) / M * M, (b.rot >> 14) as u8); if b.k == o::CIVIL { Self::civil(id, b.v, b.w, x, y, r, k) } else { Self::new(id, b.k - o::HOUSE, x, y, r, b.v & 15 | b.v >> 3 & 16, if k.floors > 0 { k.floors } else { b.v >> 4 & 7 }, Look::or(k.skin, b.w & 15), Look::or(k.roof, b.w >> 4)) } }
+    pub fn of(id: u32, b: &Obj, k: &Look) -> Self { let (x, y, r) = (cm(b.x) / M * M, cm(b.y) / M * M, (b.rot >> 14) as u8); if b.k == o::CIVIL { Self::civil(id, b.v, b.w, x, y, r, k) } else { let (skin, roof) = if (o::BUNKER..=o::MILL).contains(&b.k) { outfit(b.k - o::HOUSE, (b.y as u64) << 20 ^ b.x as u64) } else { (b.w & 15, b.w >> 4) }; Self { flue: k.flue, ..Self::new(id, b.k - o::HOUSE, x, y, r, b.v & 15 | b.v >> 3 & 16, if k.floors > 0 { k.floors } else { b.v >> 4 & 7 }, Look::or(k.skin, skin), Look::or(k.roof, roof)) } } }
     pub fn model(&self) -> Option<&'static Model> { catalog().get((self.plan as usize).wrapping_sub(1)) }
     /// Rang d'un panneau dans sa façade, vue de l'extérieur.
     pub fn rank(&self, i: usize) -> usize { let e = &self.elems[i]; if self.free.is_some() { return self.elems[..i].iter().rev().take_while(|q| q.wall() && (q.side, q.f) == (e.side, e.f)).count(); } self.place(e.side, e.lx, e.lz) }
