@@ -110,6 +110,16 @@ Les règles de pose sont dans `sim/src/edit.rs`, communes à l'aperçu (`game/sc
 
 Les quartiers (`sim/src/quarter.rs`) sont des trames d'îlots de 32 × 26 m, une lettre par îlot. Ils se posent dans l'éditeur ou par le réglage « Quartiers » du générateur.
 
+### Églises
+
+`assetgen/eglise.py` sculpte les pièces, `bridge/src/eglise.rs` les assemble sur la nef, le clocher et les églises des lieux réels : lancettes, contreforts, portail, rosace, chevet à trois pans, beffroi. Le toit choisi dans l'éditeur fixe la coiffe du clocher ; la nef est en ardoise (ardoise, tôle, mansarde) ou en tuile (autres).
+
+| Toit | Coiffe | Toit | Coiffe |
+|---|---|---|---|
+| Tuile | pavillon ou bâtière | Plat | terrasse à pinacles |
+| Ardoise | flèche | Shed | bâtière |
+| Tôle, mansarde | bulbe | | |
+
 ## Animations
 
 `assetgen/anim.py` décrit les clips (`FOOT_CLIPS`, `CAV_CLIPS`) et les jeux de variantes (`FOOT_SETS`, `CAV_SETS`). Le rendu (`bridge/src/scene.rs`) y pioche par soldat, sans effet sur la simulation. Pour ajouter une variante : écrire le clip, le citer dans son jeu, lancer `python3 assetgen/anim.py`. Contrôle sans moteur : `python3 assetgen/preview.py rifle_b rest,slope sortie.png`.
@@ -131,7 +141,7 @@ Les quartiers (`sim/src/quarter.rs`) sont des trames d'îlots de 32 × 26 m, une
 - Adaptations au jeu : carte tournée selon la trame des rues, bâtiments habillés de modules du jeu sur leur emprise réelle, eau ramenée à un seul niveau, dénivelé plafonné à 60 m, ponts ajoutés s'ils manquent entre deux rives, obstacles retirés autour des départs et sur les accès.
 - Époque : les bâtiments datés d'après 1945, les autoroutes et les pistes cyclables sont retirées. Beaucoup de dates manquent ; un bâtiment sans date reste. Le bâtiment situé sous le point choisi est toujours conservé.
 - Bâtiments IGN sous [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/), source citée dans la carte.
-- La basilique de Saint-Nicolas-de-Port a son modèle (`assetgen/basilique.py`, cotes relevées sur le LiDAR HD), dans son état de l'été 1940 : deux travées sud de la nef effondrées.
+- La basilique de Saint-Nicolas-de-Port a son modèle (`assetgen/basilique.py`, cotes relevées sur le LiDAR HD), intact au début de la partie.
 - Bouton « Poser l'immeuble mansardé au lieu choisi » : ce modèle (`assetgen/immeuble.py`) remplace le bâtiment du lieu sur chaque carte importée qui le contient. L'emplacement reste dans `options.json` (`immeuble`).
 
 `sim/tests/lieu.json` est un lieu fictif, sans donnée OpenStreetMap.
