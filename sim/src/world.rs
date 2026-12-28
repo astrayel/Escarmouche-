@@ -2,6 +2,7 @@
 use crate::{build::*, catalog::catalog, fx::*, map::*, nav::*, rules::*};
 use serde::{Deserialize, Serialize};
 pub const NONE: u8 = 255;
+pub const DRAFT: u8 = 255; // carte sans partie : navigation non calculée avant `ready`
 pub const DRILL: u8 = 2; // mode exercice : ni armée ni base au départ, ni fin de partie
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct PSetup { pub name: String, pub team: u8, pub ai: u8, /* 0 humain, 1..10 niveau */ pub color: u8, /* rang dans ARMIES, ou RECRUIT */ pub army: u8, pub start: u8 }
@@ -53,7 +54,7 @@ pub enum Ev {
 pub struct World {
     pub setup: Setup, pub map: MapData, pub w: i32, pub h: i32, pub height: Vec<i16>, pub tick: u32, pub rng: Rng, pub units: Vec<Unit>, pub free: Vec<u32>, pub buildings: Vec<Building>, pub trees: Vec<Tree>, pub props: Vec<Prop>, pub bridges: Vec<Bridge>, pub shells: Vec<Shell>, pub mines: Vec<Mine>, pub charges: Vec<Charge>, pub strikes: Vec<Strike>, pub falls: Vec<Fall>, pub smokes: Vec<Smoke>, pub zones: Vec<Zone>, pub players: Vec<Player>,
     pub cover: Vec<u8>, pub vis: Vec<Vec<u8>>, pub winner: u8, pub next_squad: u32, pub hold: (u8, u32), /* tic du début des combats, 0 pendant le déploiement */ pub begun: u32, /* fin forcée du déploiement */ pub limit: u32,
-    #[serde(skip)] pub nav: Nav, #[serde(skip)] raw: [Vec<u8>; 4], #[serde(skip)] pub bcell: Vec<u16>, #[serde(skip)] tcell: Vec<u16>, #[serde(skip)] pcell: Vec<u16>, #[serde(skip)] deck: Vec<u16>, #[serde(skip)] pub ev: Vec<Ev>, /* par maille de 4 m : sol, sommet opaque, bâtiment, arbres */ #[serde(skip)] block: Vec<(i16, i16, u16, u8)>, #[serde(skip)] gs: Vec<u32>, #[serde(skip)] gi: Vec<u32>, #[serde(skip)] gt: Vec<u8>, #[serde(skip)] hits: Vec<(u32, i32, i32, u8, bool)>, pub ai_cmds: Vec<(u8, Cmd)>,
+    #[serde(skip)] pub nav: Nav, #[serde(skip)] raw: [Vec<u8>; 4], #[serde(skip)] pub bcell: Vec<u16>, #[serde(skip)] tcell: Vec<u32>, #[serde(skip)] pcell: Vec<u32>, #[serde(skip)] deck: Vec<u16>, #[serde(skip)] pub ev: Vec<Ev>, /* par maille de 4 m : sol, sommet opaque, bâtiment, arbres */ #[serde(skip)] block: Vec<(i16, i16, u16, u8)>, #[serde(skip)] gs: Vec<u32>, #[serde(skip)] gi: Vec<u32>, #[serde(skip)] gt: Vec<u8>, #[serde(skip)] hits: Vec<(u32, i32, i32, u8, bool)>, pub ai_cmds: Vec<(u8, Cmd)>,
 }
 const G: i32 = 4 * M; // maille du voisinage et de la vision
 const B: i32 = 4; // maille grossière : B mailles de voisinage
@@ -87,13 +88,17 @@ impl World {
     }
     /// Reconstruit les index non sérialisés.
     pub fn rebuild(&mut self) {
-        let n = (self.w * self.h) as usize; self.bcell = vec![0; n]; self.tcell = vec![0; n]; self.pcell = vec![0; n]; self.deck = vec![0; n]; self.block = vec![(0, 0, 0, 0); ((self.w / 4 + 1) * (self.h / 4 + 1)) as usize]; self.raw = std::array::from_fn(|_| vec![0; n]); self.nav = Nav { w: self.w, h: self.h, cost: std::array::from_fn(|_| vec![0; n]), ver: 1, flows: vec![] };
-        for i in 0..self.trees.len() { if self.trees[i].hp > 0 { if let Some(c) = self.cell(self.trees[i].x, self.trees[i].y) { self.tcell[c] = i as u16 + 1; } } }
+        let n = (self.w * self.h) as usize; self.bcell = vec![0; n]; self.tcell = vec![0; n]; self.pcell = vec![0; n]; self.deck = vec![0; n]; self.block = vec![(0, 0, 0, 0); ((self.w / 4 + 1) * (self.h / 4 + 1)) as usize]; self.raw = std::array::from_fn(|_| vec![0; n]); self.nav = Nav { w: self.w, h: self.h, cost: std::array::from_fn(|_| vec![0; n]), ver: 1, flows: vec![], wide: None };
+        for i in 0..self.trees.len() { if self.trees[i].hp > 0 { if let Some(c) = self.cell(self.trees[i].x, self.trees[i].y) { self.tcell[c] = i as u32 + 1; } } }
         for i in 0..self.props.len() { if self.props[i].hp > 0 { self.mark_prop(i); } }
         for i in 0..self.buildings.len() { self.mark_building(i); }
         for i in 0..self.bridges.len() { self.mark_bridge(i); }
-        self.renav(0, 0, self.w - 1, self.h - 1);
+        if self.setup.mode != DRAFT { self.renav(0, 0, self.w - 1, self.h - 1); }
     }
+    /// Carte seule, pour l'éditeur et les aperçus.
+    pub fn draft(m: MapData) -> Self { Self::new(Setup { mode: DRAFT, players: vec![], size: 20, fog: false, res: [0, 0], seed: 1, minutes: 0, deploy: false, share: 0 }, m) }
+    /// Calcule la navigation d'une carte ouverte par `draft`.
+    pub fn ready(&mut self) { if self.setup.mode == DRAFT { self.setup.mode = 0; self.renav(0, 0, self.w - 1, self.h - 1); } }
     pub fn load(mut self) -> Self { self.rebuild(); self }
     pub fn cell(&self, x: i32, y: i32) -> Option<usize> { let (cx, cy) = (x.div_euclid(M), y.div_euclid(M)); (cx >= 0 && cy >= 0 && cx < self.w && cy < self.h).then(|| (cy * self.w + cx) as usize) }
     /// Altitude du sol en cm (bilinéaire).
@@ -103,13 +108,13 @@ impl World {
     }
     pub fn deck_at(&self, x: i32, y: i32) -> Option<(usize, usize)> { let c = self.cell(x, y)?; let b = self.deck[c]; if b == 0 { return None; } let br = &self.bridges[b as usize - 1]; let l = br.spans.len() as i32; let along = if br.rot == 0 { x - br.x } else { y - br.y }; let s = (along + l * 2 * M).div_euclid(4 * M); (s >= 0 && s < l && br.spans[s as usize] > 0).then(|| (b as usize - 1, s as usize)) }
     pub fn foot_z(&self, x: i32, y: i32) -> i32 { match self.deck_at(x, y) { Some((b, _)) => self.bridges[b].z + 25, None => self.z(x, y).max(WATER - 45) } }
-    fn mark_prop(&mut self, i: usize) { let p = self.props[i].clone(); for t in [-M * 2 / 3, 0, M * 2 / 3] { let (dx, dy) = polar(p.rot, t); let k = if matches!(p.k, o::WIRE | o::SANDBAG | o::WALL | o::FENCE | o::LOGS | o::PLANKS) { 1 } else { 0 }; if let Some(c) = self.cell(p.x + dx * k, p.y + dy * k) { self.pcell[c] = if p.hp > 0 { i as u16 + 1 } else if self.pcell[c] == i as u16 + 1 { 0 } else { self.pcell[c] }; } } }
+    fn mark_prop(&mut self, i: usize) { let p = self.props[i].clone(); for t in [-M * 2 / 3, 0, M * 2 / 3] { let (dx, dy) = polar(p.rot, t); let k = if matches!(p.k, o::WIRE | o::SANDBAG | o::WALL | o::FENCE | o::LOGS | o::PLANKS) { 1 } else { 0 }; if let Some(c) = self.cell(p.x + dx * k, p.y + dy * k) { self.pcell[c] = if p.hp > 0 { i as u32 + 1 } else if self.pcell[c] == i as u32 + 1 { 0 } else { self.pcell[c] }; } } }
     fn mark_building(&mut self, i: usize) { if let Some(p) = self.buildings[i].free.clone() { let down = self.buildings[i].down; for (x, y) in p.cells() { if let Some(c) = self.cell(x * M, y * M) { self.bcell[c] = i as u16 + 1; if down { self.cover[c] = 45; } } } return; } let (x, y, (hx, hy), down) = { let b = &self.buildings[i]; (b.x, b.y, b.half(), b.down) }; for cy in (y - hy).div_euclid(M)..(y + hy).div_euclid(M) { for cx in (x - hx).div_euclid(M)..(x + hx).div_euclid(M) { if cx >= 0 && cy >= 0 && cx < self.w && cy < self.h { let c = (cy * self.w + cx) as usize; self.bcell[c] = i as u16 + 1; if down { self.cover[c] = 45; } } } } }
     fn mark_bridge(&mut self, i: usize) { let b = self.bridges[i].clone(); let l = b.spans.len() as i32 * 2; let wd = if b.temp { 2 } else { 3 }; for a in -l..l { for t in -wd..wd { let (cx, cy) = if b.rot == 0 { (b.x / M + a, b.y / M + t) } else { (b.x / M + t, b.y / M + a) }; if cx >= 0 && cy >= 0 && cx < self.w && cy < self.h { self.deck[(cy * self.w + cx) as usize] = i as u16 + 1; } } } }
     pub fn renav(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
         let (x0, y0, x1, y1) = (x0.max(0), y0.max(0), x1.min(self.w - 1), y1.min(self.h - 1)); let w1 = self.w + 1;
         for y in y0..=y1 { for x in x0..=x1 { let c = (y * self.w + x) as usize; let h = [0, 1, w1, w1 + 1].map(|d| self.height[(y * w1 + x + d) as usize] as i32); let sl = h.iter().max().unwrap() - h.iter().min().unwrap(); let gr = self.map.ground[c];
-            let mut v = match gr { g::ROAD | g::COBBLE | g::PATH => [4; 4], g::MUD => [7, 7, 9, 7], g::FIELD => [6; 4], g::SAND => [6, 6, 9, 6], g::MARSH => [10, 12, 16, 14], g::ROCK => [6, 8, 9, 8], g::FORD => [22, 18, BLOCK, BLOCK], g::DEEP => [BLOCK; 4], _ => [5u8; 4] };
+            let mut v = match gr { g::ROAD | g::COBBLE | g::PATH | g::TAR | g::SETT => [4; 4], g::MUD => [7, 7, 9, 7], g::FIELD => [6; 4], g::SAND => [6, 6, 9, 6], g::MARSH => [10, 12, 16, 14], g::ROCK => [6, 8, 9, 8], g::FORD => [22, 18, BLOCK, BLOCK], g::DEEP => [BLOCK; 4], _ => [5u8; 4] };
             if v[0] != BLOCK { if sl > 60 { for q in &mut v { *q += 3; } } if sl > 150 { v[1] = BLOCK; v[2] = BLOCK; v[3] = BLOCK; } if sl > 260 { v[0] = BLOCK; } }
             let mut put = |a: [u8; 4]| for i in 0..4 { if v[i] != BLOCK { v[i] = v[i].max(a[i]); } };
             if self.tcell[c] > 0 { put([7, 10, BLOCK, 10]); }
@@ -119,7 +124,7 @@ impl World {
             if x == 0 || y == 0 || x == self.w - 1 || y == self.h - 1 { v = [BLOCK; 4]; }
             for i in 0..4 { self.raw[i][c] = v[i]; } } }
         let mut chg = false; for y in (y0 - 1).max(0)..=(y1 + 1).min(self.h - 1) { for x in (x0 - 1).max(0)..=(x1 + 1).min(self.w - 1) { let c = (y * self.w + x) as usize; for i in 0..4 { let mut v = self.raw[i][c]; if i >= 2 && v != BLOCK { for (dx, dy) in D8 { let (a, b) = (x + dx, y + dy); if a >= 0 && b >= 0 && a < self.w && b < self.h && self.raw[i][(b * self.w + a) as usize] == BLOCK { v = BLOCK; } } } chg |= (self.nav.cost[i][c] == BLOCK) != (v == BLOCK); self.nav.cost[i][c] = v; } } }
-        if chg { self.nav.ver += 1; self.ev.push(Ev::Nav); }
+        self.nav.touch((x0 - 1).max(0), (y0 - 1).max(0), (x1 + 1).min(self.w - 1), (y1 + 1).min(self.h - 1)); if chg { self.nav.ver += 1; self.ev.push(Ev::Nav); }
         for gy in y0 / 4..=y1 / 4 { for gx in x0 / 4..=x1 / 4 { let z = self.z(gx * G + G / 2, gy * G + G / 2); let (mut t, mut n, mut b) = (0u8, 0, 0); for y in gy * 4..(gy * 4 + 4).min(self.h) { for x in gx * 4..(gx * 4 + 4).min(self.w) { let c = (y * self.w + x) as usize; t += (self.tcell[c] > 0) as u8; let i = self.bcell[c]; if i > 0 && !self.buildings[i as usize - 1].down { n += 1; b = i; } } }
             self.block[(gy * (self.w / 4 + 1) + gx) as usize] = (z as i16, if n > 5 { let q = &self.buildings[b as usize - 1]; (self.z(q.x, q.y) + q.height_cm()) as i16 } else { b = 0; z as i16 }, b, t); } }
     }
@@ -197,7 +202,7 @@ impl World {
     /// Un obstacle se pose près de l'infanterie, ou dans la zone pendant le déploiement.
     pub fn can_defend(&self, x: i32, y: i32, p: u8) -> bool {
         let Some(c) = self.cell(x, y) else { return false }; let near = || self.units.iter().any(|u| u.alive && u.owner == p && unit(u.kind).class.foot() && d2(u.x, u.y, x, y) < (25 * M as i64).pow(2));
-        self.bcell[c] == 0 && self.pcell[c] == 0 && self.deck[c] == 0 && self.map.ground[c] != g::DEEP && self.props.len() < 60000 && if self.begun == 0 { self.zone(p, x, y) == (x, y) } else { near() }
+        self.bcell[c] == 0 && self.pcell[c] == 0 && self.deck[c] == 0 && self.map.ground[c] != g::DEEP && self.props.len() < OBJS && if self.begun == 0 { self.zone(p, x, y) == (x, y) } else { near() }
     }
     fn place(&mut self, def: u8, x: i32, y: i32, rot: u8, p: u8, done: bool) -> bool {
         let (mut x, mut y) = (x, y); if done { 'f: for r in 0..14 { for a in 0..16u16 { let (dx, dy) = polar(a * 4096, r * 3 * M); if self.can_place(def, x + dx, y + dy, rot, NONE) { x += dx; y += dy; break 'f; } } } } else if !self.can_place(def, x, y, rot, p) { return false; }
@@ -518,7 +523,7 @@ impl World {
         self.shells = l; for (x, y, z, s) in boom { if s.smoke { self.smokes.push(Smoke { x, y, end: self.tick + 560 }); self.ev.push(Ev::Smoke { x, y }); continue; } self.explode(x, y, z, s.splash, s.dmg, s.pen, s.owner, if s.arc { 0 } else { 1 }); }
     }
     /// Indices + 1 distincts, croissants, d'une grille d'occupation autour d'un point.
-    fn around(&self, grid: &[u16], x: i32, y: i32, r: i32) -> Vec<usize> { let mut v = vec![]; for cy in ((y - r) / M).max(0)..=((y + r) / M).min(self.h - 1) { for cx in ((x - r) / M).max(0)..=((x + r) / M).min(self.w - 1) { let i = grid[(cy * self.w + cx) as usize]; if i > 0 { v.push(i as usize - 1); } } } v.sort_unstable(); v.dedup(); v }
+    fn around<T: Copy + Into<u32>>(&self, grid: &[T], x: i32, y: i32, r: i32) -> Vec<usize> { let mut v = vec![]; for cy in ((y - r) / M).max(0)..=((y + r) / M).min(self.h - 1) { for cx in ((x - r) / M).max(0)..=((x + r) / M).min(self.w - 1) { let i: u32 = grid[(cy * self.w + cx) as usize].into(); if i > 0 { v.push(i as usize - 1); } } } v.sort_unstable(); v.dedup(); v }
     pub fn explode(&mut self, x: i32, y: i32, z: i32, r: i32, dmg: i32, pen: i32, owner: u8, kind: u8) {
         self.ev.push(Ev::Boom { x, y, z, r, k: kind }); let mut h = vec![];
         self.near(x, y, r + 2 * M, |_, u, d| { let def = unit(u.kind); let dz = self.eye(u) - 100 - z; let mut l = (isqrt(d) as i32 - cm(def.radius)).max(0); if u.in_b != 0 { l = isqrt((l as i64).pow(2) + (cm(dz) as i64).pow(2)) as i32; } else if dz.abs() > 350 { return; } if l >= r { return; } let walled = u.in_b == 0 && self.walled(x, y, u.x, u.y); let mut v = if def.class.foot() { dmg.min(190 + kind as i32 / 2 * 160) } else { dmg } * (r - l / 2) / r; if def.armor > pen { v = v * pen / def.armor / 3; } else if def.class.vehicle() && l > M / 2 { v /= 3; } let c = self.cover_of(u); v = v * if def.class.foot() { if kind == 2 { 100 - c / 2 } else { 36 - c * 3 / 10 } } else { 100 - c / 2 } / 100; if walled { v = v * 35 / 100; } h.push((u.id, v, 60, owner, true)); }); self.hits.extend(h);
@@ -623,8 +628,8 @@ impl World {
     /// Cohérence d'un état reçu ou relu : tailles et indices.
     fn sane(&self) -> bool {
         let (w, h, np) = (self.w, self.h, self.players.len()); let c = (w.max(0) * h.max(0)) as usize; let own = |o: u8| o == NONE || (o as usize) < np; let at = |x: i32, y: i32| x >= 0 && y >= 0 && x < w * M && y < h * M;
-        (64..=768).contains(&w) && (64..=768).contains(&h) && self.map.w == w && self.map.h == h && MapData::from_bytes(&self.map.to_bytes()).is_some() && self.height.len() == self.map.height.len() && self.cover.len() == c && self.vis.len() == 8 && self.vis.iter().all(|v| v.len() == ((w / 4 + 1) * (h / 4 + 1)) as usize) && np <= 8 && self.setup.players.len() == np
+        self.map.w == w && self.map.h == h && MapData::from_bytes(&self.map.to_bytes()).is_some() && self.height.len() == self.map.height.len() && self.cover.len() == c && self.vis.len() == 8 && self.vis.iter().all(|v| v.len() == ((w / 4 + 1) * (h / 4 + 1)) as usize) && np <= 8 && self.setup.players.len() == np
             && self.units.len() < 65536 && self.units.iter().all(|u| !u.alive || (u.kind as usize) < k::N && (u.owner as usize) < np && at(u.x, u.y) && u.in_b as usize <= self.buildings.len() && (u.in_b == 0 || u.post as usize <= self.buildings[u.in_b as usize - 1].elems.len())) && self.free.iter().all(|f| (*f as usize) < self.units.len())
-            && self.buildings.len() < 65535 && self.buildings.iter().enumerate().all(|(i, b)| b.id as usize == i + 1 && own(b.owner) && b.rot < 4 && (b.free.as_ref().map_or(b.shape != 12 && b.len <= 10 && b.floors <= 7, |p| b.shape == 12 && p.sane() && b.held.len() == b.elems.len() && (b.face.is_empty() || b.face.len() <= b.elems.len()) && b.elems.iter().all(|e| (e.side as usize) < b.dirs.len().max(2)))) && b.plan as usize <= catalog().len() && b.elems.iter().all(|e| e.f <= 40) && (b.def == 255 || (b.def as usize) < rules().buildings.len()) && b.queue.iter().all(|k| (*k as usize) < k::N)) && self.trees.len() < 65535 && self.props.len() < 65535 && self.bridges.len() < 65535 && self.zones.iter().all(|z| own(z.owner)) && self.charges.iter().all(|c| c.b as usize <= self.buildings.len() && own(c.owner)) && self.mines.iter().all(|m| own(m.owner)) && self.falls.iter().all(|f| f.b > 0 && f.b as usize <= self.buildings.len() && own(f.owner))
+            && self.buildings.len() < 65535 && self.buildings.iter().enumerate().all(|(i, b)| b.id as usize == i + 1 && own(b.owner) && b.rot < 4 && (b.free.as_ref().map_or(b.shape != 12 && b.len <= 10 && b.floors <= 7, |p| b.shape == 12 && p.sane() && b.held.len() == b.elems.len() && (b.face.is_empty() || b.face.len() <= b.elems.len()) && b.elems.iter().all(|e| (e.side as usize) < b.dirs.len().max(2)))) && b.plan as usize <= catalog().len() && b.elems.iter().all(|e| e.f <= 40) && (b.def == 255 || (b.def as usize) < rules().buildings.len()) && b.queue.iter().all(|k| (*k as usize) < k::N)) && self.trees.len() <= OBJS && self.props.len() <= OBJS && self.bridges.len() < 65535 && self.zones.iter().all(|z| own(z.owner)) && self.charges.iter().all(|c| c.b as usize <= self.buildings.len() && own(c.owner)) && self.mines.iter().all(|m| own(m.owner)) && self.falls.iter().all(|f| f.b > 0 && f.b as usize <= self.buildings.len() && own(f.owner))
     }
 }

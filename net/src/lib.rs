@@ -3,10 +3,10 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sim::{map::MapData, rules::LEVEL, world::*};
 use std::{collections::{HashMap, VecDeque}, io::{ErrorKind, Read, Write}, net::*, time::{Duration, Instant}};
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 pub const PORT: u16 = 47800;
 /// Trame reçue : l'hôte n'attend que des ordres, le client peut recevoir une partie entière.
-const MAX_FRAME: [usize; 2] = [1 << 20, 48 << 20];
+const MAX_FRAME: [usize; 2] = [1 << 20, 160 << 20];
 pub const SLOTS: usize = 8;
 const MAX_LAG: u32 = 60;
 /// Lots gardés pour un joueur qui rattrape la partie.

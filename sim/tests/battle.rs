@@ -12,6 +12,13 @@ fn arena() -> World { let mut s = setup(2, 0, 0, 0, 5); s.fog = false; World::ne
         for cl in 0..4 { for i in 1..p.players { let (a, b) = (m.starts[0], m.starts[i]); let a = w.nav.snap(cl, cm(a.0), cm(a.1)); let b = w.nav.snap(cl, cm(b.0), cm(b.1)); assert!(w.nav.reachable(cl, a.0, a.1, b.0, b.1, 1), "{} classe {cl} joueur {i}", p.name); } }
         assert!(m.objs.iter().filter(|o| o::built(o.k)).count() >= 5, "{}", p.name); assert!(m.zones.len() >= 5); }
 }
+/// Réglages au maximum : la carte se relit, tout le monde peut se rejoindre et un camion traverse la carte.
+#[test] fn grande_carte() {
+    let p = |size, players| Params { name: "max".into(), size, players, seed: 3, rivers: 6, hills: 3.0, forest: 3.0, villages: 27, ruins: 3.0, trenches: 3, mountains: 3.0, industry: 12, biome: 0, towns: vec![9, 0, 1, 2, 3, 4, 5, 6, 7, 8] };
+    for p in [p(1024, 4), p(448, 5)] { let m = generate(&p); assert!(MapData::from_bytes(&m.to_bytes()).is_some_and(|q| q.roads == m.roads)); assert!(m.roads.len() > 40 && m.zones.len() > 20); let mut w = World::new(setup(p.players, 0, 0, 0, 1), m.clone()); assert_eq!(w.nav.wide.is_some(), p.size > 768);
+        for cl in 0..4 { for i in 1..p.players { let (a, b) = (m.starts[0], m.starts[i]); let a = w.nav.snap(cl, cm(a.0), cm(a.1)); let b = w.nav.snap(cl, cm(b.0), cm(b.1)); assert!(w.nav.reachable(cl, a.0, a.1, b.0, b.1, 1), "{} m, classe {cl}, joueur {i}", p.size); } }
+        if p.size < 768 { continue; } let (a, b) = (m.starts[0], m.starts[2]); let u = w.squad(k::TRUCK, 0, cm(a.0), cm(a.1), 0); let q = w.nav.snap(2, cm(b.0), cm(b.1)); w.order(&u, Ok_::Move, q.0, q.1, 0, false, 0, None); let far = |w: &World| w.get(u[0]).map_or(0, |v| dist(v.x, v.y, q.0, q.1)); let d = far(&w); assert!(d > 700 * M); for _ in 0..9000 { w.step(&[]); if far(&w) < 12 * M { break; } } assert!(far(&w) < 12 * M, "reste {} m sur {}", far(&w) / M, d / M); }
+}
 #[test] fn deplacement() { let mut w = arena(); let u = w.squad(k::RIFLE, 0, 20 * M, 64 * M, 16384); w.squad(k::TRUCK, 1, 120 * M, 10 * M, 0); w.order(&u, Ok_::Move, 60 * M, 70 * M, 0, false, 0, None); for _ in 0..460 { w.step(&[]); } for i in u { let q = w.get(i).unwrap(); assert!(dist(q.x, q.y, 60 * M, 70 * M) < 5 * M, "{} {}", q.x / M, q.y / M); assert!(q.q.is_empty()); } }
 #[test] fn char_detruit_maison() {
     let mut m = flat(); m.objs.push(Obj { k: o::HOUSE, x: 6400, y: 6400, rot: 0, v: 4 | 2 << 4, w: 0 }); let mut s = setup(2, 0, 0, 0, 5); s.fog = false; let mut w = World::new(s, m);
