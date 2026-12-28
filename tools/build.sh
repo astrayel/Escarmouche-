@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compile la bibliothèque et exporte le jeu. Usage : [MAJ_URL=https://…] tools/build.sh [linux] [windows]
+# Compile la bibliothèque et exporte le jeu. Usage : [MAJ_URL=http://…] tools/build.sh [linux] [windows]
 set -euo pipefail
 cd "$(dirname "$0")/.."; mkdir -p game/bin
 # Lance le jeu exporté : Godot sort en 0 même sans la bibliothèque, seule la trace de godot-rust prouve son chargement.

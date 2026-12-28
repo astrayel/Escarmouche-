@@ -23,4 +23,4 @@ def entry(f):
 out, build, version, url = Path(sys.argv[1]), int(sys.argv[2]), *sys.argv[3:]
 files = {f.name: entry(f) for f in sorted(out.iterdir()) if f.name not in ("maj.json", "maj.cfg")}
 (out / "maj.json").write_text(json.dumps({"build": build, "version": version, "files": files}, separators=(",", ":")))
-(out / "maj.cfg").write_text(f'; Mise à jour : dossier HTTPS où sont publiés maj.json et les fichiers du jeu. Vide : désactivée.\n[maj]\nurl="{url}"\n; true : installe sans demander.\nauto=false\n', encoding="utf-8")
+(out / "maj.cfg").write_text(f'; Mise à jour : adresse (http ou https) du dossier où sont publiés maj.json et les fichiers du jeu. Vide : désactivée.\n[maj]\nurl="{url}"\n; true : installe sans demander.\nauto=false\n', encoding="utf-8")

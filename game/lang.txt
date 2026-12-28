@@ -4,7 +4,7 @@ SKIRMISH|Escarmouche contre l'IA|Skirmish vs AI
 LAN|Réseau local|LAN game
 MAJ_GET|Mettre à jour : %s (%s)|Update: %s (%s)
 MAJ_RUN|Mise à jour : %d %%|Updating: %d %%
-MAJ_URL|Mise à jour : adresse HTTPS exigée|Update: HTTPS address required
+MAJ_URL|Mise à jour : adresse http:// ou https:// attendue|Update: http:// or https:// address expected
 MAJ_NET|Mise à jour : serveur injoignable|Update: server unreachable
 MAJ_BAD|Mise à jour : fichier invalide sur le serveur|Update: invalid file on server
 MAJ_WRITE|Mise à jour : dossier du jeu protégé|Update: game folder is protected

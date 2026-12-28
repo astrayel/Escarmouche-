@@ -93,8 +93,8 @@ func _parse(t: String) -> Dictionary:
 	return d
 func _same(p: String, f: String) -> bool:
 	return FileAccess.file_exists(p) and await _thread(func(): return FileAccess.get_sha256(p)) == news.files[f].sha256
-## HTTPS exigé, redirections comprises : l'empreinte des fichiers ne vaut que si le manifeste est authentique.
-func _safe(u: String) -> bool: return RegEx.create_from_string("^(https://|http://127\\.0\\.0\\.1(:\\d+)?/)").search(u) != null
+## HTTP admis pour un serveur de LAN ; une adresse HTTPS ne peut pas être redirigée vers HTTP.
+func _safe(u: String) -> bool: return u.begins_with("https://") or u.begins_with("http://") and url.begins_with("http://")
 ## Télécharge `f` dans le fichier `to`, ou dans `part` ; en entier, ou `size` octets à partir de `from`. Abandonne après 30 s sans donnée reçue.
 func _fetch(f: String, to := "", size := 1 << 22, from := -1) -> bool:
 	var u := url + f; var base := got; var head := ["User-Agent: Escarmouche", "Cache-Control: no-cache"]; if from >= 0: head.append("Range: bytes=%d-%d" % [from, from + size - 1])
