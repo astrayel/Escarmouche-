@@ -1,5 +1,6 @@
 //! Pont GDExtension : session réseau, fil de simulation, requêtes de l'interface.
 mod body;
+mod eglise;
 mod fx;
 mod scene;
 use godot::{classes::{image::Format, Image, MultiMeshInstance3D}, prelude::*};
@@ -7,7 +8,7 @@ use net::{Ev as Nev, Finder, Kind, Replay, Session};
 use body::Blast;
 use scene::*;
 use serde_json::{json, Value};
-use sim::{build::{foot, Building, Ek}, catalog::{catalog, materials, works}, drill::*, edit::{under, Put}, fx::*, look::*, map::*, mapgen, osm, rules::*, world::*};
+use sim::{build::{area, Building, Ek}, catalog::{catalog, materials, works}, drill::*, edit::{under, Put}, fx::*, look::*, map::*, mapgen, osm, rules::*, world::*};
 use std::{collections::{HashSet, VecDeque}, sync::{mpsc::{channel, Receiver, Sender}, Arc, Mutex}};
 struct Ext;
 #[gdextension]
@@ -54,6 +55,7 @@ const NOWHERE: Vector3 = Vector3::new(0.0, -1000.0, 0.0);
 fn open(b: &PackedByteArray) -> Option<(Save, World)> { let s = postcard::from_bytes::<Save>(b.as_slice()).ok().filter(|s| s.ver == net::VERSION)?; let w = World::restore(&s.world)?; Some((s, w)) }
 /// Carte sans joueurs ni partie.
 fn bare(m: MapData) -> World { World::new(Setup { mode: 0, players: vec![], size: 20, fog: false, res: [0, 0], seed: 1, minutes: 0, deploy: false, share: 0 }, m) }
+fn cap(a: f32) -> u16 { (a / ANG).round() as i32 as u16 }
 fn aim(a: &PackedInt32Array) -> Option<(u32, At)> { let &[id, side, f, i] = a.as_slice() else { return None }; Some((id as u32, At { side: side as u8, f: f as u8, i: i as u8 })) }
 /// Objet de la carte dont est issu le bâtiment `id` de l'éditeur.
 fn standing(m: &MapData, id: u32) -> Option<&Obj> { m.objs.iter().filter(|b| o::built(b.k)).nth((id as usize).checked_sub(1)?) }
@@ -63,7 +65,7 @@ fn pane(w: &World, b: &Building, i: usize) -> Option<[f32; 6]> {
     let wide = match wall { Some((l, n)) => if gable { l } else { l / n as f32 }, None => if gable { b.dep as f32 * 2.0 } else { 2.0 } }; let cap = if b.free.is_some() { b.dirs[side as usize] } else { b.post_dir(i) };
     Some([x as f32 * F, (w.bz(b) + f as i32 * b.fh()) as f32 / 100.0, y as f32 * F, cap as f32 * ANG, wide, if gable { 2.2 } else { b.fh() as f32 / 100.0 }])
 }
-fn put(k: i32, x: f32, z: f32, rot: f32, v: i32, w: i32) -> Put { Put { k, x: (x * 100.0) as i32, y: (z * 100.0) as i32, rot: (rot / ANG).round() as i32 as u16, v: v as u32, w: w as u32 } }
+fn put(k: i32, x: f32, z: f32, rot: f32, v: i32, w: i32) -> Put { Put { k, x: (x * 100.0) as i32, y: (z * 100.0) as i32, rot: cap(rot), v: v as u32, w: w as u32 } }
 fn w_team(t: &[u8], o: u8) -> u8 { t.get(o as usize).copied().unwrap_or(NONE) }
 fn js(v: Value) -> GString { GString::from(v.to_string().as_str()) }
 fn mi(x: f32) -> i32 { (x * M as f32) as i32 }
@@ -132,7 +134,8 @@ impl Core {
     /// Ouvre une sauvegarde dans le salon LAN déjà hébergé.
     #[func] fn load_lan(&mut self, b: PackedByteArray) -> bool { let (Some((s, w)), Some(q)) = (open(&b), &mut self.ses) else { return false }; q.restore(w, s.me); self.marks = s.marks; true }
     #[func] fn saved_marks(&mut self) -> PackedByteArray { PackedByteArray::from(std::mem::take(&mut self.marks).as_slice()) }
-    #[func] fn replay(&mut self) -> PackedByteArray { if self.rep.setup.is_none() { return PackedByteArray::new(); } self.rep.len = self.tick; PackedByteArray::from(self.rep.to_bytes().as_slice()) }
+    /// Tous les tours simulés, y compris ceux en avance sur l'affichage : la victoire s'y trouve.
+    #[func] fn replay(&self) -> PackedByteArray { if self.rep.setup.is_none() { return PackedByteArray::new(); } PackedByteArray::from(self.rep.to_bytes().as_slice()) }
     #[func] fn watch(&mut self, b: PackedByteArray) -> bool { let Some(r) = Replay::from_bytes(b.as_slice()) else { return false }; self.quit(); self.me = 254; let w = World::new(r.setup.clone().unwrap(), r.map.clone()); self.launch(w); self.team = NONE; self.work = Some(spawn(self.world.clone().unwrap(), NONE)); self.play = Some((r, 0, 0)); true }
     #[func] fn watching(&self) -> bool { self.play.is_some() }
     /// Avance réseau et simulation ; renvoie les événements réseau.
@@ -200,7 +203,7 @@ impl Core {
             let e = if df.class.foot() { [0.3, 0.9, 1.5].iter().map(|h| (d * t - v - Vector3::new(0.0, h - 0.9, 0.0)).length()).fold(9.0, f32::min) } else { (d * t - v).length() } - r; let s = e.max(0.0) + if foe && w_team(&self.teams, u.owner) == self.team { 1.0 + t * 0.012 } else { 0.0 }; if e < 0.2 + t * 0.009 && s + t * 1e-4 < best.0 { best = (s + t * 1e-4, id); } }
         let mut r = VarDictionary::new(); r.set("x", g.x); r.set("y", g.y); r.set("z", g.z); r.set("t", "ground"); r.set("id", 0); let Some(w) = &self.world else { return r }; let w = w.lock().unwrap();
         if best.1 != 0 { if let Some(u) = w.get(best.1) { r.set("t", "unit"); r.set("id", best.1 as i64); r.set("own", w.may(self.me, u.owner)); r.set("mine", u.owner == self.me); r.set("foe", w.foe(self.me, u.owner)); r.set("kind", u.kind as i32); return r; } }
-        let tg = if g == NOWHERE { 1e9 } else { (g - o).length() }; let mut bb = (tg, 0u32); for b in &w.buildings { if b.down { continue; } let (hx, hy) = b.half(); let y0 = w.bz(b) as f32 / 100.0; let lo = [(b.x - hx) as f32 * F, y0, (b.y - hy) as f32 * F]; let hi = [(b.x + hx) as f32 * F, y0 + b.height_cm() as f32 / 100.0, (b.y + hy) as f32 * F]; let (mut a, mut z) = (0.0f32, 1e9f32); for i in 0..3 { let (oo, dd) = ([o.x, o.y, o.z][i], [d.x, d.y, d.z][i]); if dd.abs() < 1e-6 { if oo < lo[i] || oo > hi[i] { z = -1.0; } continue; } let (p, q) = ((lo[i] - oo) / dd, (hi[i] - oo) / dd); a = a.max(p.min(q)); z = z.min(p.max(q)); } if a <= z && a < bb.0 { // emprise réelle : la boîte englobante couvre aussi les voisins, on avance donc dans les cases du bâtiment
+        let tg = if g == NOWHERE { 1e9 } else { (g - o).length() }; let mut bb = (tg, 0u32); for b in &w.buildings { if b.down { continue; } let (q, y0) = (b.area(), w.bz(b) as f32 / 100.0); /* rayon ramené au repère du bâtiment */ let (s, c) = (b.rot as f32 * ANG).sin_cos(); let turn = |x: f32, z: f32| (x * c - z * s, x * s + z * c); let (ox, oz) = turn(o.x - b.x as f32 * F, o.z - b.y as f32 * F); let (dx, dz) = turn(d.x, d.z); let hi = [q.hx as f32 * F, y0 + b.height_cm() as f32 / 100.0, q.hy as f32 * F]; let lo = [-hi[0], y0, -hi[2]]; let (mut a, mut z) = (0.0f32, 1e9f32); for i in 0..3 { let (oo, dd) = ([ox, o.y, oz][i], [dx, d.y, dz][i]); if dd.abs() < 1e-6 { if oo < lo[i] || oo > hi[i] { z = -1.0; } continue; } let (p, q) = ((lo[i] - oo) / dd, (hi[i] - oo) / dd); a = a.max(p.min(q)); z = z.min(p.max(q)); } if a <= z && a < bb.0 { // emprise réelle : la boîte englobante couvre aussi les voisins, on avance donc dans les cases du bâtiment
                 if b.free.is_some() { while a <= z && !w.cell(((o.x + d.x * a) / F) as i32, ((o.z + d.z * a) / F) as i32).is_some_and(|c| w.bcell[c] as u32 == b.id) { a += 0.4; } if a > z || a >= bb.0 { continue; } } bb = (a, b.id); } }
         if bb.1 != 0 { let b = &w.buildings[bb.1 as usize - 1]; let fo = b.owner; r.set("t", "building"); r.set("id", b.id as i64); r.set("own", self.me < 8 && w.may(self.me, fo)); let held = b.inside.iter().find_map(|i| w.get(*i).filter(|u| self.team == NONE || w.spots(self.team, u))).map_or(NONE, |u| u.owner); r.set("held", held != NONE && w.may(self.me, held)); r.set("full", b.inside.len() >= b.cap()); r.set("cap", b.cap() as i32); r.set("foe", w.foe(self.me, fo) || held != NONE && w.foe(self.me, held)); r.set("def", b.def as i32); r.set("free", b.def == 255 && fo == NONE); return r; }
         if g != NOWHERE { r.set("wet", w.cell(mi(g.x), mi(g.z)).is_some_and(|c| matches!(w.map.ground[c], g::DEEP | g::FORD)) && w.deck_at(mi(g.x), mi(g.z)).is_none()); r.set("deck", w.deck_at(mi(g.x), mi(g.z)).is_some()); } r
@@ -238,10 +241,11 @@ impl Core {
     /// Autres commandes, au format JSON de sim::world::Cmd ; coordonnées en mètres dans « x » et « y ».
     #[func] fn cmd(&mut self, j: GString) { let Ok(mut v) = serde_json::from_str::<Value>(&j.to_string()) else { return }; if let Some(o) = v.as_object_mut() { for (_, a) in o.iter_mut() { if let Some(a) = a.as_object_mut() { for (k, q) in a.iter_mut() { if let Some(f) = q.as_f64() { *q = json!(if k == "x" || k == "y" { (f * M as f64) as i64 } else { f as i64 }); } else if let Some(l) = q.as_array_mut() { for e in l { *e = json!(e.as_f64().unwrap_or(0.0) as i64); } } } } } } match serde_json::from_value::<Cmd>(v) { Ok(c) => if let Some(s) = &mut self.ses { s.send(c); }, Err(e) => godot_error!("commande : {e}") } }
     #[func] fn can_defend(&self, x: f32, z: f32) -> bool { self.world.as_ref().is_some_and(|w| w.lock().unwrap().can_defend(mi(x), mi(z), self.me)) }
-    #[func] fn can_place(&self, def: i32, x: f32, z: f32, rot: i32) -> bool { self.world.as_ref().is_some_and(|w| w.lock().unwrap().can_place(def as u8, mi(x), mi(z), rot as u8, self.me)) }
+    #[func] fn can_place(&self, def: i32, x: f32, z: f32, rot: f32) -> bool { self.world.as_ref().is_some_and(|w| w.lock().unwrap().can_place(def as u8, mi(x), mi(z), cap(rot), self.me)) }
     /// Point collé aux bâtiments voisins, en bataille puis dans l'éditeur.
-    #[func] fn snug(&self, def: i32, p: Vector3, rot: i32) -> Vector3 { self.world.as_ref().map_or(p, |w| { let q = w.lock().unwrap().snug(def as u8, mi(p.x), mi(p.z), rot as u8, self.me); Vector3::new(q.0 as f32 * F, p.y, q.1 as f32 * F) }) }
-    #[func] fn ed_snug(&self, k: i32, p: Vector3, rot: f32, v: i32, w: i32) -> Vector3 { self.ed.as_ref().map_or(p, |m| { let q = put(k, p.x, p.z, rot, v, w).snug(m); Vector3::new(q.x as f32 / 100.0, p.y, q.y as f32 / 100.0) }) }
+    #[func] fn snug(&self, def: i32, p: Vector3, rot: f32) -> Vector3 { self.world.as_ref().map_or(p, |w| { let q = w.lock().unwrap().snug(def as u8, mi(p.x), mi(p.z), cap(rot), self.me); Vector3::new(q.0 as f32 * F, p.y, q.1 as f32 * F) }) }
+    /// Dans l'éditeur : x, hauteur de l'existant sous la pose, z, cap.
+    #[func] fn ed_snug(&self, k: i32, p: Vector3, rot: f32, v: i32, w: i32) -> Vector4 { self.ed.as_ref().map_or(Vector4::new(p.x, 0.0, p.z, rot), |m| { let q = put(k, p.x, p.z, rot, v, w).snug(m); Vector4::new(q.x as f32 / 100.0, q.lift(m) as f32 / 100.0, q.y as f32 / 100.0, q.rot as f32 * ANG) }) }
     // ------------------------------------------------------------ interface
     #[func] fn hud(&mut self) -> GString { if self.world.is_none() { return GString::from("{}"); } let Some(w) = self.peek(self.memo[0].is_empty()) else { return self.memo[0].clone() }; let w = w.lock().unwrap(); let me = w.players.get(self.me as usize).cloned().unwrap_or_default(); let hot = self.cur.iter().filter(|u| u.id != 0 && u.show && u.fire > 0 && self.tick < u.fire + 60).count();
         let (s, zr) = (w.start_of(self.me), if self.me < 8 && (self.me as usize) < w.players.len() { w.zone_r() } else { 0 }); let edge: Vec<f32> = if zr > 0 && w.begun == 0 { (0..64).map(|i| w.zone_edge(self.me, i * 1024) as f32 * F).collect() } else { vec![] }; let fu = if zr > 0 { w.funds(self.me) } else { [0, 0] };
@@ -302,6 +306,6 @@ fn muzzle(kind: u8, w: Wk) -> (f32, f32) { use sim::rules::k::*; match (kind, w)
 fn paint(m: &MapData) -> Gd<Image> {
     let mut b = vec![0u8; (m.w * m.h * 3) as usize]; for y in 0..m.h { for x in 0..m.w { let c = (y * m.w + x) as usize; let p = match m.ground[c] { g::GRASS => [112, 128, 58], g::DRY => [150, 138, 78], g::MUD => [112, 82, 54], g::ROAD => [188, 164, 122], g::FORD => [106, 146, 150], g::DEEP => [52, 88, 104], g::ROCK => [130, 124, 112], g::FIELD => [146, 112, 70], g::SAND => [206, 182, 128], g::MARSH => [84, 98, 62], g::PATH => [164, 136, 92], _ => [150, 142, 128] }; let s = 1.0 + ((m.hv(x, y) - m.hv(x + 1, y + 1)) as f32 / 90.0).clamp(-0.35, 0.35); for i in 0..3 { b[c * 3 + i] = (p[i] as f32 * s).clamp(0.0, 255.0) as u8; } } }
     let mut put = |x: i32, y: i32, c: [u8; 3]| if x >= 0 && y >= 0 && x < m.w && y < m.h { let i = ((y * m.w + x) * 3) as usize; b[i..i + 3].copy_from_slice(&c); };
-    for q in &m.objs { let (x, y) = (q.x / 100, q.y / 100); match q.k { 0..=4 => { put(x, y, [58, 84, 40]); put(x + 1, y, [66, 94, 44]); } o::PLAN => for (i, j) in m.plans[q.rot as usize].cells() { put(i, j, [164, 74, 48]); } o::HOUSE..=o::CIVIL => { let f = foot(q); for j in f[1]..f[3] { for i in f[0]..f[2] { put(i, j, [164, 74, 48]); } } } o::BRIDGE => { let l = q.v as i32 * 2; for a in -l..l { for t in -2..2 { if q.rot == 0 { put(x + a, y + t, [205, 196, 176]) } else { put(x + t, y + a, [205, 196, 176]) } } } } o::WIRE..=o::FENCE | o::BOULDER | 31..=33 => put(x, y, [96, 88, 74]), _ => {} } }
+    for q in &m.objs { let (x, y) = (q.x / 100, q.y / 100); match q.k { 0..=4 => { put(x, y, [58, 84, 40]); put(x + 1, y, [66, 94, 44]); } o::PLAN => for (i, j) in m.plans[q.rot as usize].cells() { put(i, j, [164, 74, 48]); } o::HOUSE..=o::CIVIL => for (i, j) in area(q).cells() { put(i, j, [164, 74, 48]); }, o::BRIDGE => { let l = q.v as i32 * 2; for a in -l..l { for t in -2..2 { if q.rot == 0 { put(x + a, y + t, [205, 196, 176]) } else { put(x + t, y + a, [205, 196, 176]) } } } } o::WIRE..=o::FENCE | o::BOULDER | 31..=33 => put(x, y, [96, 88, 74]), _ => {} } }
     Image::create_from_data(m.w, m.h, false, Format::RGB8, &PackedByteArray::from(b.as_slice())).unwrap()
 }

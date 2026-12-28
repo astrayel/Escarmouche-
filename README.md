@@ -108,7 +108,9 @@ Une carte désigne un modèle par son rang : ajouter à la fin du fichier, sans 
 
 Un bâtiment libre va jusqu'à 20 panneaux (40 m) et 20 étages. L'outil « Façades » de l'éditeur règle le matériau, les panneaux et l'écriteau d'un bâtiment posé, façade d'étage par façade d'étage ; les ouvrages d'un seul tenant et les monuments en sont exclus. Ces réglages (`sim/src/look.rs`) sont dans le champ `looks` de la carte, rangés par position. Ils comptent dans la simulation : résistance, inflammabilité, ouvertures de tir.
 
-Les règles de pose sont dans `sim/src/edit.rs`, communes à l'aperçu (`game/scripts/ghost.gd`, aussi utilisé en bataille) et à la pose. Bâtiments, ponts et quartiers pivotent par quarts de tour, la basilique et le mobilier par huitièmes.
+Les règles de pose sont dans `sim/src/edit.rs`, communes à l'aperçu (`game/scripts/ghost.gd`, aussi utilisé en bataille) et à la pose. Bâtiments, monuments et mobilier s'orientent au degré : pas de 15°, de 1° avec Ctrl, ou valeur saisie ; ponts et quartiers pivotent par quarts de tour. Un bâtiment droit est calé au mètre, un bâtiment de biais au centimètre pour rester collé à ses voisins de même cap.
+
+Murs, clôtures et sacs de sable s'empilent jusqu'à 12 assises (`map::o::tall` donne leur hauteur), en choisissant le nombre d'assises ou en repassant sur l'existant. À partir de 1,5 m, un empilement arrête tout sauf les chars, qui l'abattent jusqu'à 3,5 m ; murs et sacs masquent alors la vue et les tirs directs, pas les clôtures. Une assise détruite entraîne celles du dessus.
 
 Les quartiers (`sim/src/quarter.rs`) sont des trames d'îlots de 32 × 26 m, une lettre par îlot. Ils se posent dans l'éditeur ou par le réglage « Quartiers » du générateur.
 
@@ -117,6 +119,16 @@ Les quartiers (`sim/src/quarter.rs`) sont des trames d'îlots de 32 × 26 m, une
 `sim/materiaux.json` liste les matériaux de mur : une famille de modules (`plaster`, `stone`, `brick`, `wood`, `half`, `conc`, `iron`), un nom et une couleur. Les cartes désignent un matériau par son rang : ajouter à la fin, ne jamais réordonner. `auto` est son poids quand le jeu choisit la nuance. La famille fixe la solidité, le feu et les gravats.
 
 Les ouvrages d'un seul tenant (`assetgen/ouvrages.py`, `decor.py`, `ville.py`) ont un modèle par famille ; `works` et `HEADS` dans `sim/src/catalog.rs` disent lesquelles leur vont. Un château d'eau se compose d'un fût (`wt_*`) et d'une cuve (`wt_head0` à `5`), un moulin d'une tour et d'une calotte. Les roues à eau (objets 31 à 33) ne se posent que dans l'eau. La basilique, réplique d'un édifice réel, garde ses pierres.
+
+### Églises
+
+`assetgen/eglise.py` sculpte les pièces, `bridge/src/eglise.rs` les assemble sur la nef, le clocher et les églises des lieux réels : lancettes, contreforts, portail, rosace, chevet à trois pans, beffroi. Le toit choisi dans l'éditeur fixe la coiffe du clocher ; la nef est en ardoise (ardoise, tôle, mansarde) ou en tuile (autres).
+
+| Toit | Coiffe | Toit | Coiffe |
+|---|---|---|---|
+| Tuile | pavillon ou bâtière | Plat | terrasse à pinacles |
+| Ardoise | flèche | Shed | bâtière |
+| Tôle, mansarde | bulbe | | |
 
 ## Animations
 
@@ -139,7 +151,7 @@ Les ouvrages d'un seul tenant (`assetgen/ouvrages.py`, `decor.py`, `ville.py`) o
 - Adaptations au jeu : carte tournée selon la trame des rues, bâtiments habillés de modules du jeu sur leur emprise réelle, eau ramenée à un seul niveau, dénivelé plafonné à 60 m, ponts ajoutés s'ils manquent entre deux rives, obstacles retirés autour des départs et sur les accès.
 - Époque : les bâtiments datés d'après 1945, les autoroutes et les pistes cyclables sont retirées. Beaucoup de dates manquent ; un bâtiment sans date reste. Le bâtiment situé sous le point choisi est toujours conservé.
 - Bâtiments IGN sous [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/), source citée dans la carte.
-- La basilique de Saint-Nicolas-de-Port a son modèle (`assetgen/basilique.py`, cotes relevées sur le LiDAR HD), dans son état de l'été 1940 : deux travées sud de la nef effondrées.
+- La basilique de Saint-Nicolas-de-Port a son modèle (`assetgen/basilique.py`, cotes relevées sur le LiDAR HD), intact au début de la partie.
 - Bouton « Poser l'immeuble mansardé au lieu choisi » : ce modèle (`assetgen/immeuble.py`) remplace le bâtiment du lieu sur chaque carte importée qui le contient. L'emplacement reste dans `options.json` (`immeuble`).
 
 `sim/tests/lieu.json` est un lieu fictif, sans donnée OpenStreetMap.

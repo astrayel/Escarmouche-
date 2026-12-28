@@ -114,3 +114,19 @@ fn site(k: u8, v: u8, w: u8) -> World { let mut m = flat(); m.objs.push(Obj { k,
     for p in 0..2 { w.apply(p, Cmd::Ready { on: true }); } w.step(&[]); assert!(w.begun > 0 && w.players[1].pop > 150 && w.players[1].points < total / 20); let n = w.players[0].pop; for c in [Cmd::Recruit { kind: 0, n: 1 }, Cmd::Muster { army: 0 }, Cmd::Dismiss { units: vec![id(&w, k::RIFLE)] }] { w.apply(0, c); } assert_eq!(w.players[0].pop, n); run(&mut w, 100); assert_eq!(w.winner, NONE);
     let mut w = World::new(setup(2, 0, 100, 0, 5), flat()); let p = w.players[0].pop; w.begun = 0; w.apply(0, Cmd::Recruit { kind: 0, n: 1 }); assert_eq!(w.players[0].pop, p, "armée fixe");
 }
+/// Une ligne de murs nord-sud à x = 64 m, de `rows` assises.
+fn walled(rows: u8) -> World { let mut m = flat(); for i in 0..63 { sim::edit::Put { k: o::WALL as i32, x: 6450, y: 200 + i * 200, rot: 0, v: 0, w: rows as u32 - 1 }.add(&mut m); } World::new(Setup { fog: false, ..setup(2, 0, 0, 0, 5) }, m) }
+#[test] fn murs_empiles() {
+    let pass = |w: &mut World, cl| { w.nav.flows.clear(); let t = w.tick; w.nav.reachable(cl, 50 * M, 64 * M, 80 * M, 64 * M, t) };
+    for (rows, foot, track, eye) in [(1, true, true, true), (2, false, true, false), (4, false, true, false), (5, false, false, false)] { let mut w = walled(rows); assert_eq!((pass(&mut w, 0), pass(&mut w, 3), w.los(60 * M, 64 * M, 150, 70 * M, 64 * M, 150, [0; 2])), (foot, track, eye), "{rows} assises"); }
+    // le haut tombe sans la base, puis une brèche rend le passage et la vue
+    let mut w = walled(4); let i = w.props.iter().position(|p| p.y == cm(6400)).unwrap(); let p = w.props[i].clone(); w.explode(p.x, p.y, 320, cm(150), 200, 100, 0, 0); assert!(w.props[i].hp > 0 && w.props[i].rows().count() < 3, "{:?}", w.props[i]);
+    for _ in 0..6 { w.explode(p.x, p.y, 20, cm(260), 400, 100, 0, 0); } assert!(w.props[i].hp == 0 && w.props[i].rows().count() == 0 && pass(&mut w, 0) && w.los(60 * M, 64 * M, 150, 70 * M, 64 * M, 150, [0; 2]));
+    let mut w = walled(2); let t = w.squad(k::TANK, 0, 54 * M, 64 * M, 16384); far(&mut w, 0); far(&mut w, 1); go(&mut w, &t, Ok_::Move, 76, 64, 0); run(&mut w, 700); assert!(w.get(t[0]).unwrap().x > 70 * M && w.props.iter().any(|p| p.hp == 0), "char arrêté"); assert_eq!(World::restore(&w.save()).unwrap().hash(), w.hash());
+}
+#[test] fn construction_au_degre() {
+    let mut s = setup(2, 1, 0, 0, 5); s.res = [9000, 9000]; let mut w = World::new(s, flat()); w.step(&[]); let h = w.buildings.iter().find(|b| b.owner == 0).unwrap().clone(); let rot = 6007; // 33°
+    let (x, y) = (0..64u16).map(|a| polar(a * 1024, 20 * M)).map(|d| (h.x + d.0, h.y + d.1)).find(|p| w.can_place(1, p.0, p.1, rot, 0)).expect("place"); w.apply(0, Cmd::Build { def: 1, x, y, rot }); let b = w.buildings.last().unwrap().clone(); assert!(b.rot == rot && (b.x, b.y) == (x, y));
+    let (dx, dy) = polar(rot + 16384, b.area().hx * 2 + 4 * M); let p = w.snug(1, x + dx, y + dy, rot, 0); assert!(w.can_place(1, p.0, p.1, rot, 0)); assert!((dist(x, y, p.0, p.1) - b.area().hx * 2 - 2 * M).abs() < 40, "2 m de passage : {}", dist(x, y, p.0, p.1));
+    for _ in 0..3000 { w.step(&[]); } let id = b.id; let g = w.squad(k::RIFLE, 0, b.exit(300).0, b.exit(300).1, 0); w.order(&g, Ok_::Garrison, b.x, b.y, id, false, 0, None); run(&mut w, 200); assert!(!w.buildings[id as usize - 1].inside.is_empty() || w.buildings[id as usize - 1].cap() == 0, "garnison");
+}
