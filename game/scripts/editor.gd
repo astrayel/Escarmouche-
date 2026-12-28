@@ -52,6 +52,8 @@ func _props() -> void:
 	var tip := App.text(tr("ED_TIP").format({"rl": App.label("rot_l"), "rr": App.label("rot_r"), "s": App.label("save")}), 13, App.DIM); tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(tip)
 	# Seule la saisie de texte prend le clavier : les flèches déplacent la vue. Retirer le focus pendant un appui annulerait le clic.
 	for c: Control in ui.find_children("*", "Control", true, false): if not c is LineEdit: c.focus_mode = Control.FOCUS_NONE
+## Refait la liste une fois terminé le clic qui l'a demandé : la détruire pendant ce clic fait planter Godot.
+func _later() -> void: await get_tree().process_frame; await get_tree().process_frame; _props()
 ## Bâtiment aux cotes libres, dont le matériau et le toit sont toujours dits.
 func _plain() -> bool: return tool[0] == "BUILDINGS" and tool[1] < 24
 ## Type de l'objet à poser (`shape` de Building), -1 s'il n'a pas de matériau à choisir.
@@ -95,8 +97,6 @@ func _facade() -> void:
 	props.add_child(App.button("ED_RESET", _dress.bind(3, 0)))
 func _dress(what: int, v: int) -> void:
 	_push(); var ok: bool = core.ed_dress(aimed, span, what, v); _place(ok); _later()
-## Reconstruit le panneau une fois la liste refermée : la détruire pendant son propre clic plante le moteur sous X11.
-func _later() -> void: await get_tree().process_frame; await get_tree().process_frame; _props()
 func _aim(p: Vector2) -> void: aimed = core.ed_wall_at(w.cam.project_ray_origin(p), w.cam.project_ray_normal(p)); note.text = ""; _props()
 func _models() -> Array: return cat.quarters if tool[1] == 120 else cat.cats[tool[2]]
 func _push() -> void: undo.append(core.ed_bytes()); dirty = true; if undo.size() > 40: undo.pop_front()

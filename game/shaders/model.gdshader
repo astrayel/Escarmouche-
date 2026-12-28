@@ -44,7 +44,7 @@ vec3 weather(vec3 c, float up, float dyed) {
 	if (tile.w > 0.0) {
 		q /= tile.xy; vec2 w = min(fwidth(q), vec2(fwidth(at.x) + fwidth(at.z), fwidth(at.y)) * 1.5 / tile.xy); /* sans la couture de atan */ float row = floor(q.y); float k = tile.w * smoothstep(0.9, 0.35, max(w.x, w.y)) * (around >= 0.0 ? 1.0 : step(abs(at.z + 0.02), slope.w)); vec3 h = hash3(ivec3(int(floor(q.x + tile.z * mod(row, 2.0))), int(row), int(lot.x)));
 		c *= 1.0 + k * ((h.x - 0.5) * 1.3 + (h.z > 0.93 ? 0.45 : 0.0)); c = mix(c, c * vec3(0.86, 1.0, 1.16), (h.y - 0.5) * 2.0 * k);
-		if (slope.w < 1.0 || around >= 0.0) { vec2 e = 0.5 - abs(fract(q + vec2(tile.z * mod(row, 2.0), 0.0)) - 0.5); e *= tile.xy; float t = min(e.x, e.y), o = fwidth(at.y); c *= 1.0 - 0.45 * step(0.01, k) * smoothstep(0.007 + o, 0.003, t) * smoothstep(0.03, 0.008, o); } // joint net de près
+		if (slope.w < 1.0 || around >= 0.0) { vec2 e = 0.5 - abs(fract(q + vec2(tile.z * mod(row, 2.0), 0.0)) - 0.5); e *= tile.xy; float t = min(e.x, e.y), o = fwidth(at.y); c = mix(c, tile.y < 0.2 ? vec3(0.34, 0.31, 0.27) : c * 0.45, (tile.y < 0.2 ? 0.7 : 0.82) * step(0.01, k) * smoothstep(0.007 + o, 0.003, t) * smoothstep(0.03, 0.008, o)); } // joint net de près, mortier clair entre les briques
 	}
 	return mix(c, vec3(0.085, 0.095, 0.035) * (0.6 + 0.8 * f.b), moss * smoothstep(0.56, 0.80, n.b * 0.75 + f.a * 0.25) * clamp(up * 1.5, 0.0, 1.0));
 }
