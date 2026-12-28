@@ -11,7 +11,7 @@ var aimed := PackedInt32Array(); var span := 1; var frame := MultiMeshInstance3D
 func _init(m: Node, b: PackedByteArray) -> void: main = m; core = m.core; data = b
 func _ready() -> void:
 	core.ed_open(data); w = World3.new(core); w.dist = 90.; add_child(w); w.rebuild(); w.snap_cam(w.focus); w.ground_mat.set_shader_parameter("grid", 1.); w.add_child(marks); w.add_child(brush); ghost = Ghost.new(core); w.add_child(ghost); w.add_child(frame); var rm := PlaneMesh.new(); rm.size = Vector2(2, 2); brush.mesh = rm; brush.material_override = Assets.smat("overlay", {"kind": 0}); Snd.music("jeu"); Snd.want = 0.
-	var fm := StandardMaterial3D.new(); fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; fm.albedo_color = Color(App.GOLD, .32); frame.material_override = fm; frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; frame.multimesh = MultiMesh.new(); frame.multimesh.transform_format = MultiMesh.TRANSFORM_3D; frame.multimesh.mesh = QuadMesh.new()
+	frame.material_override = Assets.smat("frame", {}); frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; frame.multimesh = MultiMesh.new(); frame.multimesh.transform_format = MultiMesh.TRANSFORM_3D; frame.multimesh.mesh = QuadMesh.new()
 	var cl := CanvasLayer.new(); add_child(cl); ui.theme = App.theme; ui.set_anchors_preset(Control.PRESET_FULL_RECT); ui.mouse_filter = Control.MOUSE_FILTER_IGNORE; cl.add_child(ui); _build(); _marks()
 ## L'outil pose un objet orientable.
 func _placing() -> bool: return tool[0] in ["BUILDINGS", "TOWN", "WORKS"] and tool[1] != 50
@@ -68,7 +68,7 @@ func _facade() -> void:
 	for i in l.size(): var q: Array = l[i]; var b := Basis(Vector3.UP, q[3]); frame.multimesh.set_instance_transform(i, Transform3D(b * Basis.from_scale(Vector3(q[4], q[5], 1)), Vector3(q[0], q[1] + q[5] / 2., q[2]) + b.z * .2))
 	if tool[0] != "FACADES": return
 	if l.is_empty(): var h := App.text("ED_FACADE_TIP", 14); h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(h); return
-	props.add_child(App.text(tr("ED_AT").format({"f": aimed[2] + 1, "p": aimed[3] + 1, "n": d.n}) if d.n else tr("ED_GABLE"), 15, App.GOLD)); props.add_child(App.row("ED_SPAN", App.choice(range(5).map(func(i): return "SPAN%d" % i), span, func(i): span = i; _props.call_deferred())))
+	props.add_child(App.text(tr("ED_AT").format({"f": aimed[2] + 1, "p": aimed[3] + 1, "n": int(d.n)}) if d.n else tr("ED_GABLE"), 15, App.GOLD)); props.add_child(App.row("ED_SPAN", App.choice(range(5).map(func(i): return "SPAN%d" % i), span, func(i): span = i; _later())))
 	var lang := "en" if App.opt.lang == "en" else "fr"; var own := func(t: String) -> String: return "%s (%s)" % [tr("ED_OWN"), t] if t else tr("ED_OWN")
 	var pick := func(t: String, what: int, items: Array, now: int) -> void:  # items : [code, nom] ; le premier rend l'origine
 		var at := items.find_custom(func(q): return int(q[0]) == now); props.add_child(App.row(t, App.choice(items.map(func(q): return q[1]), maxi(at, 0), func(i): _dress(what, int(items[i][0])))))
@@ -77,7 +77,9 @@ func _facade() -> void:
 	if d.n and span == 1: pick.call("ED_SIGN", 2, [[0, own.call("")], [255, "ED_NOSIGN"]] + cat.signs, d.sign)
 	props.add_child(App.button("ED_RESET", _dress.bind(3, 0)))
 func _dress(what: int, v: int) -> void:
-	_push(); var ok: bool = core.ed_dress(aimed, span, what, v); _place(ok); _props.call_deferred()
+	_push(); var ok: bool = core.ed_dress(aimed, span, what, v); _place(ok); _later()
+## Reconstruit le panneau une fois la liste refermée : la détruire pendant son propre clic plante le moteur sous X11.
+func _later() -> void: await get_tree().process_frame; await get_tree().process_frame; _props()
 func _aim(p: Vector2) -> void: aimed = core.ed_wall_at(w.cam.project_ray_origin(p), w.cam.project_ray_normal(p)); note.text = ""; _props()
 func _models() -> Array: return cat.quarters if tool[1] == 120 else cat.cats[tool[2]]
 func _push() -> void: undo.append(core.ed_bytes()); dirty = true; if undo.size() > 40: undo.pop_front()

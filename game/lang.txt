@@ -297,7 +297,7 @@ ED_SPANS|Travées|Spans
 ED_FACADES|Façades|Façades
 ED_FACADE|Façade|Façade
 ED_FACADE_TIP|Cliquer sur la façade d'un bâtiment posé pour en régler matériau, ouvertures et écriteau.|Click the façade of a placed building to set its material, openings and sign.
-ED_AT|Étage {f}, panneau {p} sur {n}|Floor {f}, panel {p} of {n}
+ED_AT|Niveau {f}, panneau {p} sur {n}|Level {f}, panel {p} of {n}
 ED_GABLE|Pignon|Gable
 ED_SPAN|Portée|Scope
 SPAN0|Ce panneau|This panel

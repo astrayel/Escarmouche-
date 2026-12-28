@@ -29,7 +29,7 @@ func _ready() -> void:
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if headless: get_window().size = Vector2i(1280, 720); App.opt.edge = false  # le curseur y reste en (0, 0)
 	await wait(1)
-	for p in ["menus", "lecons", "armee", "recrues", "recents", "base", "editeur", "boutons", "lieu", "maj"]:
+	for p in ["menus", "lecons", "armee", "recrues", "recents", "base", "editeur", "facades", "boutons", "lieu", "maj"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
 	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
 func menus() -> void:
@@ -158,15 +158,31 @@ func editeur() -> void:
 func press_all(root: Control, skip := []) -> void:
 	for id in root.find_children("*", "Control", true, false).map(func(c): return c.get_instance_id()):
 		var c := instance_from_id(id) as Control; if c == null or not c.is_visible_in_tree() or not (c is BaseButton or c is Slider) or c is BaseButton and (c.disabled or c.text in skip): continue
-		var what: String = "%s « %s »" % [c.get_class(), tr(c.text) if c is Button else ""]; await reveal(c)
-		var hit := [false]; var note := func(_v = null) -> void: hit[0] = true
-		if c is Slider: c.value_changed.connect(note); await tap(c.get_global_rect().position + c.size * Vector2(.9 if c.value < (c.min_value + c.max_value) / 2. else .1, .5))
-		elif c is OptionButton:
-			if c.item_count < 2: continue
-			c.item_selected.connect(note); await tap(c.get_global_rect().get_center(), 1); var m: PopupMenu = c.get_popup(); if not m.visible: ok(false, what + " : liste fermée"); continue
-			await tap(Vector2(m.position) + Vector2(m.size.x / 2., m.size.y * ((1 if c.selected == 0 else 0) + .5) / c.item_count)); if m.visible: m.hide()
-		else: c.pressed.connect(note); await tap(c.get_global_rect().get_center())
-		ok(hit[0], what)
+		await exert(c)
+## Vrai clic sur une commande : bouton, curseur ou liste.
+func exert(c: Control) -> void:
+	var what: String = "%s « %s »" % [c.get_class(), tr(c.text) if c is Button else ""]; await reveal(c)
+	var hit := [false]; var note := func(_v = null) -> void: hit[0] = true
+	if c is Slider: c.value_changed.connect(note); await tap(c.get_global_rect().position + c.size * Vector2(.9 if c.value < (c.min_value + c.max_value) / 2. else .1, .5))
+	elif c is OptionButton:
+		if c.item_count < 2: return
+		c.item_selected.connect(note); await tap(c.get_global_rect().get_center(), 1); var m: PopupMenu = c.get_popup(); if not m.visible: ok(false, what + " : liste fermée"); return
+		await tap(Vector2(m.position) + Vector2(m.size.x / 2., m.get_contents_minimum_size().y * ((1 if c.selected == 0 else 0) + .5) / c.item_count)); if is_instance_valid(m) and m.visible: m.hide()
+	else: c.pressed.connect(note); await tap(c.get_global_rect().get_center())
+	ok(hit[0], what)
+## Façades réglées une à une, à la souris : choix du panneau, portées, matériau, ouvertures, écriteau, retour à l'origine ; puis un bâtiment de 20 sur 20.
+func facades() -> void:
+	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 192)); var e: Editor = main.screen; await wait(3); var k: Object = main.core; k.ed_add(20, 60, 60, 0., 5 | 3 << 4, 0); k.ed_add(20, 90, 60, 0., 5, 0); k.ed_refresh(); e.w.dist = 34.; e.w.snap_cam(Vector3(60, 0, 62)); e.tool = ["FACADES", 130, "FACADE"]; e._props(); await wait(3)
+	var state := func() -> Dictionary: return JSON.parse_string(k.ed_wall(e.aimed, e.span))
+	var face := func(x: float, y: float) -> void: await tap(e.w.cam.unproject_position(Vector3(x, k.ground_y(60, 63.5) + y, 63.)))
+	await tap(e.w.cam.unproject_position(Vector3(50, 0, 72))); ok(e.aimed.is_empty(), "clic au sol : aucune façade"); await face.call(58., 3.9); ok(Array(e.aimed) == [1, 0, 1, 1], "façade visée : %s" % e.aimed); ok(e.frame.multimesh.instance_count == 1, "façade encadrée"); await shot("facade_choix")
+	for i in 5: e.span = 1; e._props(); await wait(2); await exert(e.props.find_children("*", "BaseButton", true, false)[i])  # chaque réglage reconstruit le panneau
+	ok(e.aimed.size() == 4 and state.call().skin == 255, "façade toujours choisie")
+	var name_ := func(t: String) -> int: return JSON.parse_string(ClassDB.class_call_static("Core", "catalog")).materials.find_custom(func(m): return m.id == t)
+	e.span = 4; e._dress(3, 0); e.span = 1; e._dress(0, name_.call("rouge")); e._dress(2, int(e.cat.signs[0][0])); e.span = 0; e._dress(1, "f".unicode_at(0)); await wait(3); var d: Dictionary = state.call(); ok(d.skin == name_.call("rouge") and d.panel == "f".unicode_at(0) and d.sign == e.cat.signs[0][0], "étage réglé")
+	await face.call(58., 1.3); ok(e.aimed[2] == 0 and state.call().skin == 255, "rez-de-chaussée inchangé"); e.span = 1; e._dress(1, "v".unicode_at(0)); e._dress(0, name_.call("doree")); await face.call(56., 6.5); e.span = 3; e._dress(0, name_.call("colombage")); await wait(3); ok(e.frame.multimesh.instance_count == 4, "étage entier encadré"); await shot("facade_etages")
+	var n: int = e.undo.size(); e._undo(); ok(e.undo.size() == n - 1 and state.call().skin == 255, "réglage annulé"); e.span = 4; e._dress(3, 0); await face.call(58., 3.9); d = state.call(); ok(d.skin == 255 and d.panel == 0 and d.sign == 0, "bâtiment remis d'origine")
+	e.tool = ["BUILDINGS", 20, "HOUSE"]; e.opt.len = 20; e.opt.floors = 20; e._props(); e._paint(Vector3(80, 0, 100)); e.opt.len = 5; e.opt.floors = 2; ok(e.note.text == "" and not k.ed_can(20, 97.5, 100, 0., 5, 0) and k.ed_can(20, 105.5, 100, 0., 5, 0), "maison de 40 m posée"); e.w.dist = 110.; e.w.snap_cam(Vector3(80, 0, 100)); await wait(3); await shot("vingt"); done = true
 ## Écran de création de carte, puis tous les boutons de l'éditeur, outil par outil.
 func boutons() -> void:
 	main.menu(); await until(func(): return main.screen.page != null); var m: Menu = main.screen; m._editor(); await wait(3); await press_all(m.page, ["GENERATE", "OSM_TITLE", "BLANK", "ED_LOAD", "BACK"])
