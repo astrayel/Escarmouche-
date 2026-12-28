@@ -208,7 +208,7 @@ impl Scene {
         let awn = m.has("store") && r(1) > 0.25; let mut shop = [f32::MAX, f32::MIN]; let whole = |x: f32, f: u8| b.elems.iter().any(|e| e.side == 0 && e.f == f && e.st < 2 && !matches!(e.k, Ek::Roof | Ek::Slab) && (e.lx as f32 / 100.0 - x).abs() <= 1.01);
         // pente et faîte du toit à deux versants
         let slope = |z: f32| top + 2.2 * (1.0 - z / d);
-        for (n, e) in b.elems.iter().enumerate() { if e.st == 2 { continue; } let (x, z, y) = (e.lx as f32 / 100.0, e.lz as f32 / 100.0, e.f as f32 * fh); let a = e.side as f32 * std::f32::consts::FRAC_PI_2; let i = b.rank(e);
+        for (n, e) in b.elems.iter().enumerate() { if e.st == 2 { continue; } let (x, z, y) = (e.lx as f32 / 100.0, e.lz as f32 / 100.0, e.f as f32 * fh); let a = e.side as f32 * std::f32::consts::FRAC_PI_2; let i = b.rank(n);
             match (e.k, b.letter(n)) {
                 (_, Some(c @ (b'v' | b'D'))) => { if e.side == 0 { shop = [shop[0].min(x), shop[1].max(x)]; } if awn && e.st == 0 && c == b'v' { put("awning", n * 8 + 0, at(x, y + 2.02, z, a, 1.0), paint); } }
                 (_, Some(b'f')) if e.st == 0 => put("balcony", n * 8 + 0, at(x, y + 0.78, z, a, 1.0), col),
