@@ -1,7 +1,7 @@
 //! Du monde simulé vers des lots d'instances : tri par visibilité, niveaux de détail, animations.
 use crate::body::*;
 use godot::{classes::{MultiMesh, MultiMeshInstance3D, RenderingServer}, prelude::*};
-use sim::{build::*, catalog::{family, material}, fx::*, look::BARE, plan::{self, Plan}, map::{g, o, Obj}, nav::BLOCK, rules::*, world::*};
+use sim::{build::*, catalog::{family, material, shade, works, HEADS}, fx::*, plan::{self, Plan}, look::{BARE, KEEP}, map::{g, o, Obj, WATER}, nav::BLOCK, rules::*, world::*};
 use std::collections::HashMap;
 pub const F: f32 = 1.0 / M as f32;
 pub const ANG: f32 = std::f32::consts::TAU / 65536.0;
@@ -81,9 +81,13 @@ pub const TREES: usize = 0; pub const PROPS: usize = 1; pub const BUILDS: usize 
 fn posts(kind: u8) -> &'static [(f32, f32)] { match kind { k::GUN => &[(-0.95, -0.7), (0.95, -0.9), (0.55, -2.3)], k::ATGUN => &[(-0.75, -0.6), (0.8, -0.8), (0.1, -2.0)], k::MORTAR => &[(-0.75, -0.25), (0.75, -0.2), (0.2, -1.1)], k::HMG => &[(0.0, -0.85), (0.72, -0.55)], k::FLAK => &[(-0.36, -0.85), (0.75, -0.3), (0.3, -1.4)], _ => &[] } }
 pub const BURN: f32 = 1.0;
 /// Teinte d'instance d'un matériau : le gris des modules teintables (`crepi`, `briq`… d'assetgen/world.py), une fois éclairé, rend sa couleur.
-pub fn hue(code: u8) -> [f32; 3] { let v = u32::from_str_radix(&material(code).rgb, 16).unwrap_or(0xffffff); [16, 8, 0].map(|k| ((v >> k & 255) as f32 / 255.0).powf(2.2) / 1.42) }
-/// Chaîne d'angle assortie à un mur.
-fn corner(code: u8) -> &'static str { match family(code) { "wood" | "half" => "corner_beam", "conc" => "corner_conc", _ => "corner_stone" } }
+pub fn hue(code: u8) -> [f32; 3] { tone(u32::from_str_radix(&material(code).rgb, 16).unwrap_or(0xffffff)) }
+fn tone(v: u32) -> [f32; 3] { [16, 8, 0].map(|k| ((v >> k & 255) as f32 / 255.0).powf(2.2) / 1.42) }
+/// Motif d'appareil tracé par model.gdshader sur les ouvrages d'un seul tenant et les cheminées.
+fn course(fam: &str) -> f32 { ["", "brick", "stone", "wood", "iron"].iter().position(|f| *f == fam).unwrap_or(0) as f32 }
+fn corner(skin: u8) -> &'static str { match family(skin) { "wood" | "half" | "iron" => "corner_beam", "conc" => "corner_conc", _ => "corner_stone" } }
+/// Gravats d'une famille de mur.
+fn rubble(fam: &str) -> &'static str { match fam { "stone" | "conc" => "stone", "wood" => "wood", _ => "brick" } }
 /// Menuiseries des magasins et des portails.
 const SHOP: [[f32; 3]; 8] = [[0.13, 0.25, 0.18], [0.36, 0.09, 0.08], [0.12, 0.18, 0.30], [0.26, 0.16, 0.09], [0.10, 0.26, 0.28], [0.44, 0.29, 0.10], [0.17, 0.17, 0.16], [0.34, 0.33, 0.26]];
 /// Hauteur du centre d'une tourelle capable de sauter (voir RIG dans assets.gd).
@@ -119,11 +123,16 @@ impl Scene {
     }
     pub fn fell(&mut self, i: usize) { self.falling.push((i, 0.0)); }
     pub fn prop(&mut self, w: &World, i: usize) {
-        let q = &w.props[i]; let p = [q.x as f32 * F, w.z(q.x, q.y) as f32 / 100.0 - 0.03, q.y as f32 * F]; let h = hash(i as u32); let yaw = q.rot as f32 * ANG; let live = q.hp > 0;
+        let q = &w.props[i]; let p = [q.x as f32 * F, w.z(q.x, q.y) as f32 / 100.0 - 0.03, q.y as f32 * F]; let h = hash(i as u32); let yaw = q.rot as f32 * ANG; let live = q.hp > 0; if o::WHEELS.contains(&q.k) { return self.wheel(i, (q.k - o::WHEEL) as usize, p, yaw, live, h); }
         let (n, s, burnt) = match (q.k, live) { (o::WIRE, true) => ("wire", [1.0; 3], 0.0), (o::WIRE, _) => ("wire", [1.25, 0.16, 1.0], 0.3), (o::SANDBAG, true) => ("sandbag", [1.0; 3], 0.0), (o::SANDBAG, _) => ("sandbag_x", [1.0; 3], 0.25), (o::WALL, true) => ("wall", [1.0; 3], 0.0), (o::WALL, _) => ("wall_x", [1.0; 3], 0.2), (o::FENCE, true) => ("fence", [1.0; 3], 0.0), (o::FENCE, _) => ("fence_x", [1.0; 3], 0.2),
             (o::LOGS | o::PLANKS | o::COAL | o::CASTINGS | o::STALL, _) => (["logs", "planks", "coal", "castings", "stall"][(q.k - o::LOGS) as usize], if live { [1.0; 3] } else { [1.2, 0.25, 1.1] }, if live { 0.0 } else { 0.4 }), (o::HAY, true) => ("hay", [1.0; 3], 0.0), (o::HAY, _) => ("hay", [1.25, 0.22, 1.2], 0.6),
             (o::BOULDER, _) => (if h > 0.5 { "boulder0" } else { "boulder1" }, [if live { 0.75 + 0.55 * h } else { 0.45 }; 3], 0.0), (o::LAMP, _) => ("lamp", [1.0; 3], if live { 0.0 } else { 0.3 }), (o::CART, true) => ("cart", [1.0; 3], 0.0), (o::CART, _) => ("cart", [1.05, 0.4, 1.0], 0.55), (o::FUEL, true) => ("fuel", [1.0; 3], 0.0), (o::FUEL, _) => ("fuel", [1.2, 0.25, 1.2], 1.0), (_, true) => ("hedgehog", [1.0; 3], 0.0), _ => ("", [1.0; 3], 0.0) };
         let turn = if h > 0.5 && matches!(q.k, o::WIRE | o::SANDBAG | o::WALL | o::FENCE) { std::f32::consts::PI } else { 0.0 }; let mut m = xf(p, yaw + turn, s); if q.k == o::LAMP && !live { m = mul(m, tilt(h * 6.28, 1.5)); m[7] += 0.12; } let v = self.vary(n, i as u32, m, [1.0, 1.0, 1.0, burnt]).map(|q| Inst { cus: [0.0, 0.0, 0.0, 0.5], ..q }).into_iter().collect(); self.set(PROPS, i, p[0], p[2], v);
+    }
+    /// Roue à eau et son bâti, posés au niveau de l'eau ; brisée, elle s'arrête de travers.
+    fn wheel(&mut self, i: usize, k: usize, p: [f32; 3], yaw: f32, live: bool, h: f32) {
+        let m = xf([p[0], WATER as f32 / 100.0, p[2]], yaw, [1.0; 3]); let hub = mul(m, xf([0.0, [1.45, 1.3, 1.0][k], 0.0], 0.0, [1.0; 3])); let c = [1.0, 1.0, 1.0, if live { 0.0 } else { 0.35 }];
+        let v = self.inst(&format!("wheel_bed{k}"), m, c).into_iter().chain(self.inst(&format!("wheel{k}"), if live { hub } else { let mut m = mul(hub, tilt(h * 6.28, 0.35)); m[7] -= 0.45; m }, c).map(|q| Inst { spin: if live { 0.1 + 0.05 * h } else { 0.0 }, ..q })).collect(); self.set(PROPS, i, p[0], p[2], v);
     }
     /// Emprise réelle : repère de chaque élément, dans l'ordre où `Plan::raise` les pose.
     fn fit(b: &Building, p: &Plan, root: &[f32; 12]) -> Vec<[f32; 12]> {
@@ -147,8 +156,8 @@ impl Scene {
     pub fn building(&mut self, w: &World, i: usize) {
         let b = &w.buildings[i]; let yaw = b.rot as f32 * std::f32::consts::FRAC_PI_2; let (bx, bz) = (b.x as f32 * F, b.y as f32 * F); let by = w.bz(b) as f32 / 100.0; let root = xf([bx, by, bz], yaw, [1.0; 3]); let mut v = vec![]; let fh = b.fh() as f32 / 100.0;
         if let Some(p) = b.free.as_ref().filter(|p| p.monument()) { v = self.monument(b, p, root); self.shed(b, i, &v); self.set(BUILDS, i, bx, bz, v); return; } let fit = b.free.as_ref().map(|p| Self::fit(b, p, &root)); let ang = |e: &Elem| if fit.is_some() { b.dirs[e.side as usize] as f32 * ANG } else { e.side as f32 * std::f32::consts::FRAC_PI_2 };
-        let mat = match b.roof { 1 => "slate", 2 => "iron", 3 => "flat", 4 => "shed", 5 => "mans", _ => "tile" }; let hv = hash(b.id * 31); let coated = |code: u8| { let c = hue(code).map(|v| v * (0.92 + 0.16 * hv)); [c[0], c[1], c[2], (b.soot as f32 / 90.0).min(1.0) * 0.45] }; let col = coated(b.skin); let tone = |i: usize| coated(b.coat(i)); let own = if b.owner != 255 && b.def != 255 { let c = rgb(w.setup.players[b.owner as usize].color); [c[0], c[1], c[2], 0.0] } else { [1.0, 1.0, 1.0, 0.0] };
-        let shown = if b.done >= b.need { usize::MAX } else { b.elems.len() * b.done.max(0) as usize / b.need.max(1) as usize }; let (l, d) = (b.len as f32, b.dep as f32); if b.shape > 3 && fit.is_none() { let v = self.block(w, b, root, 1.0 - b.integrity() as f32 / 100.0); self.shed(b, i, &v); self.set(BUILDS, i, bx, bz, v); return; } let mut rub = [0u8; 64]; let pile = match b.skin { 3 => "stone", 5 => "wood", _ => "brick" };
+        let flue = Self::flue(b); let mat = match b.roof { 1 => "slate", 2 => "iron", 3 => "flat", 4 => "shed", 5 => "mans", _ => "tile" }; let hv = hash(b.id * 31); let coated = |code: u8| { let c = hue(code).map(|v| v * (0.92 + 0.16 * hv)); [c[0], c[1], c[2], (b.soot as f32 / 90.0).min(1.0) * 0.45] }; let col = coated(b.skin); let tone = |i: usize| coated(b.coat(i)); let own = if b.owner != 255 && b.def != 255 { let c = rgb(w.setup.players[b.owner as usize].color); [c[0], c[1], c[2], 0.0] } else { [1.0, 1.0, 1.0, 0.0] };
+        let shown = if b.done >= b.need { usize::MAX } else { b.elems.len() * b.done.max(0) as usize / b.need.max(1) as usize }; let (l, d) = (b.len as f32, b.dep as f32); if b.shape > 3 && fit.is_none() { let v = self.block(w, b, root, 1.0 - b.integrity() as f32 / 100.0); self.shed(b, i, &v); self.set(BUILDS, i, bx, bz, v); return; } let mut rub = [0u8; 64]; let pile = rubble(family(b.skin));
         let at = |x: f32, y: f32, z: f32, a: f32, s: [f32; 3]| mul(root, xf([x, y, z], a, s)); let mut first = true; let paint = { let c = SHOP[(hash(b.id * 91 + 5) * 1023.0) as usize % SHOP.len()]; [c[0], c[1], c[2], 0.0] }; let full = b.elems.iter().all(|e| e.st == 0) && b.done >= b.need;
         // élément de façade ou de toit : l'abscisse se poursuit d'un module au suivant, la graine et le ton sont ceux du pan et du bâtiment
         let part = |n: &str, i: usize, e: &Elem, m: [f32; 12]| { let m = fit.as_ref().map_or(m, |f| f[i]); let (s, c) = ang(e).sin_cos(); let (x, z) = (e.lx as f32 / 100.0, e.lz as f32 / 100.0); self.vary(n, b.id * 131 + i as u32, m, tone(i)).map(|q| Inst { cus: [x * c - z * s, if e.k == Ek::Roof { 0.0 } else { e.f as f32 * fh }, (b.id % 61 * 4 + e.side as u32) as f32, hash(b.id * 7 + (e.k == Ek::Roof) as u32)], src: i as u32 + 1, ..q }) }; let fixed = |q: Option<Inst>| q.map(|q| Inst { src: 0, ..q });
@@ -158,7 +167,7 @@ impl Scene {
             if kind != "" { if e.f == 0 { v.extend(fixed(part("plinth", n, e, at(x, 0.0, z, a, [1.0; 3])))); } if e.st < 2 { v.extend(part(&if own_ != "" { format!("{own_}{}", e.st) } else { format!("{kind}_{skin}{}", e.st) }, n, e, at(x, y, z, a, [1.0; 3])).map(|q| if matches!(let_, Some(b'v' | b'D' | b'g')) { Inst { col: paint, ..q } } else { q })); } else if e.f == 0 { v.extend(fixed(part(&format!("solid_{skin}2"), n, e, at(x, 0.0, z, a, [1.0; 3])))); } }
             else { match e.k {
                 Ek::Slab if e.st < 2 && !full => v.extend(part(&format!("slab{}", e.st), n, e, at(x, y, 0.0, 0.0, [1.0, 1.0, d / 3.0 * 0.95]))),
-                Ek::Roof if e.st < 2 => { v.extend(part(&format!("roof_{mat}{}", e.st), n, e, if b.roof == 4 && e.side == 2 { at(x, y, -d, 0.0, [1.0, 1.0, d / 3.0]) } else { at(x, y, 0.0, a, [1.0, 1.0, d / 3.0]) })); if first && b.roof < 2 && hv > 0.2 { v.extend(self.inst("chimney", if let Some(f) = &fit { let m = f[n]; let k = 0.85 + 0.5 * hv; let p = [m[3] + m[2] * 0.6, m[7] + m[5] * 2.2 - 0.25 * k, m[11] + m[10] * 0.6]; xf(p, m[2].atan2(m[10]), [0.9; 3]) } else { at(x, y + 1.9, 0.9, 0.0, [0.9; 3]) }, col).map(|q| Inst { src: CHIMNEY, ..q })); } first = false; }
+                Ek::Roof if e.st < 2 => { v.extend(part(&format!("roof_{mat}{}", e.st), n, e, if b.roof == 4 && e.side == 2 { at(x, y, -d, 0.0, [1.0, 1.0, d / 3.0]) } else { at(x, y, 0.0, a, [1.0, 1.0, d / 3.0]) })); if first && b.roof < 2 && hv > 0.2 { v.extend(self.inst(flue.0, if let Some(f) = &fit { let m = f[n]; let k = 0.85 + 0.5 * hv; let p = [m[3] + m[2] * 0.6, m[7] + m[5] * 2.2 - 0.25 * k, m[11] + m[10] * 0.6]; xf(p, m[2].atan2(m[10]), [0.9; 3]) } else { at(x, y + 1.9, 0.9, 0.0, [0.9; 3]) }, [flue.1[0], flue.1[1], flue.1[2], col[3]]).map(|q| Inst { src: CHIMNEY, cus: flue.2, ..q })); } first = false; }
                 Ek::Roof => first = false,
                 Ek::Gable if e.st < 2 => v.extend(part(&match b.roof { 3 => format!("gable_flat{}", e.st), 4 => format!("gable_shed_{}{}{}", if skin == "conc" { "conc" } else { "brick" }, if e.side == 3 { "w" } else { "" }, e.st), 5 => format!("gable_mans_{}{}", if matches!(skin, "stone" | "brick") { skin } else { "plaster" }, e.st), _ => format!("gable_{skin}{}", e.st) }, n, e, at(x, y, 0.0, a, [d / 3.0, 1.0, 1.0]))), Ek::Spire if e.st < 2 => v.extend(part(&format!("spire{}", e.st), n, e, at(0.0, y, 0.0, 0.0, [1.0; 3]))), _ => {} } }
             if e.st == 2 { let s = (e.side as usize * 8 + ((x + z).abs() as usize / 2) % 8) & 31; rub[s] += 1; if rub[s] <= 2 && matches!(e.k, Ek::Solid | Ek::Window | Ek::Door | Ek::Gable) { let (sa, ca) = a.sin_cos(); let id = n as u32 * 13 + b.id * 101; let [r, t, u, g] = [0, 1, 2, 3].map(|k| hash(id * 4 + k)); let o = if rub[s] == 1 { 0.55 + 0.5 * t } else { -0.7 - 0.5 * t }; let j = (u - 0.5) * 1.3; v.extend(self.vary(&format!("pile_{pile}"), id, at(x + sa * o + ca * j, -0.04, z + ca * o - sa * j, a + r * 0.9 - 0.45 + if g > 0.5 { std::f32::consts::PI } else { 0.0 }, [0.8 + 0.5 * u, 0.6 + 0.6 * r + if b.down { 0.35 } else { 0.0 }, 0.85 + 0.4 * t]), [1.0, 1.0, 1.0, 0.25])); } }
@@ -207,7 +216,7 @@ impl Scene {
     /// Ornements du catalogue, balcons et écriteaux, chacun lié à la pièce qui le porte : il disparaît avec elle.
     fn trim(&self, b: &Building, root: [f32; 12], col: [f32; 4], paint: [f32; 4], ang: &impl Fn(&Elem) -> f32, v: &mut Vec<Inst>) {
         let model = b.model(); let has = |d: &str| model.is_some_and(|m| m.has(d)); let fh = b.fh() as f32 / 100.0; let d = b.dep as f32; let top = b.floors as f32 * fh; let r = |k: u32| hash(b.id * 389 + k); let at = |x: f32, y: f32, z: f32, a: f32, s: f32| mul(root, xf([x, y, z], a, [s; 3])); let mut put = |n: &str, src: usize, p: [f32; 12], c: [f32; 4]| v.extend(self.vary(n, b.id, p, c).map(|q| Inst { src: TRIM + src as u32, ..q }));
-        let awn = has("store") && r(1) > 0.25; let mut shop = [f32::MAX, f32::MIN]; let whole = |x: f32, f: u8| b.elems.iter().any(|e| e.side == 0 && e.f == f && e.st < 2 && !matches!(e.k, Ek::Roof | Ek::Slab) && (e.lx as f32 / 100.0 - x).abs() <= 1.01);
+        let flue = Self::flue(b); let awn = has("store") && r(1) > 0.25; let mut shop = [f32::MAX, f32::MIN]; let whole = |x: f32, f: u8| b.elems.iter().any(|e| e.side == 0 && e.f == f && e.st < 2 && !matches!(e.k, Ek::Roof | Ek::Slab) && (e.lx as f32 / 100.0 - x).abs() <= 1.01);
         // pente et faîte du toit à deux versants
         let slope = |z: f32| top + 2.2 * (1.0 - z / d);
         for (n, e) in b.elems.iter().enumerate() { if e.st == 2 { continue; } let (x, z, y) = (e.lx as f32 / 100.0, e.lz as f32 / 100.0, e.f as f32 * fh); let a = ang(e); let i = b.rank(n);
@@ -219,7 +228,7 @@ impl Scene {
                     let k = ((e.lx / 100 + b.len as i16 - 1) / 2) as usize;
                     if b.roof < 2 && has("lucarne") && k % 2 == b.len as usize % 2 && k + 1 < b.len as usize && k > 0 { let z = if e.side == 0 { d * 0.72 } else { -d * 0.72 }; put("dormer", n * 8 + 1, at(x, slope(d * 0.72) - 0.12, z, a, 0.92), col); }
                     if e.side == 0 && has("vent") && k > 0 && k + 1 < b.len as usize { put("vent", n * 8 + 2, at(x, top + 2.2, 0.0, 0.0, 1.0), col); }
-                    if e.side == 0 && b.roof < 2 && k > 0 && k % 3 == 2 { put("chimney", n * 8 + 3, at(x + 0.6, slope(1.2) + 0.35, if r(k as u32) > 0.5 { 1.2 } else { -1.2 }, 0.0, 0.85), col); } }
+                    if e.side == 0 && b.roof < 2 && k > 0 && k % 3 == 2 { put(flue.0, n * 8 + 3, at(x + 0.6, slope(1.2) + 0.35, if r(k as u32) > 0.5 { 1.2 } else { -1.2 }, 0.0, 0.85), [flue.1[0], flue.1[1], flue.1[2], col[3]]); } }
                 (Ek::Roof, _) if e.st == 0 && e.side == 2 && has("tuyau") && (i == 1 || i == b.len as usize - 2 && b.len > 5) => put("flue", n * 8 + 4, at(x, top + if b.roof < 3 { 1.4 } else { 0.3 }, -d * 0.45, 0.0, 1.0), col), _ => {} } }
         let roofed = |s: u8| b.elems.iter().any(|e| e.k == Ek::Roof && e.side == s && e.st == 0 && e.lx.abs() <= 100);
         if has("fronton") && whole(0.0, b.floors - 1) { put("pediment", 5, at(0.0, top + if b.roof == 3 { 0.65 } else { 0.05 }, d + 0.12, 0.0, 1.0), col); } if has("clocheton") && roofed(0) && roofed(2) { put("cupola", 6, at(0.0, top + 2.2, 0.0, 0.0, 1.0), col); } if has("scie") { put("sawbench", 7, at(0.0, 0.05, 0.0, 0.0, 1.0), col); }
@@ -231,9 +240,20 @@ impl Scene {
     }
     /// Ouvrages d'un seul tenant : casemate, cheminée, château d'eau, moulin, haut fourneau, silo, gazomètre, fontaine.
     fn block(&self, w: &World, b: &Building, root: [f32; 12], worn: f32) -> Vec<Inst> {
-        let c = [1.0, 1.0, 1.0, (worn * 0.6).min(0.4)]; let mut v = vec![]; let r = hash(b.id) * 6.28; let at = |x: f32, y: f32, z: f32, a: f32, s: [f32; 3]| mul(root, xf([x, y, z], a, s));
-        if b.down { let (n, s) = match b.shape { 4 => ("stone", [1.1, 0.8, 1.1]), 5 => ("brick", [0.8, 1.3, 0.8]), 6 => ("wood", [1.0, 0.9, 1.0]), 8 => ("brick", [1.3, 1.6, 1.3]), 9 => ("stone", [0.9, 1.5, 0.9]), 10 => ("brick", [1.5, 0.9, 1.5]), 11 => ("stone", [0.7, 0.4, 0.7]), _ => ("stone", [1.1, 1.4, 1.1]) }; v.extend(self.vary(&format!("ruin_{n}"), b.id, at(0.0, -0.1, 0.0, r, s), c)); self.spill(w, b, n, &mut v); return v; }
-        v.extend(match b.shape { 4 => self.inst(if worn > 0.4 { "bunker1" } else { "bunker0" }, root, c), 5 => self.inst("stack", root, c), 6 => self.inst("watertower", root, c), 8 => self.inst("furnace", root, c), 9 => self.inst("silo", root, c), 10 => self.inst("gasometer", root, c), 11 => self.inst("fountain", root, c), _ => self.inst("mill", root, c) }.map(|q| Inst { src: 1, ..q })); if b.shape == 7 && worn < 0.6 { v.extend(self.inst("sails", at(0.0, 9.12, 2.45, 0.0, [1.0; 3]), c).map(|q| Inst { spin: 0.45 + 0.3 * hash(b.id * 5), ..q })); } v
+        let l = works(b.shape); let pick = |l: &[&'static str], code: u8| if l.contains(&family(code)) { code } else { shade(&l[..1], b.id as u64) }; let code = pick(l, b.skin); let fam = family(code); let at = |y: f32, z: f32| mul(root, xf([0.0, y, z], 0.0, [1.0; 3])); let r = hash(b.id) * 6.28; let mut v = vec![]; let n = rubble(fam);
+        if b.down { let s = match b.shape { 4 => [1.1, 0.8, 1.1], 5 => [0.8, 1.3, 0.8], 6 => [1.0, 0.9, 1.0], 8 => [1.3, 1.6, 1.3], 9 => [0.9, 1.5, 0.9], 10 => [1.5, 0.9, 1.5], 11 => [0.7, 0.4, 0.7], _ => [1.1, 1.4, 1.1] }; v.extend(self.vary(&format!("ruin_{n}"), b.id, mul(root, xf([0.0, -0.1, 0.0], r, s)), [1.0, 1.0, 1.0, (worn * 0.6).min(0.4)])); self.spill(w, b, n, &mut v); return v; }
+        // chaque partie : modèle, repère, teinte, motif
+        let mut put = |n: &str, m: [f32; 12], t: [f32; 3], fam: &str, spin: f32| { let src = if spin == 0.0 { v.len() as u16 + 1 } else { 0 }; let k = 0.94 + 0.12 * hash(b.id * 31); v.extend(self.inst(n, m, [t[0] * k, t[1] * k, t[2] * k, (worn * 0.6).min(0.4)]).map(|q| Inst { cus: [course(fam), 0.0, (b.id % 251) as f32, hash(b.id * 7)], src, spin, ..q })); };
+        let name = match b.shape { 4 => if worn > 0.4 { "bunker1" } else { "bunker0" }, 5 => "stack", 6 => "wt", 8 => "furnace", 9 => "silo", 10 => "gasometer", 11 => "fountain", _ => "mill" }; put(&format!("{name}_{fam}"), root, hue(code), fam, 0.0);
+        match b.shape {
+            6 => { let k = (b.roof as usize).min(HEADS.len() - 1); let c = pick(HEADS[k], b.skin); put(&format!("wt_head{k}"), at(7.4, 0.0), hue(c), family(c), 0.0); }
+            7 => { put(if b.roof == 2 { "mill_cap_iron" } else { "mill_cap" }, at(8.7, 0.0), if b.roof == 1 { tone(0x565c69) } else if b.roof == 2 { tone(0x8d9496) } else { tone(0xa9492b) }, "", 0.0); if worn < 0.6 { put("sails", at(9.12, 2.45), [1.0; 3], "", 0.45 + 0.3 * hash(b.id * 5)); } }
+            _ => {} } v
+    }
+    /// Cheminées d'un bâtiment : modèle, teinte et motif ; sans choix, assorties aux murs.
+    fn flue(b: &Building) -> (&'static str, [f32; 3], [f32; 4]) {
+        let s = b.id as u64; let c = if b.flue != KEEP { b.flue } else { match family(b.skin) { "stone" | "brick" | "conc" => b.skin, "plaster" if hash(b.id * 19) > 0.5 => b.skin, "iron" => shade(&["iron"], s), _ => shade(&["brick"], s) } }; let fam = family(c);
+        (match fam { "stone" => "chimney_stone", "plaster" | "conc" => "chimney_plaster", "iron" => "chimney_iron", _ => "chimney_brick" }, hue(c), [course(fam), 0.0, (b.id % 251) as f32, hash(b.id * 7)])
     }
     pub fn bridge(&mut self, w: &World, i: usize) {
         let b = &w.bridges[i]; let n = b.spans.len() as f32; let yaw = if b.rot == 0 { 0.0 } else { -std::f32::consts::FRAC_PI_2 }; let y = b.z as f32 / 100.0; let mut v = vec![];
