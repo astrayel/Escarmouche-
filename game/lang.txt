@@ -294,6 +294,32 @@ ED_FLOORS|Étages|Floors
 ED_SKIN|Murs|Walls
 ED_ROOF|Toit|Roof
 ED_SPANS|Travées|Spans
+ED_FACADES|Façades|Façades
+ED_FACADE|Façade|Façade
+ED_FACADE_TIP|Cliquer sur la façade d'un bâtiment posé pour en régler matériau, ouvertures et écriteau.|Click the façade of a placed building to set its material, openings and sign.
+ED_AT|Étage {f}, panneau {p} sur {n}|Floor {f}, panel {p} of {n}
+ED_GABLE|Pignon|Gable
+ED_SPAN|Portée|Scope
+SPAN0|Ce panneau|This panel
+SPAN1|Cette façade d'étage|This floor of the façade
+SPAN2|Toute la façade|Whole façade
+SPAN3|Tout l'étage|Whole floor
+SPAN4|Tout le bâtiment|Whole building
+ED_OWN|D'origine|Original
+ED_PANEL|Panneau|Panel
+ED_SIGN|Écriteau|Sign
+ED_NOSIGN|Aucun|None
+ED_RESET|Remettre d'origine|Restore original
+PANEL_s|Mur plein|Blank wall
+PANEL_w|Fenêtre|Window
+PANEL_f|Fenêtre à balcon|Balcony window
+PANEL_a|Haute fenêtre|Tall window
+PANEL_b|Travée vitrée|Glazed bay
+PANEL_v|Vitrine|Shop window
+PANEL_o|Poteaux, sans mur|Posts, no wall
+PANEL_d|Porte|Door
+PANEL_D|Porte de magasin|Shop door
+PANEL_g|Portail|Gateway
 SKIN0|Enduit crème|Cream plaster
 SKIN1|Enduit ocre|Ochre plaster
 SKIN2|Enduit vert|Green plaster

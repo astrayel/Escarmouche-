@@ -7,7 +7,7 @@ use net::{Ev as Nev, Finder, Kind, Replay, Session};
 use body::Blast;
 use scene::*;
 use serde_json::{json, Value};
-use sim::{build::foot, drill::*, edit::{under, Put}, fx::*, map::*, mapgen, osm, rules::*, world::*};
+use sim::{build::{foot, Building, Ek}, catalog::{catalog, materials}, drill::*, edit::{under, Put}, fx::*, look::*, map::*, mapgen, osm, rules::*, world::*};
 use std::{collections::{HashSet, VecDeque}, sync::{mpsc::{channel, Receiver, Sender}, Arc, Mutex}};
 struct Ext;
 #[gdextension]
@@ -54,6 +54,15 @@ const NOWHERE: Vector3 = Vector3::new(0.0, -1000.0, 0.0);
 fn open(b: &PackedByteArray) -> Option<(Save, World)> { let s = postcard::from_bytes::<Save>(b.as_slice()).ok().filter(|s| s.ver == net::VERSION)?; let w = World::restore(&s.world)?; Some((s, w)) }
 /// Carte sans joueurs ni partie.
 fn bare(m: MapData) -> World { World::new(Setup { mode: 0, players: vec![], size: 20, fog: false, res: [0, 0], seed: 1, minutes: 0, deploy: false, share: 0 }, m) }
+fn aim(a: &PackedInt32Array) -> Option<(u32, At)> { let &[id, side, f, i] = a.as_slice() else { return None }; Some((id as u32, At { side: side as u8, f: f as u8, i: i as u8 })) }
+/// Objet de la carte dont est issu le bâtiment `id` de l'éditeur.
+fn standing(m: &MapData, id: u32) -> Option<&Obj> { m.objs.iter().filter(|b| o::built(b.k)).nth((id as usize).checked_sub(1)?) }
+/// Cadre d'un panneau ou d'un pignon : milieu de sa base, cap, largeur et hauteur.
+fn pane(w: &World, b: &Building, i: usize) -> Option<[f32; 6]> {
+    let (side, f) = b.band(i)?; let gable = b.elems[i].k == Ek::Gable; let (x, y, _) = b.elem_pos(i); let wall = b.free.as_ref().and_then(|p| p.edges().nth(side as usize)).map(|(p, q)| ((q.0 - p.0).hypot(q.1 - p.1), sim::plan::panels(p, q)));
+    let wide = match wall { Some((l, n)) => if gable { l } else { l / n as f32 }, None => if gable { b.dep as f32 * 2.0 } else { 2.0 } }; let cap = if b.free.is_some() { b.dirs[side as usize] } else { b.post_dir(i) };
+    Some([x as f32 * F, (w.bz(b) + f as i32 * b.fh()) as f32 / 100.0, y as f32 * F, cap as f32 * ANG, wide, if gable { 2.2 } else { b.fh() as f32 / 100.0 }])
+}
 fn put(k: i32, x: f32, z: f32, rot: f32, v: i32, w: i32) -> Put { Put { k, x: (x * 100.0) as i32, y: (z * 100.0) as i32, rot: (rot / ANG).round() as i32 as u16, v: v as u32, w: w as u32 } }
 fn w_team(t: &[u8], o: u8) -> u8 { t.get(o as usize).copied().unwrap_or(NONE) }
 fn js(v: Value) -> GString { GString::from(v.to_string().as_str()) }
@@ -247,8 +256,8 @@ impl Core {
     #[func] fn ed_open(&mut self, b: PackedByteArray) -> bool { let Some(m) = MapData::from_bytes(b.as_slice()) else { return false }; self.quit(); self.ed = Some(m); self.ed_refresh(); true }
     #[func] fn ed_blank(name: GString, w: i32) -> PackedByteArray { let w = w.clamp(96, 768) / 4 * 4; let mut m = MapData::blank(&name.to_string(), w, w); m.starts = vec![(2400, w * 50), (w * 100 - 2400, w * 50)]; m.zones = vec![ZoneDef { k: 0, x: w * 50 + 50, y: w * 50 + 50 }]; PackedByteArray::from(m.to_bytes().as_slice()) }
     #[func] fn ed_bytes(&self) -> PackedByteArray { self.ed.as_ref().map_or(PackedByteArray::new(), |m| PackedByteArray::from(m.to_bytes().as_slice())) }
-    /// Catalogue et quartiers pour l'éditeur : {cat: [[rang, fr, en], …]}, puis la liste des quartiers.
-    #[func] fn catalog() -> GString { let mut c = std::collections::BTreeMap::<&str, Vec<(usize, &str, &str)>>::new(); for (i, m) in sim::catalog::catalog().iter().enumerate() { c.entry(&m.cat).or_default().push((i, &m.fr, &m.en)); } js(json!({"cats": c, "quarters": (0..sim::quarter::QUARTERS.len()).map(|i| (sim::quarter::QUARTERS[i].0, sim::quarter::half(i))).collect::<Vec<_>>()})) }
+    /// Catalogue pour l'éditeur : {cat: [[rang, fr, en], …]}, quartiers, matériaux, écriteaux [code, texte], lettres de panneau et gabarit maximal.
+    #[func] fn catalog() -> GString { let mut c = std::collections::BTreeMap::<&str, Vec<(usize, &str, &str)>>::new(); for (i, m) in catalog().iter().enumerate() { c.entry(&m.cat).or_default().push((i, &m.fr, &m.en)); } js(json!({"cats": c, "materials": materials(), "signs": catalog().iter().enumerate().filter(|m| !m.1.sign.is_empty()).map(|(i, m)| (i + 1, &m.sign)).collect::<Vec<_>>(), "panels": LETTERS, "max": [LEN, FLOORS], "quarters": (0..sim::quarter::QUARTERS.len()).map(|i| (sim::quarter::QUARTERS[i].0, sim::quarter::half(i))).collect::<Vec<_>>()})) }
     #[func] fn ed_name(&mut self, n: GString) { if let Some(m) = &mut self.ed { m.name = n.to_string().chars().take(40).collect(); } }
     #[func] fn ed_refresh(&mut self) { if let Some(m) = &self.ed { let w = bare(m.clone()); self.scene.build_all(&w); self.colors = (0..8).collect(); self.dirty = vec![[0, 0, w.w, w.h]]; self.land = Land::of(&w); self.world = Some(Arc::new(Mutex::new(w))); } }
     /// Pinceaux : 0 élever, 1 creuser, 2 lisser, 3 aplanir, 4 sol (v = type), 5 gomme.
@@ -258,6 +267,30 @@ impl Core {
     /// Pose un objet, voir `sim::edit` ; x, z en mètres, cap en radians.
     #[func] fn ed_add(&mut self, k: i32, x: f32, z: f32, rot: f32, v: i32, w: i32) -> bool { self.ed.as_mut().is_some_and(|m| put(k, x, z, rot, v, w).add(m)) }
     #[func] fn ed_can(&self, k: i32, x: f32, z: f32, rot: f32, v: i32, w: i32) -> bool { self.ed.as_ref().is_some_and(|m| put(k, x, z, rot, v, w).fits(m)) }
+    /// Panneau de façade sous le curseur : [bâtiment, mur, étage, rang], vide sinon.
+    #[func] fn ed_wall_at(&self, o: Vector3, d: Vector3) -> PackedInt32Array {
+        let Some(w) = &self.world else { return PackedInt32Array::new() }; let w = w.lock().unwrap(); let g = self.hit_ground(o, d); let mut best = (if g == NOWHERE { 1e9 } else { (g - o).length() + 0.5 }, None);
+        for b in &w.buildings {
+            let r = b.half().0.max(b.half().1) as f32 * F * 1.5 + b.height_cm() as f32 / 100.0; let c = Vector3::new(b.x as f32 * F, w.bz(b) as f32 / 100.0, b.y as f32 * F) - o; if (c - d * c.dot(d)).length() > r { continue; }
+            // un toit cache ce qui est derrière lui
+            if d.y < -0.01 { let t = (c.y + (b.floors as i32 * b.fh()) as f32 / 100.0) / d.y; let p = o + d * t; if t < best.0 && w.cell(mi(p.x), mi(p.z)).is_some_and(|c| w.bcell[c] as u32 == b.id) { best = (t, None); } }
+            if !b.fronts() { continue; }
+            for i in 0..b.elems.len() { let Some((q, band)) = pane(&w, b, i).zip(b.band(i)) else { continue }; let (s, c) = q[3].sin_cos(); let n = d.x * s + d.z * c; if n > -1e-3 { continue; } let v = Vector3::new(q[0], q[1], q[2]) - o; let t = (v.x * s + v.z * c) / n; let p = d * t - v; if t > 0.0 && t < best.0 && (0.0..=q[5]).contains(&p.y) && (p.x * c - p.z * s).abs() <= q[4] / 2.0 { best = (t, Some([b.id as i32, band.0 as i32, band.1 as i32, if b.elems[i].wall() { b.rank(i) as i32 } else { 0 }])); } }
+        }
+        best.1.map_or(PackedInt32Array::new(), |a| PackedInt32Array::from(a.as_slice()))
+    }
+    /// Réglages d'un panneau rendu par `ed_wall_at`, et cadres [x, y, z, cap, largeur, hauteur] de ce que couvre la portée. 0 ou 255 : d'origine.
+    #[func] fn ed_wall(&self, at: PackedInt32Array, span: i32) -> GString {
+        let (Some(m), Some(w), Some((id, at))) = (&self.ed, &self.world, aim(&at)) else { return GString::from("{}") }; let w = w.lock().unwrap(); let (Some(b), Some(ob)) = (w.building(id), standing(m, id)) else { return GString::from("{}") }; let row = b.row((at.side, at.f)); let f = m.look(ob).faces.get(&(at.side, at.f)).cloned().unwrap_or_default(); let span = Span::LIST[span.clamp(0, 4) as usize];
+        let mut l = std::collections::BTreeMap::<(u8, u8), Vec<[f32; 6]>>::new(); for i in 0..b.elems.len() { let Some(k) = b.band(i).filter(|k| span.takes(at, *k)) else { continue }; if span == Span::Panel && b.elems[i].wall() && b.rank(i) != at.i as usize { continue; } l.entry(k).or_default().extend(pane(&w, b, i)); }
+        let quads: Vec<[f32; 6]> = l.values().filter(|l| !l.is_empty()).map(|l| { let n = l.len() as f32; let (a, z) = (l[0], l[l.len() - 1]); [(a[0] + z[0]) / 2.0, a[1], (a[2] + z[2]) / 2.0, a[3], a[4] * n, a[5]] }).collect();
+        js(json!({"skin": f.skin, "base": b.skin, "panel": f.row.get(at.i as usize).copied().unwrap_or(0), "shown": row.get(at.i as usize).map_or(0, |i| b.shown(*i)), "sign": f.sign, "n": row.len(), "quads": quads}))
+    }
+    /// Règle les façades : `what` 0 matériau, 1 panneau, 2 écriteau, 3 tout d'origine.
+    #[func] fn ed_dress(&mut self, at: PackedInt32Array, span: i32, what: i32, val: i32) -> bool {
+        let (Some(m), Some((id, at))) = (&mut self.ed, aim(&at)) else { return false }; let Some(b) = standing(m, id).cloned() else { return false }; let v = val as u8;
+        m.restyle(&b, at, Span::LIST[span.clamp(0, 4) as usize], match what { 0 => Edit::Skin(v), 1 => Edit::Panel(v), 2 => Edit::Sign(v), _ => Edit::Reset })
+    }
     /// Modèles d'un objet à poser, cap nul, origine au sol : {modèle: repères 3x4 à la suite}. Vide sans modèle.
     #[func] fn ghost(&self, k: i32, v: i32, w: i32) -> VarDictionary { let (s, c) = (192, 96.0); let mut m = MapData::blank("", s, s); if !put(k, c, c, 0.0, v, w).add(&mut m) { return VarDictionary::new(); } let h = m.hv(s / 2, s / 2) as f32 / 100.0; let mut d = VarDictionary::new(); for (n, l) in self.scene.model_parts(&bare(m), [c, h, c]) { d.set(n.as_str(), &PackedFloat32Array::from(l.as_slice())); } d }
     #[func] fn ed_marks(&self) -> PackedVector3Array { let Some(m) = &self.ed else { return PackedVector3Array::new() }; PackedVector3Array::from(m.starts.iter().map(|s| Vector3::new(s.0 as f32 / 100.0, m.hv(s.0 / 100, s.1 / 100) as f32 / 100.0, s.1 as f32 / 100.0)).collect::<Vec<_>>().as_slice()) }
