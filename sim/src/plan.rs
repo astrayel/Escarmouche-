@@ -28,7 +28,7 @@ pub fn area2(p: &[V]) -> f32 { (0..p.len()).map(|i| cross(p[i], p[(i + 1) % p.le
 impl Plan {
     pub fn edges(&self) -> impl Iterator<Item = (V, V)> + '_ { let m = |p: (i16, i16)| (p.0 as f32 / 100.0, p.1 as f32 / 100.0); self.rings.iter().flat_map(move |r| (0..r.len()).map(move |i| (m(r[i]), m(r[(i + 1) % r.len()])))) }
     pub fn sane(&self) -> bool {
-        let n: usize = self.rings.iter().map(|r| r.len()).sum(); (1..=8).contains(&self.rings.len()) && n <= 200 && self.sides.len() == n && self.rings.iter().all(|r| r.len() > 2 && r.iter().all(|p| p.0.abs().max(p.1.abs()) <= 12000)) && self.kind < kind::N && (1..=12).contains(&self.floors) && (200..=420).contains(&self.fh) && self.skin < 8 && self.roof < 6 && self.slope <= 250
+        let n: usize = self.rings.iter().map(|r| r.len()).sum(); (1..=8).contains(&self.rings.len()) && n <= 200 && self.sides.len() == n && self.rings.iter().all(|r| r.len() > 2 && r.iter().all(|p| p.0.abs().max(p.1.abs()) <= 12000)) && self.kind < kind::N && (1..=20).contains(&self.floors) && (200..=420).contains(&self.fh) && self.skin < 8 && self.roof < 6 && self.slope <= 250
             && self.edges().map(|(a, b)| len(sub(b, a))).sum::<f32>() < 900.0
     }
     /// Demi-emprise en mètres.
@@ -110,22 +110,22 @@ impl Piece { /// Retire les arêtes nulles.
 
 // ---------------------------------------------------------------- monuments
 /// Pièce : modèle, position (mètres ; +z vers la façade, +x au sud), rotation en degrés, échelles x et y.
-pub struct Part { pub name: &'static str, pub p: [f32; 3], pub deg: i32, pub s: [f32; 2], k: Ek, hp: i16, held: [u16; 2], /* du repère à la face, cm */ out: i32, /* abattu en juin 1940 */ pub lost: bool }
-/// Basilique de Saint-Nicolas-de-Port. Cotes relevées sur le modèle de hauteur LiDAR HD de l'IGN, dans le repère de l'emprise : tours de 85 et 87 m, égouts à 31 m, faîtes à 42 m. Deux travées sud de la nef sont effondrées par l'artillerie de juin 1940, relevées après guerre seulement.
+pub struct Part { pub name: &'static str, pub p: [f32; 3], pub deg: i32, pub s: [f32; 2], k: Ek, hp: i16, held: [u16; 2], /* du repère à la face, cm */ out: i32 }
+/// Basilique de Saint-Nicolas-de-Port. Cotes relevées sur le modèle de hauteur LiDAR HD de l'IGN, dans le repère de l'emprise : tours de 85 et 87 m, égouts à 31 m, faîtes à 42 m.
 fn basilica() -> Vec<Part> {
-        let mut v: Vec<Part> = vec![]; let mut add = |name, p, deg, s, k, hp, held, lost| { let out = match name { "bas_bas" | "bas_transept" => 1430, "bas_haut" | "bas_comble" => 650, "bas_abside" => 660, "bas_portail" => 180, "bas_fleche" | "bas_croisee" | "bas_croupe" => 200, _ => 620 }; v.push(Part { name, p, deg, s, k, hp, held, out, lost }); (v.len() - 1) as u16 };
-        for (x, h) in [(-8.6, 0.86), (9.6, 1.0)] { let mut t = NONE; for (n, y, k, hp) in [("bas_tour0", 0.0, Ek::Door, 9000), ("bas_tour1", 21.0, Ek::Window, 7000), ("bas_tour2", 43.0, Ek::Window, 6000), ("bas_lanterne", 65.0, Ek::Solid, 2500), ("bas_bulbe", 73.0, Ek::Solid, 1200)] { t = add(n, [x, y, 36.4], 0, [1.0, if n == "bas_bulbe" { h } else { 1.0 }], k, hp, [t, NONE], false); } }
-        let f = add("bas_portail", [0.5, 0.0, 41.5], 0, [1.0; 2], Ek::Door, 8000, [NONE; 2], false); for deg in [90, -90] { add("bas_comble", [0.3, 31.0, 35.7], deg, [1.77, 1.0], Ek::Roof, 900, [f, NONE], false); }
+        let mut v: Vec<Part> = vec![]; let mut add = |name, p, deg, s, k, hp, held| { let out = match name { "bas_bas" | "bas_transept" => 1430, "bas_haut" | "bas_comble" => 650, "bas_abside" => 660, "bas_portail" => 180, "bas_fleche" | "bas_croisee" | "bas_croupe" => 200, _ => 620 }; v.push(Part { name, p, deg, s, k, hp, held, out }); (v.len() - 1) as u16 };
+        for (x, h) in [(-8.6, 0.86), (9.6, 1.0)] { let mut t = NONE; for (n, y, k, hp) in [("bas_tour0", 0.0, Ek::Door, 9000), ("bas_tour1", 21.0, Ek::Window, 7000), ("bas_tour2", 43.0, Ek::Window, 6000), ("bas_lanterne", 65.0, Ek::Solid, 2500), ("bas_bulbe", 73.0, Ek::Solid, 1200)] { t = add(n, [x, y, 36.4], 0, [1.0, if n == "bas_bulbe" { h } else { 1.0 }], k, hp, [t, NONE]); } }
+        let f = add("bas_portail", [0.5, 0.0, 41.5], 0, [1.0; 2], Ek::Door, 8000, [NONE; 2]); for deg in [90, -90] { add("bas_comble", [0.3, 31.0, 35.7], deg, [1.77, 1.0], Ek::Roof, 900, [f, NONE]); }
         // quatre travées de nef, puis trois de chœur
-        for (i, (a, b)) in [(29.5, 23.8), (23.8, 17.0), (17.0, 9.8), (9.8, 4.2), (-13.6, -21.0), (-21.0, -28.2), (-28.2, -33.5)].into_iter().enumerate() { let (z, w) = ((a + b) / 2.0, (a - b) / 7.0); for deg in [90, -90] { let lost = deg == 90 && (i == 1 || i == 2);
-            let a = add("bas_bas", [0.3, 0.0, z], deg, [w, 1.0], if i % 2 == 0 { Ek::Window } else { Ek::Solid }, 4200, [NONE; 2], false); let b = add("bas_haut", [0.3, 18.0, z], deg, [w, 1.0], Ek::Solid, 2600, [a, NONE], lost); add("bas_comble", [0.3, 31.0, z], deg, [w, 1.0], Ek::Roof, 900, [b, NONE], lost); } }
+        for (i, (a, b)) in [(29.5, 23.8), (23.8, 17.0), (17.0, 9.8), (9.8, 4.2), (-13.6, -21.0), (-21.0, -28.2), (-28.2, -33.5)].into_iter().enumerate() { let (z, w) = ((a + b) / 2.0, (a - b) / 7.0); for deg in [90, -90] {
+            let a = add("bas_bas", [0.3, 0.0, z], deg, [w, 1.0], if i % 2 == 0 { Ek::Window } else { Ek::Solid }, 4200, [NONE; 2]); let b = add("bas_haut", [0.3, 18.0, z], deg, [w, 1.0], Ek::Solid, 2600, [a, NONE]); add("bas_comble", [0.3, 31.0, z], deg, [w, 1.0], Ek::Roof, 900, [b, NONE]); } }
         // transept de deux travées, combles en croupe
-        for deg in [90, -90] { let a = add("bas_transept", [0.3, 0.0, -4.7], deg, [1.0; 2], Ek::Window, 9000, [NONE; 2], false); add("bas_croisee", [0.3, 31.0, -4.7], deg, [1.0; 2], Ek::Roof, 1600, [a, NONE], false); }
-        let mut c = NONE; for i in 0..5 { let a = add("bas_abside", [0.3, 0.0, -33.5], 108 + 36 * i, [1.0; 2], Ek::Solid, 4200, [NONE; 2], false); c = add("bas_croupe", [0.3, 31.0, -33.5], 108 + 36 * i, [1.0; 2], Ek::Roof, 700, [a, NONE], false); } add("bas_fleche", [0.3, 41.0, -32.0], 0, [1.0; 2], Ek::Solid, 400, [c, NONE], false); v
+        for deg in [90, -90] { let a = add("bas_transept", [0.3, 0.0, -4.7], deg, [1.0; 2], Ek::Window, 9000, [NONE; 2]); add("bas_croisee", [0.3, 31.0, -4.7], deg, [1.0; 2], Ek::Roof, 1600, [a, NONE]); }
+        let mut c = NONE; for i in 0..5 { let a = add("bas_abside", [0.3, 0.0, -33.5], 108 + 36 * i, [1.0; 2], Ek::Solid, 4200, [NONE; 2]); c = add("bas_croupe", [0.3, 31.0, -33.5], 108 + 36 * i, [1.0; 2], Ek::Roof, 700, [a, NONE]); } add("bas_fleche", [0.3, 41.0, -32.0], 0, [1.0; 2], Ek::Solid, 400, [c, NONE]); v
 }
 /// Immeuble mansardé : devanture de deux niveaux, étage de pierre, comble mansardé de zinc ; à gauche, bloc enduit à toit plat. L'origine est à 10 m derrière la façade.
 fn mansard() -> Vec<Part> {
-    let part = |name, p, deg, k, hp, held, out| Part { name, p, deg, s: [1.0; 2], k, hp, held, out, lost: false }; let free = [NONE; 2]; let (f, z) = (4.6, 10.0); let mut v = vec![part("man_bas0", [f - 3.375, 0.0, z], 0, Ek::Door, 1500, free, -40), part("man_bas1", [f + 3.375, 0.0, z], 0, Ek::Window, 1500, free, -40)];
+    let part = |name, p, deg, k, hp, held, out| Part { name, p, deg, s: [1.0; 2], k, hp, held, out }; let free = [NONE; 2]; let (f, z) = (4.6, 10.0); let mut v = vec![part("man_bas0", [f - 3.375, 0.0, z], 0, Ek::Door, 1500, free, -40), part("man_bas1", [f + 3.375, 0.0, z], 0, Ek::Window, 1500, free, -40)];
     for (name, x, held) in [("man_etage0", -4.5, [0, NONE]), ("man_etage1", 0.0, [0, 1]), ("man_etage2", 4.5, [1, NONE])] { v.push(part(name, [f + x, 6.9, z], 0, Ek::Window, 1100, held, -40)); } for (i, name) in ["man_comble0", "man_comble1", "man_comble2"].into_iter().enumerate() { v.push(part(name, [f - 4.5 + 4.5 * i as f32, 12.0, z], 0, Ek::Roof, 420, [2 + i as u16, NONE], -200)); }
     v.extend([part("man_flanc", [11.35, 0.0, 6.5], 90, Ek::Solid, 1500, free, -40), part("man_cour", [0.85, 0.0, -10.0], 180, Ek::Window, 3200, free, -40), part("man_bloc0", [-6.75, 0.0, z], 0, Ek::Window, 2200, free, -40)]); let b = v.len() as u16 - 1; v.push(part("man_bloc1", [-6.75, 7.2, z], 0, Ek::Window, 1800, [b, NONE], -40)); v
 }
@@ -145,7 +145,7 @@ fn assemble(p: &Plan, b: &mut Building) {
     for (i, q) in parts(p.kind).iter().enumerate() {
         // une pièce couvre une large face : les tireurs se tiennent au droit de celle-ci
         let a = (q.deg * 65536 / 360) as u16; let o = spin((0, q.out), a); let c = spin(((q.p[0] * 100.0) as i32 + o.0, (q.p[2] * 100.0) as i32 + o.1), p.yaw);
-        b.elems.push(Elem { k: q.k, lx: c.0 as i16, lz: c.1 as i16, f: (q.p[1] * 100.0 / p.fh as f32) as u8 + (q.k == Ek::Window && q.p[1] == 0.0) as u8 * 2, side: i as u8, hp: if q.lost { 0 } else { q.hp }, max: q.hp, st: if q.lost { 2 } else { 0 } }); b.dirs.push(a.wrapping_add(p.yaw)); b.held.push(q.held); }
+        b.elems.push(Elem { k: q.k, lx: c.0 as i16, lz: c.1 as i16, f: (q.p[1] * 100.0 / p.fh as f32) as u8 + (q.k == Ek::Window && q.p[1] == 0.0) as u8 * 2, side: i as u8, hp: q.hp, max: q.hp, st: 0 }); b.dirs.push(a.wrapping_add(p.yaw)); b.held.push(q.held); }
 }
 #[cfg(test)]
 mod t {
@@ -165,7 +165,7 @@ mod t {
     }
     #[test] fn ecroulement() { for ring in [&RECT[..], &ELL[..]] { for id in 1..60 { let mut b = make(&[ring], &[]).raise(id); for (i, e) in b.elems.iter_mut().enumerate() { if e.f == 0 && e.wall() && i % 5 != 0 { e.st = 2; e.hp = 0; } } b.settle(); assert!(b.down); assert!(b.clone().settle().is_empty(), "ruine instable"); } } }
     #[test] fn basilique() {
-        for yaw in [0u16, 9000, 40000] { let p = Plan::special(kind::BASILICA, 9000, 9000, yaw); assert!(p.sane() && p.cells().len() > 2200, "{}", p.cells().len()); let mut b = p.raise(1); assert!(b.settle().is_empty()); assert!(b.elems.iter().filter(|e| e.st == 2).count() == 4); for (i, e) in b.elems.iter().enumerate() { let q = b.elem_pos(i); assert!(p.has(q.0 * 100 / M, q.1 * 100 / M), "{} hors emprise", parts(p.kind)[i].name); assert!(e.f as i32 * 280 < 8000); }
+        for yaw in [0u16, 9000, 40000] { let p = Plan::special(kind::BASILICA, 9000, 9000, yaw); assert!(p.sane() && p.cells().len() > 2200, "{}", p.cells().len()); let mut b = p.raise(1); assert!(b.settle().is_empty()); assert!(b.elems.iter().all(|e| e.st == 0)); for (i, e) in b.elems.iter().enumerate() { let q = b.elem_pos(i); assert!(p.has(q.0 * 100 / M, q.1 * 100 / M), "{} hors emprise", parts(p.kind)[i].name); assert!(e.f as i32 * 280 < 8000); }
             let t = parts(kind::BASILICA).iter().position(|q| q.name == "bas_tour0").unwrap(); b.elems[t].st = 2; assert_eq!(b.settle().len(), 4, "une tour sapée tombe entière"); assert!(!b.down); }
     }
     #[test] fn mansarde() { for yaw in [0u16, 9000, 40000] { let p = Plan::special(kind::MANSARD, 9000, 9000, yaw); assert!(p.sane()); let mut b = p.raise(1); assert!(b.settle().is_empty()); for i in 0..b.elems.len() { let q = b.elem_pos(i); assert!(p.has(q.0 * 100 / M, q.1 * 100 / M), "{} hors emprise", parts(p.kind)[i].name); } b.elems[0].st = 2; b.elems[1].st = 2; b.settle(); assert!(b.elems[2..8].iter().all(|e| e.st == 2), "la façade sapée tombe entière"); } }

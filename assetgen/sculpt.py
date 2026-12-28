@@ -153,6 +153,8 @@ def export(name, p, n, c, rough, mask, F, bone=None, joints=(), tris=(4000, 900,
     tree = cKDTree(p); b0, b1, w = skin(p, bone, joints); lods = []; srgb = np.clip(c, 0, 1)**(1/2.2)
     for l, nt in enumerate(tris):
         nt = nt if l == 0 else int(nt*1.7); sz = lod_size(size, l); q, f = reduce(prev, nt)
+        for _ in range(3 if l == 0 else 0):  # une seule passe s'arrête parfois loin du compte
+            if len(f) > nt*1.2: q, f = reduce((q, f), nt)
         if l and coarse and len(f) > nt*1.35: q, f = reduce(coarse(2+l), nt)
         prev = (q, f); g = q[f]; ar = np.linalg.norm(np.cross(g[:,1]-g[:,0], g[:,2]-g[:,0]), axis=1); f = f[ar > 1e-10]
         vm, f, uv = atlas(q, f, sz); q = q[vm]

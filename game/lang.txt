@@ -273,7 +273,7 @@ ED_BASILICA|Basilique|Basilica
 ED_TURN|Orientation|Heading
 MAGNET|Coller aux voisins|Snap to neighbours
 K_MAGNET|Coller aux bâtiments voisins|Snap to neighbouring buildings
-PLACE_TIP|Pivoter : molette, [{rl}] ou [{rr}]|Rotate: wheel, [{rl}] or [{rr}]
+PLACE_TIP|{a}°   Pivoter de 15° : molette, [{rl}] ou [{rr}] ; de 1° avec Ctrl|{a}°   Rotate by 15°: wheel, [{rl}] or [{rr}]; by 1° with Ctrl
 ED_NAVE|Église|Church
 ED_TOWER|Clocher|Bell tower
 ED_BRIDGE|Pont|Bridge
@@ -294,16 +294,38 @@ ED_FLOORS|Étages|Floors
 ED_SKIN|Murs|Walls
 ED_ROOF|Toit|Roof
 ED_SPANS|Travées|Spans
-SKIN0|Enduit crème|Cream plaster
-SKIN1|Enduit ocre|Ochre plaster
-SKIN2|Enduit vert|Green plaster
-SKIN3|Pierre|Stone
-SKIN4|Brique|Brick
-SKIN5|Bois|Wood
+ED_FACADES|Façades|Façades
+ED_FACADE|Façade|Façade
+ED_FACADE_TIP|Cliquer sur la façade d'un bâtiment posé pour en régler matériau, ouvertures et écriteau.|Click the façade of a placed building to set its material, openings and sign.
+ED_AT|Niveau {f}, panneau {p} sur {n}|Level {f}, panel {p} of {n}
+ED_GABLE|Pignon|Gable
+ED_SPAN|Portée|Scope
+SPAN0|Ce panneau|This panel
+SPAN1|Cette façade d'étage|This floor of the façade
+SPAN2|Toute la façade|Whole façade
+SPAN3|Tout l'étage|Whole floor
+SPAN4|Tout le bâtiment|Whole building
+ED_OWN|D'origine|Original
+ED_PANEL|Panneau|Panel
+ED_SIGN|Écriteau|Sign
+ED_NOSIGN|Aucun|None
+ED_RESET|Remettre d'origine|Restore original
+PANEL_s|Mur plein|Blank wall
+PANEL_w|Fenêtre|Window
+PANEL_f|Fenêtre à balcon|Balcony window
+PANEL_a|Haute fenêtre|Tall window
+PANEL_b|Travée vitrée|Glazed bay
+PANEL_v|Vitrine|Shop window
+PANEL_o|Poteaux, sans mur|Posts, no wall
+PANEL_d|Porte|Door
+PANEL_D|Porte de magasin|Shop door
+PANEL_g|Portail|Gateway
+ED_ROWS|Assises|Courses
+ED_PILE|Empiler sur l'existant|Stack on existing
 ROOF0|Tuiles|Tiles
 ROOF1|Ardoise|Slate
 ROOF2|Tôle|Iron
-ED_TIP|Pivoter : Maj + molette, [{rl}] ou [{rr}]\nVue : touches et souris de la bataille (Options > Touches), ou clic droit\nCtrl+Z : annuler, [{s}] : enregistrer|Rotate: Shift + wheel, [{rl}] or [{rr}]\nView: same keys and mouse as in battle (Options > Keys), or right drag\nCtrl+Z: undo, [{s}]: save
+ED_TIP|Pivoter de 15° : Maj + molette, [{rl}] ou [{rr}] ; de 1° avec Ctrl en plus\nVue : touches et souris de la bataille (Options > Touches), ou clic droit\nCtrl+Z : annuler, [{s}] : enregistrer|Rotate by 15°: Shift + wheel, [{rl}] or [{rr}]; by 1° when adding Ctrl\nView: same keys and mouse as in battle (Options > Keys), or right drag\nCtrl+Z: undo, [{s}]: save
 ED_UNDO|Annuler|Undo
 ED_CHECK|Vérifier|Check
 ED_TEST|Tester contre l'IA|Test vs AI
@@ -561,8 +583,6 @@ ED_PLANKS|Planches|Planks
 ED_COAL|Charbon|Coal
 ED_CASTINGS|Pièces de fonte|Castings
 ED_STALL|Étal|Market stall
-SKIN6|Colombage|Half-timber
-SKIN7|Béton|Concrete
 ROOF3|Terrasse|Flat
 ROOF4|Sheds|Sawtooth
 ROOF5|Mansarde|Mansard
@@ -585,3 +605,15 @@ ED_KERB|Trottoirs|Pavements
 ED_ROAD_TIP|Un clic par point, ou tracer en maintenant le bouton. Recliquer le dernier point, ou Entrée, achève la route. Échap l'abandonne.|Click each point, or hold the button to draw. Click the last point again, or press Enter, to finish. Esc cancels.
 ED_ROAD_BAD|Un bâtiment barre cette route|A building blocks this road
 GEN_BUSY|Création de la carte…|Creating the map…
+AUTO|Automatique|Automatic
+ED_FLUE|Cheminées|Chimneys
+ED_HEAD|Cuve|Tank
+HEAD0|Cuve en bois|Wooden tank
+HEAD1|Cuve d'acier|Steel tank
+HEAD2|Tour allemande|German tower
+HEAD3|Coupole de béton|Concrete dome
+HEAD4|Tour crénelée|Crenellated tower
+HEAD5|Gare russe|Russian station
+ED_WHEEL0|Roue de moulin|Mill wheel
+ED_WHEEL1|Roue de fonte|Cast-iron wheel
+ED_WHEEL2|Roue de pressoir|Press wheel

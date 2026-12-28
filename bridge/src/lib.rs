@@ -1,5 +1,7 @@
 //! Pont GDExtension : session réseau, fil de simulation, requêtes de l'interface.
-mod roads; mod body;
+mod body;
+mod eglise;
+mod roads;
 mod fx;
 mod scene;
 use godot::{classes::{image::Format, Image, MultiMeshInstance3D}, prelude::*};
@@ -7,7 +9,7 @@ use net::{Ev as Nev, Finder, Kind, Replay, Session};
 use body::Blast;
 use scene::*;
 use serde_json::{json, Value};
-use sim::{build::foot, drill::*, edit::{under, Put}, fx::*, map::*, mapgen, osm, rules::*, world::*};
+use sim::{build::{area, Building, Ek}, catalog::{catalog, materials, works}, drill::*, edit::{under, Put}, fx::*, look::*, map::*, mapgen, osm, rules::*, world::*};
 use std::{collections::{HashSet, VecDeque}, sync::{mpsc::{channel, Receiver, Sender}, Arc, Mutex}};
 struct Ext;
 #[gdextension]
@@ -54,7 +56,17 @@ const NOWHERE: Vector3 = Vector3::new(0.0, -1000.0, 0.0);
 fn open(b: &PackedByteArray) -> Option<(Save, World)> { let s = postcard::from_bytes::<Save>(b.as_slice()).ok().filter(|s| s.ver == net::VERSION)?; let w = World::restore(&s.world)?; Some((s, w)) }
 /// Pas entre deux sols dans leur texture, voir `soil_at` dans common.gdshaderinc.
 const SHADE: u8 = 16;
-fn put(k: i32, x: f32, z: f32, rot: f32, v: i32, w: i32) -> Put { Put { k, x: (x * 100.0) as i32, y: (z * 100.0) as i32, rot: (rot / ANG).round() as i32 as u16, v: v as u8, w: w as u8 } }
+fn cap(a: f32) -> u16 { (a / ANG).round() as i32 as u16 }
+fn aim(a: &PackedInt32Array) -> Option<(u32, At)> { let &[id, side, f, i] = a.as_slice() else { return None }; Some((id as u32, At { side: side as u8, f: f as u8, i: i as u8 })) }
+/// Objet de la carte dont est issu le bâtiment `id` de l'éditeur.
+fn standing(m: &MapData, id: u32) -> Option<&Obj> { m.objs.iter().filter(|b| o::built(b.k)).nth((id as usize).checked_sub(1)?) }
+/// Cadre d'un panneau ou d'un pignon : milieu de sa base, cap, largeur et hauteur.
+fn pane(w: &World, b: &Building, i: usize) -> Option<[f32; 6]> {
+    let (side, f) = b.band(i)?; let gable = b.elems[i].k == Ek::Gable; let (x, y, _) = b.elem_pos(i); let wall = b.free.as_ref().and_then(|p| p.edges().nth(side as usize)).map(|(p, q)| ((q.0 - p.0).hypot(q.1 - p.1), sim::plan::panels(p, q)));
+    let wide = match wall { Some((l, n)) => if gable { l } else { l / n as f32 }, None => if gable { b.dep as f32 * 2.0 } else { 2.0 } }; let cap = if b.free.is_some() { b.dirs[side as usize] } else { b.post_dir(i) };
+    Some([x as f32 * F, (w.bz(b) + f as i32 * b.fh()) as f32 / 100.0, y as f32 * F, cap as f32 * ANG, wide, if gable { 2.2 } else { b.fh() as f32 / 100.0 }])
+}
+fn put(k: i32, x: f32, z: f32, rot: f32, v: i32, w: i32) -> Put { Put { k, x: (x * 100.0) as i32, y: (z * 100.0) as i32, rot: cap(rot), v: v as u32, w: w as u32 } }
 fn w_team(t: &[u8], o: u8) -> u8 { t.get(o as usize).copied().unwrap_or(NONE) }
 fn flat(l: &PackedVector2Array) -> Vec<(f32, f32)> { l.as_slice().iter().map(|p| (p.x, p.y)).collect() }
 fn js(v: Value) -> GString { GString::from(v.to_string().as_str()) }
@@ -124,7 +136,8 @@ impl Core {
     /// Ouvre une sauvegarde dans le salon LAN déjà hébergé.
     #[func] fn load_lan(&mut self, b: PackedByteArray) -> bool { let (Some((s, w)), Some(q)) = (open(&b), &mut self.ses) else { return false }; q.restore(w, s.me); self.marks = s.marks; true }
     #[func] fn saved_marks(&mut self) -> PackedByteArray { PackedByteArray::from(std::mem::take(&mut self.marks).as_slice()) }
-    #[func] fn replay(&mut self) -> PackedByteArray { if self.rep.setup.is_none() { return PackedByteArray::new(); } self.rep.len = self.tick; PackedByteArray::from(self.rep.to_bytes().as_slice()) }
+    /// Tous les tours simulés, y compris ceux en avance sur l'affichage : la victoire s'y trouve.
+    #[func] fn replay(&self) -> PackedByteArray { if self.rep.setup.is_none() { return PackedByteArray::new(); } PackedByteArray::from(self.rep.to_bytes().as_slice()) }
     #[func] fn watch(&mut self, b: PackedByteArray) -> bool { let Some(r) = Replay::from_bytes(b.as_slice()) else { return false }; self.quit(); self.me = 254; let w = World::new(r.setup.clone().unwrap(), r.map.clone()); self.launch(w); self.team = NONE; self.work = Some(spawn(self.world.clone().unwrap(), NONE)); self.play = Some((r, 0, 0)); true }
     #[func] fn watching(&self) -> bool { self.play.is_some() }
     /// Avance réseau et simulation ; renvoie les événements réseau.
@@ -146,7 +159,7 @@ impl Core {
         for e in &ev { match e { Ev::Elem { b: i, .. } | Ev::Collapse { b: i } | Ev::Built { b: i } => { b.insert(*i); } Ev::TreeFall { i } => self.scene.fell(*i as usize), Ev::Prop { i } => self.scene.prop(&w, *i as usize), Ev::Span { b, .. } => { self.scene.bridge(&w, *b as usize); ex = true; } Ev::Boom { x, y, r, .. } => self.scene.scare(*x as f32 * F, *y as f32 * F, *r as f32 * F * 0.8, 45.0), Ev::Shot { x, y, .. } if x & 7 == 0 => self.scene.scare(*x as f32 * F, *y as f32 * F, 0.0, 20.0), Ev::Crater { x, y, r } => { let r = r * 3 / 2 + M; self.dirty.push([(x - r) / M, (y - r) / M, (x + r) / M + 1, (y + r) / M + 1]); } Ev::Capture { .. } | Ev::Defeat { .. } => ex = true, Ev::Death { id, kind, owner, x, y, dir, .. } => { let s = (id & 0xffff) as usize; if let Some(u) = self.prev.get(s).filter(|u| u.show && !u.inside) { self.scene.corpse(&w, *kind, self.colors[*owner as usize], *x, *y, *dir, s, u.post.then_some(u.y)); } } Ev::Obj { .. } => { for i in self.scene.fixed[PROPS].len()..w.props.len() { self.scene.prop(&w, i); } for i in self.scene.fixed[SPANS].len()..w.bridges.len() { self.scene.bridge(&w, i); } ex = true; } _ => {} } } if !self.dirty.is_empty() { self.land.z.copy_from_slice(&w.height); } if ex { self.land.span(&w); }
         for (i, q) in w.buildings.iter().enumerate() { if q.def != 255 && q.done < q.need && self.tick.is_multiple_of(10) { b.insert(i as u32 + 1); } } for i in b { self.scene.building(&w, i as usize - 1); if w.buildings[i as usize - 1].done <= 2 { let q = &w.buildings[i as usize - 1]; let (hx, hy) = q.half(); self.dirty.push([(q.x - hx) / M - 2, (q.y - hy) / M - 2, (q.x + hx) / M + 2, (q.y + hy) / M + 2]); } }
         self.scene.blasts.clear(); self.scene.shots.clear();
-        if self.tick.is_multiple_of(2) { for q in w.buildings.iter().filter(|q| q.burn > 0 && (self.team == NONE || w.seen(self.team, q.x, q.y))) { let l: Vec<usize> = (0..q.elems.len()).filter(|&i| q.fuel(&q.elems[i])).collect(); let i = (self.tick / 2).wrapping_mul(2654435761).wrapping_add(q.id * 7919) as usize >> 7; let (x, y, h) = if l.is_empty() || q.down { (q.x, q.y, 60) } else { q.elem_pos(l[i % l.len()]) }; self.fx.blaze([x as f32 * F, (w.bz(q) + h) as f32 / 100.0, y as f32 * F], !q.down && !l.is_empty()); } }
+        if self.tick.is_multiple_of(2) { for q in w.buildings.iter().filter(|q| q.burn > 0 && (self.team == NONE || w.seen(self.team, q.x, q.y))) { let l: Vec<usize> = (0..q.elems.len()).filter(|&i| q.fuel(i)).collect(); let i = (self.tick / 2).wrapping_mul(2654435761).wrapping_add(q.id * 7919) as usize >> 7; let (x, y, h) = if l.is_empty() || q.down { (q.x, q.y, 60) } else { q.elem_pos(l[i % l.len()]) }; self.fx.blaze([x as f32 * F, (w.bz(q) + h) as f32 / 100.0, y as f32 * F], !q.down && !l.is_empty()); } }
         if ex || self.tick.is_multiple_of(20) { if self.tick.is_multiple_of(100) || ex { self.scene.extras(&w); } self.scene.mines(&w, self.team); } self.ev.extend(ev);
     }
     #[func] fn render(&mut self, dt: f32, cam: Vector3, planes: Array<Plane>, right: Vector3, up: Vector3, hover: i64) {
@@ -196,7 +209,7 @@ impl Core {
             let e = if df.class.foot() { [0.3, 0.9, 1.5].iter().map(|h| (d * t - v - Vector3::new(0.0, h - 0.9, 0.0)).length()).fold(9.0, f32::min) } else { (d * t - v).length() } - r; let s = e.max(0.0) + if foe && w_team(&self.teams, u.owner) == self.team { 1.0 + t * 0.012 } else { 0.0 }; if e < 0.2 + t * 0.009 && s + t * 1e-4 < best.0 { best = (s + t * 1e-4, id); } }
         let mut r = VarDictionary::new(); r.set("x", g.x); r.set("y", g.y); r.set("z", g.z); r.set("t", "ground"); r.set("id", 0); let Some(w) = &self.world else { return r }; let w = w.lock().unwrap();
         if best.1 != 0 { if let Some(u) = w.get(best.1) { r.set("t", "unit"); r.set("id", best.1 as i64); r.set("own", w.may(self.me, u.owner)); r.set("mine", u.owner == self.me); r.set("foe", w.foe(self.me, u.owner)); r.set("kind", u.kind as i32); return r; } }
-        let tg = if g == NOWHERE { 1e9 } else { (g - o).length() }; let mut bb = (tg, 0u32); for b in &w.buildings { if b.down { continue; } let (hx, hy) = b.half(); let y0 = w.bz(b) as f32 / 100.0; let lo = [(b.x - hx) as f32 * F, y0, (b.y - hy) as f32 * F]; let hi = [(b.x + hx) as f32 * F, y0 + b.height_cm() as f32 / 100.0, (b.y + hy) as f32 * F]; let (mut a, mut z) = (0.0f32, 1e9f32); for i in 0..3 { let (oo, dd) = ([o.x, o.y, o.z][i], [d.x, d.y, d.z][i]); if dd.abs() < 1e-6 { if oo < lo[i] || oo > hi[i] { z = -1.0; } continue; } let (p, q) = ((lo[i] - oo) / dd, (hi[i] - oo) / dd); a = a.max(p.min(q)); z = z.min(p.max(q)); } if a <= z && a < bb.0 { // emprise réelle : la boîte englobante couvre aussi les voisins, on avance donc dans les cases du bâtiment
+        let tg = if g == NOWHERE { 1e9 } else { (g - o).length() }; let mut bb = (tg, 0u32); for b in &w.buildings { if b.down { continue; } let (q, y0) = (b.area(), w.bz(b) as f32 / 100.0); /* rayon ramené au repère du bâtiment */ let (s, c) = (b.rot as f32 * ANG).sin_cos(); let turn = |x: f32, z: f32| (x * c - z * s, x * s + z * c); let (ox, oz) = turn(o.x - b.x as f32 * F, o.z - b.y as f32 * F); let (dx, dz) = turn(d.x, d.z); let hi = [q.hx as f32 * F, y0 + b.height_cm() as f32 / 100.0, q.hy as f32 * F]; let lo = [-hi[0], y0, -hi[2]]; let (mut a, mut z) = (0.0f32, 1e9f32); for i in 0..3 { let (oo, dd) = ([ox, o.y, oz][i], [dx, d.y, dz][i]); if dd.abs() < 1e-6 { if oo < lo[i] || oo > hi[i] { z = -1.0; } continue; } let (p, q) = ((lo[i] - oo) / dd, (hi[i] - oo) / dd); a = a.max(p.min(q)); z = z.min(p.max(q)); } if a <= z && a < bb.0 { // emprise réelle : la boîte englobante couvre aussi les voisins, on avance donc dans les cases du bâtiment
                 if b.free.is_some() { while a <= z && !w.cell(((o.x + d.x * a) / F) as i32, ((o.z + d.z * a) / F) as i32).is_some_and(|c| w.bcell[c] as u32 == b.id) { a += 0.4; } if a > z || a >= bb.0 { continue; } } bb = (a, b.id); } }
         if bb.1 != 0 { let b = &w.buildings[bb.1 as usize - 1]; let fo = b.owner; r.set("t", "building"); r.set("id", b.id as i64); r.set("own", self.me < 8 && w.may(self.me, fo)); let held = b.inside.iter().find_map(|i| w.get(*i).filter(|u| self.team == NONE || w.spots(self.team, u))).map_or(NONE, |u| u.owner); r.set("held", held != NONE && w.may(self.me, held)); r.set("full", b.inside.len() >= b.cap()); r.set("cap", b.cap() as i32); r.set("foe", w.foe(self.me, fo) || held != NONE && w.foe(self.me, held)); r.set("def", b.def as i32); r.set("free", b.def == 255 && fo == NONE); return r; }
         if g != NOWHERE { r.set("wet", w.cell(mi(g.x), mi(g.z)).is_some_and(|c| matches!(w.map.ground[c], g::DEEP | g::FORD)) && w.deck_at(mi(g.x), mi(g.z)).is_none()); r.set("deck", w.deck_at(mi(g.x), mi(g.z)).is_some()); } r
@@ -234,10 +247,11 @@ impl Core {
     /// Autres commandes, au format JSON de sim::world::Cmd ; coordonnées en mètres dans « x » et « y ».
     #[func] fn cmd(&mut self, j: GString) { let Ok(mut v) = serde_json::from_str::<Value>(&j.to_string()) else { return }; if let Some(o) = v.as_object_mut() { for (_, a) in o.iter_mut() { if let Some(a) = a.as_object_mut() { for (k, q) in a.iter_mut() { if let Some(f) = q.as_f64() { *q = json!(if k == "x" || k == "y" { (f * M as f64) as i64 } else { f as i64 }); } else if let Some(l) = q.as_array_mut() { for e in l { *e = json!(e.as_f64().unwrap_or(0.0) as i64); } } } } } } match serde_json::from_value::<Cmd>(v) { Ok(c) => if let Some(s) = &mut self.ses { s.send(c); }, Err(e) => godot_error!("commande : {e}") } }
     #[func] fn can_defend(&self, x: f32, z: f32) -> bool { self.world.as_ref().is_some_and(|w| w.lock().unwrap().can_defend(mi(x), mi(z), self.me)) }
-    #[func] fn can_place(&self, def: i32, x: f32, z: f32, rot: i32) -> bool { self.world.as_ref().is_some_and(|w| w.lock().unwrap().can_place(def as u8, mi(x), mi(z), rot as u8, self.me)) }
+    #[func] fn can_place(&self, def: i32, x: f32, z: f32, rot: f32) -> bool { self.world.as_ref().is_some_and(|w| w.lock().unwrap().can_place(def as u8, mi(x), mi(z), cap(rot), self.me)) }
     /// Point collé aux bâtiments voisins, en bataille puis dans l'éditeur.
-    #[func] fn snug(&self, def: i32, p: Vector3, rot: i32) -> Vector3 { self.world.as_ref().map_or(p, |w| { let q = w.lock().unwrap().snug(def as u8, mi(p.x), mi(p.z), rot as u8, self.me); Vector3::new(q.0 as f32 * F, p.y, q.1 as f32 * F) }) }
-    #[func] fn ed_snug(&self, k: i32, p: Vector3, rot: f32, v: i32, w: i32) -> Vector3 { self.ed.as_ref().map_or(p, |m| { let q = put(k, p.x, p.z, rot, v, w).snug(m); Vector3::new(q.x as f32 / 100.0, p.y, q.y as f32 / 100.0) }) }
+    #[func] fn snug(&self, def: i32, p: Vector3, rot: f32) -> Vector3 { self.world.as_ref().map_or(p, |w| { let q = w.lock().unwrap().snug(def as u8, mi(p.x), mi(p.z), cap(rot), self.me); Vector3::new(q.0 as f32 * F, p.y, q.1 as f32 * F) }) }
+    /// Dans l'éditeur : x, hauteur de l'existant sous la pose, z, cap.
+    #[func] fn ed_snug(&self, k: i32, p: Vector3, rot: f32, v: i32, w: i32) -> Vector4 { self.ed.as_ref().map_or(Vector4::new(p.x, 0.0, p.z, rot), |m| { let q = put(k, p.x, p.z, rot, v, w).snug(m); Vector4::new(q.x as f32 / 100.0, q.lift(m) as f32 / 100.0, q.y as f32 / 100.0, q.rot as f32 * ANG) }) }
     // ------------------------------------------------------------ interface
     #[func] fn hud(&mut self) -> GString { if self.world.is_none() { return GString::from("{}"); } let Some(w) = self.peek(self.memo[0].is_empty()) else { return self.memo[0].clone() }; let w = w.lock().unwrap(); let me = w.players.get(self.me as usize).cloned().unwrap_or_default(); let hot = self.cur.iter().filter(|u| u.id != 0 && u.show && u.fire > 0 && self.tick < u.fire + 60).count();
         let (s, zr) = (w.start_of(self.me), if self.me < 8 && (self.me as usize) < w.players.len() { w.zone_r() } else { 0 }); let edge: Vec<f32> = if zr > 0 && w.begun == 0 { (0..64).map(|i| w.zone_edge(self.me, i * 1024) as f32 * F).collect() } else { vec![] }; let fu = if zr > 0 { w.funds(self.me) } else { [0, 0] };
@@ -252,19 +266,43 @@ impl Core {
     #[func] fn ed_open(&mut self, b: PackedByteArray) -> bool { let Some(m) = MapData::from_bytes(b.as_slice()) else { return false }; self.quit(); self.ed = Some(m); self.ed_refresh(); true }
     #[func] fn ed_blank(name: GString, w: i32) -> PackedByteArray { let w = w.clamp(96, sim::map::SIDE) / 4 * 4; let mut m = MapData::blank(&name.to_string(), w, w); m.starts = vec![(2400, w * 50), (w * 100 - 2400, w * 50)]; m.zones = vec![ZoneDef { k: 0, x: w * 50 + 50, y: w * 50 + 50 }]; PackedByteArray::from(m.to_bytes().as_slice()) }
     #[func] fn ed_bytes(&self) -> PackedByteArray { self.ed.as_ref().map_or(PackedByteArray::new(), |m| PackedByteArray::from(m.to_bytes().as_slice())) }
-    /// Catalogue et quartiers pour l'éditeur : {cat: [[rang, fr, en], …]}, puis la liste des quartiers.
-    #[func] fn catalog() -> GString { let mut c = std::collections::BTreeMap::<&str, Vec<(usize, &str, &str)>>::new(); for (i, m) in sim::catalog::catalog().iter().enumerate() { c.entry(&m.cat).or_default().push((i, &m.fr, &m.en)); } js(json!({"cats": c, "quarters": (0..sim::quarter::QUARTERS.len()).map(|i| (sim::quarter::QUARTERS[i].0, sim::quarter::half(i))).collect::<Vec<_>>()})) }
+    /// Catalogue pour l'éditeur : {cat: [[rang, fr, en, bloc], …]}, quartiers, matériaux, familles de chaque ouvrage, écriteaux [code, texte], lettres de panneau et gabarit maximal.
+    #[func] fn catalog() -> GString { let mut c = std::collections::BTreeMap::<&str, Vec<(usize, &str, &str, u8)>>::new(); for (i, m) in catalog().iter().enumerate() { c.entry(&m.cat).or_default().push((i, &m.fr, &m.en, m.block)); } js(json!({"cats": c, "materials": materials(), "works": (0..12).map(works).collect::<Vec<_>>(), "signs": catalog().iter().enumerate().filter(|m| !m.1.sign.is_empty()).map(|(i, m)| (i + 1, &m.sign)).collect::<Vec<_>>(), "panels": LETTERS, "max": [LEN, FLOORS], "quarters": (0..sim::quarter::QUARTERS.len()).map(|i| (sim::quarter::QUARTERS[i].0, sim::quarter::half(i))).collect::<Vec<_>>()})) }
     #[func] fn ed_name(&mut self, n: GString) { if let Some(m) = &mut self.ed { m.name = n.to_string().chars().take(40).collect(); } }
-    #[func] fn ed_refresh(&mut self) { if let Some(m) = &self.ed { let w = World::draft(m.clone()); self.scene.build_all(&w); self.colors = (0..8).collect(); self.dirty = vec![[0, 0, w.w, w.h]]; self.land = Land::of(&w); self.world = Some(Arc::new(Mutex::new(w))); } }
+    #[func] fn ed_refresh(&mut self) { if let Some(m) = &self.ed { let w = World::bare(m.clone()); self.scene.build_all(&w); self.colors = (0..8).collect(); self.dirty = vec![[0, 0, w.w, w.h]]; self.land = Land::of(&w); self.world = Some(Arc::new(Mutex::new(w))); } }
     /// Pinceaux : 0 élever, 1 creuser, 2 lisser, 3 aplanir, 4 sol (v = type), 5 gomme.
-    #[func] fn ed_brush(&mut self, k: i32, x: f32, z: f32, r: f32, v: f32) { let Some(m) = &mut self.ed else { return }; let (w, h) = (m.w, m.h); let mid = m.hv(x as i32, z as i32) as f32; if k == 5 { sim::edit::unroad(m, x, z, r); let (cx, cz, rr) = (x * 100.0, z * 100.0, r * 100.0); let l = std::mem::take(&mut m.objs); m.objs = l.into_iter().filter(|o| (o.x as f32 - cx).hypot(o.y as f32 - cz) > rr && !under(m, o, cx as i32, cz as i32)).collect(); m.zones.retain(|o| (o.x as f32 - cx).hypot(o.y as f32 - cz) > rr); return; }
+    #[func] fn ed_brush(&mut self, k: i32, x: f32, z: f32, r: f32, v: f32) { let Some(m) = &mut self.ed else { return }; let (w, h) = (m.w, m.h); let mid = m.hv(x as i32, z as i32) as f32; if k == 5 { sim::edit::unroad(m, x, z, r); let (cx, cz, rr) = (x * 100.0, z * 100.0, r * 100.0); let l = std::mem::take(&mut m.objs); m.objs = l.into_iter().filter(|o| (o.x as f32 - cx).hypot(o.y as f32 - cz) > rr && !under(m, o, cx as i32, cz as i32)).collect(); m.prune(); m.zones.retain(|o| (o.x as f32 - cx).hypot(o.y as f32 - cz) > rr); return; }
         if k == 4 { for j in (z - r) as i32..=(z + r) as i32 { for i in (x - r) as i32..=(x + r) as i32 { if i < 0 || j < 0 || i >= w || j >= h || (i as f32 + 0.5 - x).hypot(j as f32 + 0.5 - z) > r { continue; } let c = (j * w + i) as usize; let g = v as u8; let was = m.ground[c]; m.ground[c] = g; let lvl = match g { g::DEEP => Some(WATER - 170), g::FORD => Some(WATER - 32), _ if matches!(was, g::DEEP | g::FORD) => Some(20), _ => None }; if let Some(l) = lvl { for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { m.height[((j + b) * (w + 1) + i + a) as usize] = l as i16; } } } } return; }
         let old = m.height.clone(); for j in ((z - r) as i32).max(0)..=((z + r) as i32 + 1).min(h) { for i in ((x - r) as i32).max(0)..=((x + r) as i32 + 1).min(w) { let q = 1.0 - (i as f32 - x).hypot(j as f32 - z) / r; if q <= 0.0 { continue; } let f = q * q * (3.0 - 2.0 * q); let c = (j * (w + 1) + i) as usize; let o = old[c] as f32; let n = match k { 0 => o + f * v, 1 => o - f * v, 2 => { let mut s = 0.0; for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { s += old[((j + b).clamp(0, h) * (w + 1) + (i + a).clamp(0, w)) as usize] as f32; } o + (s / 4.0 - o) * f } _ => o + (mid - o) * f * 0.5 }; m.height[c] = n.clamp(-400.0, 9600.0) as i16; } } self.dirty.push([0; 4]); }
     /// Pose un objet, voir `sim::edit` ; x, z en mètres, cap en radians.
     #[func] fn ed_add(&mut self, k: i32, x: f32, z: f32, rot: f32, v: i32, w: i32) -> bool { self.ed.as_mut().is_some_and(|m| put(k, x, z, rot, v, w).add(m)) }
     #[func] fn ed_can(&self, k: i32, x: f32, z: f32, rot: f32, v: i32, w: i32) -> bool { self.ed.as_ref().is_some_and(|m| put(k, x, z, rot, v, w).fits(m)) }
+    /// Panneau de façade sous le curseur : [bâtiment, mur, étage, rang], vide sinon.
+    #[func] fn ed_wall_at(&self, o: Vector3, d: Vector3) -> PackedInt32Array {
+        let Some(w) = &self.world else { return PackedInt32Array::new() }; let w = w.lock().unwrap(); let g = self.hit_ground(o, d); let mut best = (if g == NOWHERE { 1e9 } else { (g - o).length() + 0.5 }, None);
+        for b in &w.buildings {
+            let r = b.half().0.max(b.half().1) as f32 * F * 1.5 + b.height_cm() as f32 / 100.0; let c = Vector3::new(b.x as f32 * F, w.bz(b) as f32 / 100.0, b.y as f32 * F) - o; if (c - d * c.dot(d)).length() > r { continue; }
+            // un toit cache ce qui est derrière lui
+            if d.y < -0.01 { let t = (c.y + (b.floors as i32 * b.fh()) as f32 / 100.0) / d.y; let p = o + d * t; if t < best.0 && w.cell(mi(p.x), mi(p.z)).is_some_and(|c| w.bcell[c] as u32 == b.id) { best = (t, None); } }
+            if !b.fronts() { continue; }
+            for i in 0..b.elems.len() { let Some((q, band)) = pane(&w, b, i).zip(b.band(i)) else { continue }; let (s, c) = q[3].sin_cos(); let n = d.x * s + d.z * c; if n > -1e-3 { continue; } let v = Vector3::new(q[0], q[1], q[2]) - o; let t = (v.x * s + v.z * c) / n; let p = d * t - v; if t > 0.0 && t < best.0 && (0.0..=q[5]).contains(&p.y) && (p.x * c - p.z * s).abs() <= q[4] / 2.0 { best = (t, Some([b.id as i32, band.0 as i32, band.1 as i32, if b.elems[i].wall() { b.rank(i) as i32 } else { 0 }])); } }
+        }
+        best.1.map_or(PackedInt32Array::new(), |a| PackedInt32Array::from(a.as_slice()))
+    }
+    /// Réglages d'un panneau rendu par `ed_wall_at`, et cadres [x, y, z, cap, largeur, hauteur] de ce que couvre la portée. 0 ou 255 : d'origine.
+    #[func] fn ed_wall(&self, at: PackedInt32Array, span: i32) -> GString {
+        let (Some(m), Some(w), Some((id, at))) = (&self.ed, &self.world, aim(&at)) else { return GString::from("{}") }; let w = w.lock().unwrap(); let (Some(b), Some(ob)) = (w.building(id), standing(m, id)) else { return GString::from("{}") }; let row = b.row((at.side, at.f)); let f = m.look(ob).faces.get(&(at.side, at.f)).cloned().unwrap_or_default(); let span = Span::LIST[span.clamp(0, 4) as usize];
+        let mut l = std::collections::BTreeMap::<(u8, u8), Vec<[f32; 6]>>::new(); for i in 0..b.elems.len() { let Some(k) = b.band(i).filter(|k| span.takes(at, *k)) else { continue }; if span == Span::Panel && b.elems[i].wall() && b.rank(i) != at.i as usize { continue; } l.entry(k).or_default().extend(pane(&w, b, i)); }
+        let quads: Vec<[f32; 6]> = l.values().filter(|l| !l.is_empty()).map(|l| { let n = l.len() as f32; let (a, z) = (l[0], l[l.len() - 1]); [(a[0] + z[0]) / 2.0, a[1], (a[2] + z[2]) / 2.0, a[3], a[4] * n, a[5]] }).collect();
+        js(json!({"skin": f.skin, "base": b.skin, "panel": f.row.get(at.i as usize).copied().unwrap_or(0), "shown": row.get(at.i as usize).map_or(0, |i| b.shown(*i)), "sign": f.sign, "n": row.len(), "quads": quads}))
+    }
+    /// Règle les façades : `what` 0 matériau, 1 panneau, 2 écriteau, 3 tout d'origine.
+    #[func] fn ed_dress(&mut self, at: PackedInt32Array, span: i32, what: i32, val: i32) -> bool {
+        let (Some(m), Some((id, at))) = (&mut self.ed, aim(&at)) else { return false }; let Some(b) = standing(m, id).cloned() else { return false }; let v = val as u8;
+        m.restyle(&b, at, Span::LIST[span.clamp(0, 4) as usize], match what { 0 => Edit::Skin(v), 1 => Edit::Panel(v), 2 => Edit::Sign(v), _ => Edit::Reset })
+    }
     /// Modèles d'un objet à poser, cap nul, origine au sol : {modèle: repères 3x4 à la suite}. Vide sans modèle.
-    #[func] fn ghost(&self, k: i32, v: i32, w: i32) -> VarDictionary { let (s, c) = (192, 96.0); let mut m = MapData::blank("", s, s); if !put(k, c, c, 0.0, v, w).add(&mut m) { return VarDictionary::new(); } let h = m.hv(s / 2, s / 2) as f32 / 100.0; let mut d = VarDictionary::new(); for (n, l) in self.scene.model_parts(&World::draft(m), [c, h, c]) { d.set(n.as_str(), &PackedFloat32Array::from(l.as_slice())); } d }
+    #[func] fn ghost(&self, k: i32, v: i32, w: i32) -> VarDictionary { let (s, c) = (192, 96.0); let mut m = MapData::blank("", s, s); let wet = u8::try_from(k).is_ok_and(|k| o::WHEELS.contains(&k)); if wet { m.height.fill(WATER as i16 - 100); } if !put(k, c, c, 0.0, v, w).add(&mut m) { return VarDictionary::new(); } let h = if wet { WATER } else { m.hv(s / 2, s / 2) } as f32 / 100.0; let mut d = VarDictionary::new(); for (n, l) in self.scene.model_parts(&World::bare(m), [c, h, c]) { d.set(n.as_str(), &PackedFloat32Array::from(l.as_slice())); } d }
     #[func] fn ed_marks(&self) -> PackedVector3Array { let Some(m) = &self.ed else { return PackedVector3Array::new() }; PackedVector3Array::from(m.starts.iter().map(|s| Vector3::new(s.0 as f32 / 100.0, m.hv(s.0 / 100, s.1 / 100) as f32 / 100.0, s.1 as f32 / 100.0)).collect::<Vec<_>>().as_slice()) }
     /// Trace une route sur la carte ; faux si un bâtiment la barre.
     #[func] fn ed_road(&mut self, k: i32, half: f32, kerb: bool, pts: PackedVector2Array) -> bool { let l = flat(&pts); self.ed.as_mut().is_some_and(|m| sim::edit::road(m, k as u8, half, kerb, &l)) }
@@ -279,6 +317,6 @@ fn muzzle(kind: u8, w: Wk) -> (f32, f32) { use sim::rules::k::*; match (kind, w)
 fn paint(m: &MapData) -> Gd<Image> {
     let mut b = vec![0u8; (m.w * m.h * 3) as usize]; for y in 0..m.h { for x in 0..m.w { let c = (y * m.w + x) as usize; let p = match m.ground[c] { g::GRASS => [112, 128, 58], g::DRY => [150, 138, 78], g::MUD => [112, 82, 54], g::ROAD => [188, 164, 122], g::FORD => [106, 146, 150], g::DEEP => [52, 88, 104], g::ROCK => [130, 124, 112], g::FIELD => [146, 112, 70], g::SAND => [206, 182, 128], g::MARSH => [84, 98, 62], g::PATH => [164, 136, 92], g::TAR => [78, 76, 78], g::SETT => [118, 108, 100], _ => [150, 142, 128] }; let s = 1.0 + ((m.hv(x, y) - m.hv(x + 1, y + 1)) as f32 / 90.0).clamp(-0.35, 0.35); for i in 0..3 { b[c * 3 + i] = (p[i] as f32 * s).clamp(0.0, 255.0) as u8; } } }
     let mut put = |x: i32, y: i32, c: [u8; 3]| if x >= 0 && y >= 0 && x < m.w && y < m.h { let i = ((y * m.w + x) * 3) as usize; b[i..i + 3].copy_from_slice(&c); };
-    for q in &m.objs { let (x, y) = (q.x / 100, q.y / 100); match q.k { 0..=4 => { put(x, y, [58, 84, 40]); put(x + 1, y, [66, 94, 44]); } o::PLAN => for (i, j) in m.plans[q.rot as usize].cells() { put(i, j, [164, 74, 48]); } o::HOUSE..=o::CIVIL => { let f = foot(q); for j in f[1]..f[3] { for i in f[0]..f[2] { put(i, j, [164, 74, 48]); } } } o::BRIDGE => { let l = q.v as i32 * 2; for a in -l..l { for t in -2..2 { if q.rot == 0 { put(x + a, y + t, [205, 196, 176]) } else { put(x + t, y + a, [205, 196, 176]) } } } } o::WIRE..=o::FENCE | o::BOULDER => put(x, y, [96, 88, 74]), _ => {} } }
+    for q in &m.objs { let (x, y) = (q.x / 100, q.y / 100); match q.k { 0..=4 => { put(x, y, [58, 84, 40]); put(x + 1, y, [66, 94, 44]); } o::PLAN => for (i, j) in m.plans[q.rot as usize].cells() { put(i, j, [164, 74, 48]); } o::HOUSE..=o::CIVIL => for (i, j) in area(q).cells() { put(i, j, [164, 74, 48]); }, o::BRIDGE => { let l = q.v as i32 * 2; for a in -l..l { for t in -2..2 { if q.rot == 0 { put(x + a, y + t, [205, 196, 176]) } else { put(x + t, y + a, [205, 196, 176]) } } } } o::WIRE..=o::FENCE | o::BOULDER | 31..=33 => put(x, y, [96, 88, 74]), _ => {} } }
     Image::create_from_data(m.w, m.h, false, Format::RGB8, &PackedByteArray::from(b.as_slice())).unwrap()
 }
