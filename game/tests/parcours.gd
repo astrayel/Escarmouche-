@@ -167,7 +167,7 @@ func exert(c: Control) -> void:
 	elif c is OptionButton:
 		if c.item_count < 2: return
 		c.item_selected.connect(note); await tap(c.get_global_rect().get_center(), 1); var m: PopupMenu = c.get_popup(); if not m.visible: ok(false, what + " : liste fermée"); return
-		await tap(Vector2(m.position) + Vector2(m.size.x / 2., m.get_contents_minimum_size().y * ((1 if c.selected == 0 else 0) + .5) / c.item_count)); if is_instance_valid(m) and m.visible: m.hide()
+		var row := m.get_theme_font("font").get_height(m.get_theme_font_size("font_size")) + m.get_theme_constant("v_separation"); await tap(Vector2(m.position) + Vector2(m.size.x / 2., m.get_theme_stylebox("panel").get_margin(SIDE_TOP) + row * ((1 if c.selected == 0 else 0) + .5)))  # une longue liste défile : sa hauteur ne dit pas celle d'une ligne; if is_instance_valid(m) and m.visible: m.hide()
 	else: c.pressed.connect(note); await tap(c.get_global_rect().get_center())
 	ok(hit[0], what)
 ## Façades réglées une à une, à la souris : choix du panneau, portées, matériau, ouvertures, écriteau, retour à l'origine ; puis un bâtiment de 20 sur 20.
@@ -228,7 +228,7 @@ func lieu() -> void:
 		log_.append(txt); var b := "[{\"name\":\"Essai-sur-Seine\",\"display_name\":\"Essai-sur-Seine, France\",\"lat\":\"49.44\",\"lon\":\"1.09\"}]".to_utf8_buffer(); if " /osm" in txt: b = osm
 		if " /dem" in txt: b = png.save_png_to_buffer()
 		return ["504 Occupé" if " /panne" in txt else "200 OK", b])
-	App.opt.merge({"geocoder": http + "find", "overpass": http + "panne " + http + "osm", "elevation": http + "dem/{z}/{x}/{y}.png"}, true); for f in DirAccess.get_files_at("user://lieux"): DirAccess.remove_absolute("user://lieux/" + f)
+	App.opt.merge({"geocoder": http + "find", "overpass": http + "panne " + http + "osm", "elevation": http + "dem/{z}/{x}/{y}.png", "ign": ""}, true); for f in DirAccess.get_files_at("user://lieux"): DirAccess.remove_absolute("user://lieux/" + f)
 	main.menu(); ok(await until(func(): return main.screen.page != null), "menu affiché"); main.screen._place(); var p: Place = main.screen.page; ok(p.go.disabled, "création bloquée sans lieu"); p.find.text = "Essai"; p._search(); ok(await until(func(): return p.hits.get_child_count() > 0 and not p.busy, 10.), "lieu trouvé"); await shot("lieu"); p.hits.get_child(0).pressed.emit(); ok(p.label == "Essai-sur-Seine" and not p.go.disabled, "lieu choisi")
 	p._import(); ok(await until(func(): return main.screen is Editor, 40.), "carte importée, relais après panne"); if not main.screen is Editor: print(p.note.text); return
 	var k: Object = main.core; await wait(3); ok(k.ed_check().is_empty(), "carte jouable"); ok("OpenStreetMap" in JSON.parse_string(ClassDB.class_call_static("Core", "map_info", k.ed_bytes())).credit, "sources citées"); ok(log_.all(func(r): return "User-Agent: Escarmouche/" in r), "client identifié : %d requêtes" % log_.size()); main.screen.w.dist = 110.; await wait(3); await shot("lieu_carte")
