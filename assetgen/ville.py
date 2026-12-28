@@ -1,7 +1,7 @@
 """Ville des années 1930-1940 : façades, toits, ornements, ouvrages d'industrie et enseignes du catalogue (sim/batiments.json)."""
-import json; from PIL import ImageDraw, ImageFont, ImageFilter
-import world; from world import *; from decor import bk
-ICI = os.path.dirname(os.path.abspath(__file__)); H_ = 2.6
+import json; from PIL import ImageDraw, ImageFont
+from world import *; from decor import bk
+ICI = os.path.dirname(os.path.abspath(__file__))
 W.update({'torchis':('#c9c9c9',.95,'',1), 'cimb':('#a39f94',.93), 'cimb2':('#8d897e',.95), 'bois':('#a8a8a8',.6,'',1), 'or':('#c9a862',.45), 'toile':('#c4c4c4',.9,'',1), 'ecru':('#d6cdb6',.9), 'goudron':('#4a4846',.97), 'pain':('#b0793e',.8), 'rayon':('#3b2c20',.9), 'fonte':('#3d3f42',.5), 'rouille':('#7c4a2e',.8), 'laitier':('#6b5a4e',.95), 'lave':('#e0762a',.7), 'charbon':('#232226',.75), 'sciure':('#c29a5c',.98), 'grume':('#7a5a3c',.95), 'aubier':('#c8a06a',.9), 'planche':('#a97f4e',.9), 'cadran':('#e4decb',.6), 'eau':('#4f6f78',.15), 'gaz':('#6e7f78',.5,'paint')})
 grain = lambda s, a: lambda x, y, z: a*noise(x, y, z, s)
 def fin(S, name, C=None, tris=(1400, 320, 90), size=512, lap=.8, span=(-1,1), **k): S.bake(name, W, wash=(.05,.16), post=scorch(C), zen=.12, clip={0:span} if span else None, lap=lap if span else 0, tris=tris, size=size, **k)

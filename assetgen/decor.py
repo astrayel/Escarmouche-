@@ -1,5 +1,5 @@
 """Décor ajouté : usines, casemates, cheminées, château d'eau, moulin, mobilier rural et urbain."""
-import world; from world import *
+from world import *
 W.update({'conc':('#9b978c',.95), 'conc2':('#868277',.95), 'fuel':('#a5382a',.5,'paint'), 'hay':('#c2a24e',.98), 'moss':('#667043',.98), 'rock':('#8a847a',.95), 'rock2':('#77736c',.95), 'paint':('#5b7a78',.6,'paint')})
 bk = lambda x, y, z: groove(x+z, y, .25, .1, .016, .014)
 @modular()

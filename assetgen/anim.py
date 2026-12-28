@@ -21,7 +21,7 @@ def keys(ks, n, sabre=False):
     for t in np.linspace(0, 1, n):
         i = max(j for j, k in enumerate(ks) if k[0] <= t+1e-9); o.append(ks[i][1] if i == len(ks)-1 else mix(ks[i][1], ks[i+1][1], S01((t-ks[i][0])/(ks[i+1][0]-ks[i][0])), sabre))
     return o
-W_ = 'rifle'; pose = lambda **k: k
+pose = lambda **k: k
 AIM = pose(pel=(0,.9,-.02), lean=.1, hp=.06, feet=[((.13,.0,-.2),0,(.3,0,1),.6),((-.12,0,.22),0,(-.1,0,1),0.)], wp=(.105,1.475,.34), wd=(0,0,1), yaw=.3, hyaw=-.3)
 KNEEL = pose(pel=(0,.52,-.06), lean=.12, hp=.06, feet=[((.13,.09,-.4),.95,(.2,-.6,1),.2),((-.13,0,.33),0,(0,1,.5),0.)], wp=(.105,1.1,.3), wd=(0,0,1), yaw=.25, hyaw=-.25)
 PRONE = pose(pel=(0,.17,-.42), lean=1.38, hp=-.05, feet=[((.27,.07,-1.31),1.5,(.6,-.3,0),0.),((-.22,.07,-1.32),1.5,(-.6,-.3,0),0.)], wp=(.1,.38,.26), wd=(0,0,1))
@@ -49,7 +49,6 @@ DEADB = pose(pel=(0,.13,-.45), lean=-1.52, hp=-1.35, feet=[FL(.2,.4,-1.2,.05),FL
 DEADF = pose(pel=(0,.15,.35), lean=1.5, hp=1.35, feet=[((.18,.07,-.5),1.5,(.6,-.3,0),0.),((-.25,.07,-.42),1.5,(-.6,-.3,0),0.)], wp=(.42,.06,1.0), wd=(.5,.02,1), right=(A((.42,.08,1.15)), np.eye(3)), left=(A((-.4,.08,1.2)), np.eye(3)))
 hit = lambda d: pose(pel=(0,.8,d*.1), lean=d*.35, hp=d*.3, feet=[FL(.14,-.1),FL(-.14,.15)], wp=(.3,1.25,.35), wd=(-.2,.5,.8))
 fall = lambda d: pose(pel=(0,.42,d*.3), lean=d*.95, hp=d*.6, feet=[FL(.17,.12 if d < 0 else -.28,-.4*(d < 0)+.6*(d > 0),.02),FL(-.2,.18 if d < 0 else -.2,-.3*(d < 0)+.6*(d > 0),.02)], wp=(.45,.6,.2 if d < 0 else .7), wd=(.1,.2,1))
-R3 = lambda *w: basis(w)
 SW = lambda p, d, **k: pose(**{**dict(pel=(0,.9,0), lean=.08, hp=.02, feet=[FL(.14,-.18),FL(-.13,.2)]), **k, 'wp':p, 'wd':d})
 GR = lambda R, wp=(-.1,1.0,.24), **k: pose(**{**dict(pel=(0,.9,0), lean=0, hp=.05, feet=[FL(.14,-.22),FL(-.13,.24)], wp=wp, wd=(-.5,.6,.5)), **k, 'right':(A(R), np.eye(3))})
 # Variantes de tenue au tir ; la première sert de référence aux autres clips
@@ -79,7 +78,7 @@ GLASS = lambda y: at_(dict(KNEELS[1], lean=.04, yaw=y, hyaw=y*.4), euler(0, y*1.
 WAIT = lambda lk: at_(dict(KNEELS[1], lean=.16, yaw=0, hyaw=lk), (.14,.62,.26), (-.14,.66,.3))
 def haul(ph): s = np.sin(ph*6.283); return at_(dict(run(ph), lean=.5, hp=-.3, yaw=.05*s, hyaw=0), (.24,1.05,.55), (-.24,1.05,.55), (0,.5,1), (0,.5,1))
 MEND = lambda a: at_(dict(KNEELS[1], lean=.5, hp=.35, yaw=0, hyaw=.06*np.sin(a), wp=(.42,.12,.12), wd=(0,0,1)), (.13+.05*np.cos(a),.42+.05*np.sin(a),.46), (-.12+.03*np.sin(2*a),.42+.04*np.cos(a),.48))
-def flee(ph): s = np.sin(ph*6.283); look = max(0, np.sin(ph*6.283-1))**2; return dict(run(ph), lean=.36, wp=(.36,.9+.05*s,.1+.17*s), wd=(.1,-.12,1), yaw=.2*s, hyaw=-.2*s, left=(A((-.29,1.12-.08*s,.14-.24*s)), basis((.1,.45-.4*s,1))))
+def flee(ph): s = np.sin(ph*6.283); return dict(run(ph), lean=.36, wp=(.36,.9+.05*s,.1+.17*s), wd=(.1,-.12,1), yaw=.2*s, hyaw=-.2*s, left=(A((-.29,1.12-.08*s,.14-.24*s)), basis((.1,.45-.4*s,1))))
 TRAIL = lambda ph: (lambda s: dict(run(ph), lean=.2, wp=(.34,.84+.03*s,.08+.1*s), wd=(.03,.1,1), left=(A((-.27,1.02-.06*s,.14-.2*s)), basis((.1,.35-.3*s,1)))))(np.sin(ph*6.283))
 def low(ph): p = run(ph, wp=(.17,.95+.02*np.sin(ph*12.566),.27), wd=(-.12,.06,1)); return dict(p, pel=(p['pel'][0],p['pel'][1]-.12,0), lean=.52, hp=-.25, feet=feet(ph, .42, .24))
 def shoulder(ph): s = np.sin(ph*6.283); p = run(ph); return dict(p, lean=.14, wp=(.21,1.33+.02*np.sin(ph*12.566),.27), wd=(.05,.5,-1), right=(A((.2,1.27+.02*np.sin(ph*12.566),.32)), basis((-.2,.6,.6))), left=(A((-.27,1.02-.06*s,.14-.2*s)), basis((.1,.35-.3*s,1))))

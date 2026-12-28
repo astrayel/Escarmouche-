@@ -1,5 +1,4 @@
-import sys, numpy as np
-from multiprocessing import Pool
+import numpy as np
 from sculpt import *
 A = np.array
 PAL = dict(coat=('#8c8c8c',.9,'',1), trou=('#756d5c',.92,'',.45), putt=('#8f8468',.95,'',.12), helm=('#5f6254',.5,'paint',.5), skin=('#dba27c',.6,'skin'), hair=('#4a2d1a',.8), leath=('#6e4527',.5), boot=('#3a2619',.45), canv=('#8f7e58',.95), bag=('#8d7c55',.95),

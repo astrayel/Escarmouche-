@@ -40,7 +40,6 @@ class Sculpt:
     def at(s, p=(0,0,0), rx=0, ry=0, rz=0, R=None):
         o = s.R, s.t; s.t = s.R@np.array(p, float)+s.t; s.R = s.R@(euler(rx, ry, rz) if R is None else R); yield s; s.R, s.t = o
     def w(s, p): return s.R@np.array(p, float)+s.t
-    def loc(s, p): return s.R.T@(np.array(p, float)-s.t)
     def mid(s, m):
         if m not in s.mats: s.mats.append(m)
         return s.mats.index(m)
