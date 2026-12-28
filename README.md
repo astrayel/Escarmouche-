@@ -12,7 +12,7 @@ RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèl
 - Ordres au soldat, à l'escouade, au groupe ou à l'armée, par clic droit, grille ou roue d'actions ; formations, file d'ordres, garnisons, transport.
 - Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement) ; ruines variées selon les appuis perdus (tas, façade, angle, pignon, murs calcinés, affaissement latéral), tours et cheminées qui basculent du côté sapé et écrasent ce qui s'y trouve, incendies ; ponts par travées, arbres, murets ; cratères, brûlures, ornières et empreintes persistants.
 - Deux modes : armée de départ (modèle, ou recrutée avec un budget de points égal pour tous), ou ressources et production.
-- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à dix niveaux, 17 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines, villes), générateur et éditeur de cartes jusqu'à 2 304 m de côté, routes d'époque, import de lieux réels, aperçu et rotation des éléments posés, entraînement guidé et une leçon jouable par unité, sauvegardes manuelles et automatiques, replays, français et anglais.
+- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à dix niveaux, 18 cartes de 160 à 1 792 m (bocage, marais, dunes, montagnes, usines, villes, Stalingrad en août 1942), générateur et éditeur de cartes jusqu'à 2 304 m de côté, routes d'époque, import de lieux réels, aperçu et rotation des éléments posés, entraînement guidé et une leçon jouable par unité, sauvegardes manuelles et automatiques, replays, français et anglais.
 
 ## Architecture
 
@@ -165,6 +165,19 @@ Mesures sur la carte la plus chargée (2 304 m, tous les réglages au maximum, 8
 - Bouton « Poser l'immeuble mansardé au lieu choisi » : ce modèle (`assetgen/immeuble.py`) remplace le bâtiment du lieu sur chaque carte importée qui le contient. L'emplacement reste dans `options.json` (`immeuble`).
 
 `sim/tests/lieu.json` est un lieu fictif, sans donnée OpenStreetMap.
+
+### Lieux disparus
+
+Une ville rebâtie depuis 1945 ne se retrouve pas dans OpenStreetMap. `assetgen/photo1942.py` relève alors une photo aérienne d'époque déjà géoréférencée, et produit des données au format d'Overpass que l'import lit telles quelles.
+
+1. La photo est redressée selon la trame des rues.
+2. Rues, voies ferrées, rives, places et grands bâtiments sont saisis à la main ; la longueur des ombres donne le nombre d'étages.
+3. Les petites maisons sont détectées : rectangle homogène, ombré des deux côtés opposés au soleil, aligné sur la trame locale. Quelques cours ou arbres sont pris pour des maisons, et inversement.
+4. `cargo run --release -p sim --bin lieu` construit la carte avec le relief Terrain Tiles actuel.
+
+`assetgen/stalingrad.py` applique la méthode au centre de Stalingrad (1792 m), d'après la photo d'août 1942 publiée par [stalingrad1942-1943.ru](https://stalingrad1942-1943.ru/photomap) : gare, place des Combattants tombés, Univermag, maison de Pavlov, moulin Gerhardt, rive de la Volga. `python3 assetgen/stalingrad.py controle` dessine le relevé sur la photo. Le site demande un lien vers la source et interdit de republier les images d'archives sans accord : le dépôt ne contient que les tracés. Les droits d'origine de la photo sont à vérifier avant une diffusion publique. Dépendances : `numpy opencv-python-headless`.
+
+Champs ajoutés au format d'Overpass : `cap` (orientation imposée, en degrés), `source` (mention à citer), étiquette `keep=yes` (bâtiment jamais retiré).
 
 ## Leçons d'entraînement
 

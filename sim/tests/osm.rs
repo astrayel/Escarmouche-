@@ -34,3 +34,10 @@ fn playable(m: &MapData) {
     let make = |mark| build("", lat, lon, 384, 2, &json, None, &Ign { bati: vec![&bati], ..Default::default() }, mark).unwrap(); let m = make(None); assert!(m.credit.contains("Licence Ouverte")); assert_eq!(m.plans.len(), 2, "bâtiment d'après-guerre à retirer"); let p = m.plans.iter().max_by_key(|p| p.x).unwrap(); assert!((p.x - 21760).abs() < 100 && (p.y - 17840).abs() < 100, "{} {}", p.x, p.y); playable(&m);
     let m = make(Some((lat + 14.0 / 111_132.0, lon + 27.0 / k))); let p = m.plans.iter().find(|p| p.kind == kind::MANSARD).unwrap(); assert!((p.x - 21900).abs() < 100 && (p.yaw as i16).abs() < 200, "façade sur rue : {} {}", p.x, p.yaw); playable(&m);
 }
+/// Le relevé de Stalingrad (voir `assetgen/stalingrad.py`) donne une carte jouable qui garde ses lieux marquants.
+#[test] fn releve_stalingrad() {
+    let json = std::fs::read_to_string("../assetgen/stalingrad.json").unwrap(); let v: serde_json::Value = serde_json::from_str(&json).unwrap(); let f = |k: &str| v[k].as_f64().unwrap(); let m = build("Stalingrad", f("lat"), f("lon"), f("size") as i32, f("players") as usize, &json, None, &Ign::default(), None).unwrap(); playable(&m);
+    assert!(m.plans.len() > 2500, "{} bâtiments", m.plans.len()); assert!(m.credit.contains("stalingrad1942-1943.ru") && !m.credit.contains("OpenStreetMap"));
+    // Univermag, gare, maison de Pavlov, moulin : mètres sur la carte.
+    for (x, y) in [(317, 950), (425, 402), (1682, 816), (1756, 932)] { assert!(m.plans.iter().any(|p| p.floors > 2 && p.has(x * 100, y * 100)), "lieu absent en {x},{y}"); }
+}
