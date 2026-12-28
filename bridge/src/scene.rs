@@ -1,7 +1,7 @@
 //! Du monde simulé vers des lots d'instances : tri par visibilité, niveaux de détail, animations.
 use crate::body::*;
 use godot::{classes::{MultiMesh, MultiMeshInstance3D, RenderingServer}, prelude::*};
-use sim::{build::*, catalog::Model, fx::*, plan::{self, Plan}, map::{g, o, Obj}, nav::BLOCK, rules::*, world::*};
+use sim::{build::*, catalog::{family, material, Model}, fx::*, plan::{self, Plan}, map::{g, o, Obj}, nav::BLOCK, rules::*, world::*};
 use std::collections::HashMap;
 pub const F: f32 = 1.0 / M as f32;
 pub const ANG: f32 = std::f32::consts::TAU / 65536.0;
@@ -80,8 +80,8 @@ pub const TREES: usize = 0; pub const PROPS: usize = 1; pub const BUILDS: usize 
 /// Places des servants autour de leur pièce : (x, z) en mètres.
 fn posts(kind: u8) -> &'static [(f32, f32)] { match kind { k::GUN => &[(-0.95, -0.7), (0.95, -0.9), (0.55, -2.3)], k::ATGUN => &[(-0.75, -0.6), (0.8, -0.8), (0.1, -2.0)], k::MORTAR => &[(-0.75, -0.25), (0.75, -0.2), (0.2, -1.1)], k::HMG => &[(0.0, -0.85), (0.72, -0.55)], k::FLAK => &[(-0.36, -0.85), (0.75, -0.3), (0.3, -1.4)], _ => &[] } }
 pub const BURN: f32 = 1.0;
-/// Enduits et badigeons des villes du catalogue.
-const TOWN: [[f32; 3]; 10] = [[0.80, 0.73, 0.58], [0.72, 0.62, 0.46], [0.78, 0.75, 0.68], [0.70, 0.52, 0.40], [0.62, 0.60, 0.53], [0.76, 0.66, 0.48], [0.66, 0.56, 0.48], [0.82, 0.78, 0.66], [0.60, 0.62, 0.56], [0.74, 0.58, 0.46]];
+/// Teinte d'instance d'un matériau : le gris des modules teintables (`crepi`, `briq`… d'assetgen/world.py), une fois éclairé, rend sa couleur.
+pub fn hue(code: u8) -> [f32; 3] { let v = u32::from_str_radix(&material(code).rgb, 16).unwrap_or(0xffffff); [16, 8, 0].map(|k| ((v >> k & 255) as f32 / 255.0).powf(2.2) / 1.42) }
 /// Menuiseries des magasins et des portails.
 const SHOP: [[f32; 3]; 8] = [[0.13, 0.25, 0.18], [0.36, 0.09, 0.08], [0.12, 0.18, 0.30], [0.26, 0.16, 0.09], [0.10, 0.26, 0.28], [0.44, 0.29, 0.10], [0.17, 0.17, 0.16], [0.34, 0.33, 0.26]];
 /// Hauteur du centre d'une tourelle capable de sauter (voir RIG dans assets.gd).
@@ -145,7 +145,7 @@ impl Scene {
     pub fn building(&mut self, w: &World, i: usize) {
         let b = &w.buildings[i]; let yaw = b.rot as f32 * std::f32::consts::FRAC_PI_2; let (bx, bz) = (b.x as f32 * F, b.y as f32 * F); let by = w.bz(b) as f32 / 100.0; let root = xf([bx, by, bz], yaw, [1.0; 3]); let mut v = vec![]; let fh = b.fh() as f32 / 100.0;
         if let Some(p) = b.free.as_ref().filter(|p| p.monument()) { v = self.monument(b, p, root); self.shed(b, i, &v); self.set(BUILDS, i, bx, bz, v); return; } let fit = b.free.as_ref().map(|p| Self::fit(b, p, &root)); let ang = |e: &Elem| if fit.is_some() { b.dirs[e.side as usize] as f32 * ANG } else { e.side as f32 * std::f32::consts::FRAC_PI_2 };
-        let skin = match b.skin { 3 => "stone", 4 => "brick", 5 => "wood", 6 => "half", 7 => "conc", _ => "plaster" }; let mat = match b.roof { 1 => "slate", 2 => "iron", 3 => "flat", 4 => "shed", 5 => "mans", _ => "tile" }; let model = b.model(); let tint = if model.is_some() || fit.is_some() { TOWN[(hash(b.id * 57 + 9) * 1023.0) as usize % TOWN.len()] } else { [[0.86, 0.74, 0.50], [0.82, 0.50, 0.32], [0.62, 0.68, 0.55]][b.skin as usize % 3] }; let hv = hash(b.id * 31); let col = [tint[0] * (0.9 + 0.2 * hv), tint[1] * (0.9 + 0.2 * hv), tint[2] * (0.9 + 0.2 * hv), (b.soot as f32 / 90.0).min(1.0) * 0.45]; let own = if b.owner != 255 && b.def != 255 { let c = rgb(w.setup.players[b.owner as usize].color); [c[0], c[1], c[2], 0.0] } else { [1.0, 1.0, 1.0, 0.0] };
+        let skin = family(b.skin); let mat = match b.roof { 1 => "slate", 2 => "iron", 3 => "flat", 4 => "shed", 5 => "mans", _ => "tile" }; let model = b.model(); let hv = hash(b.id * 31); let tint = hue(b.skin).map(|v| v * (0.92 + 0.16 * hv)); let col = [tint[0], tint[1], tint[2], (b.soot as f32 / 90.0).min(1.0) * 0.45]; let own = if b.owner != 255 && b.def != 255 { let c = rgb(w.setup.players[b.owner as usize].color); [c[0], c[1], c[2], 0.0] } else { [1.0, 1.0, 1.0, 0.0] };
         let shown = if b.done >= b.need { usize::MAX } else { b.elems.len() * b.done.max(0) as usize / b.need.max(1) as usize }; let (l, d) = (b.len as f32, b.dep as f32); if b.shape > 3 && fit.is_none() { let v = self.block(w, b, root, 1.0 - b.integrity() as f32 / 100.0); self.shed(b, i, &v); self.set(BUILDS, i, bx, bz, v); return; } let mut rub = [0u8; 64]; let pile = match b.skin { 3 => "stone", 5 => "wood", _ => "brick" };
         let at = |x: f32, y: f32, z: f32, a: f32, s: [f32; 3]| mul(root, xf([x, y, z], a, s)); let mut first = true; let paint = { let c = SHOP[(hash(b.id * 91 + 5) * 1023.0) as usize % SHOP.len()]; [c[0], c[1], c[2], 0.0] }; let full = b.elems.iter().all(|e| e.st == 0) && b.done >= b.need;
         // élément de façade ou de toit : l'abscisse se poursuit d'un module au suivant, la graine et le ton sont ceux du pan et du bâtiment
