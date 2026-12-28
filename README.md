@@ -12,7 +12,7 @@ RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèl
 - Ordres au soldat, à l'escouade, au groupe ou à l'armée, par clic droit, grille ou roue d'actions ; formations, file d'ordres, garnisons, transport.
 - Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement) ; ruines variées selon les appuis perdus (tas, façade, angle, pignon, murs calcinés, affaissement latéral), tours et cheminées qui basculent du côté sapé et écrasent ce qui s'y trouve, incendies ; ponts par travées, arbres, murets ; cratères, brûlures, ornières et empreintes persistants.
 - Deux modes : armée de départ (modèle, ou recrutée avec un budget de points égal pour tous), ou ressources et production.
-- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à dix niveaux, 17 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines, villes), générateur et éditeur de cartes, import de lieux réels, aperçu et rotation des éléments posés, entraînement guidé et une leçon jouable par unité, sauvegardes manuelles et automatiques, replays, français et anglais.
+- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à dix niveaux, 17 cartes de 160 à 768 m (bocage, marais, dunes, montagnes, usines, villes), générateur et éditeur de cartes jusqu'à 2 304 m de côté, routes d'époque, import de lieux réels, aperçu et rotation des éléments posés, entraînement guidé et une leçon jouable par unité, sauvegardes manuelles et automatiques, replays, français et anglais.
 
 ## Architecture
 
@@ -130,13 +130,23 @@ Les ouvrages d'un seul tenant (`assetgen/ouvrages.py`, `decor.py`, `ville.py`) o
 | Ardoise | flèche | Shed | bâtière |
 | Tôle, mansarde | bulbe | | |
 
+## Routes et grandes cartes
+
+Une route (`map::Road`) est une ligne à largeur constante, distincte des sols peints : goudron, pavés ou macadam, avec ou sans trottoirs. `sim/src/map.rs` la pose dans la grille de sol et adoucit le relief sous la chaussée ; `mapgen.rs` les trace entre les départs, les agglomérations et les ponts, `osm.rs` les reprend du lieu réel, `edit.rs` valide celles de l'éditeur ; `bridge/src/roads.rs` en tire le maillage, par dalles de 128 m.
+
+Dans l'éditeur, catégorie « Routes » : cliquer les points ou maintenir pour dessiner, viser le dernier point ou Entrée pour finir, Échap pour abandonner. Une route s'accroche aux voisines et la gomme la coupe.
+
+Les cartes vont de 128 à 2 304 m. Au-delà de 768 m, la navigation calcule ses champs par fenêtres, guidées par un itinéraire grossier (`Wide`, `sim/src/nav.rs`). Le format `RTSMAP4` est compressé ; les versions 1 à 3 se lisent toujours.
+
+Mesures sur la carte la plus chargée (2 304 m, tous les réglages au maximum, 8 IA, 4 200 unités) : génération 4 s, pas de simulation 7,4 ms en moyenne et 61 ms au pire, 890 Mo de mémoire pour la simulation, fichier de 9 Mo.
+
 ## Animations
 
 `assetgen/anim.py` décrit les clips (`FOOT_CLIPS`, `CAV_CLIPS`) et les jeux de variantes (`FOOT_SETS`, `CAV_SETS`). Le rendu (`bridge/src/scene.rs`) y pioche par soldat, sans effet sur la simulation. Pour ajouter une variante : écrire le clip, le citer dans son jeu, lancer `python3 assetgen/anim.py`. Contrôle sans moteur : `python3 assetgen/preview.py rifle_b rest,slope sortie.png`.
 
 ## Cartes de lieux réels
 
-Éditeur > Lieu réel : chercher un nom ou coller des coordonnées, choisir la taille (256 à 768 m, à l'échelle 1) et le nombre de joueurs. La carte s'ouvre dans l'éditeur. Seul l'import a besoin d'Internet.
+Éditeur > Lieu réel : chercher un nom ou coller des coordonnées, choisir la taille (256 à 2 304 m, à l'échelle 1) et le nombre de joueurs. La carte s'ouvre dans l'éditeur. Seul l'import a besoin d'Internet.
 
 | Donnée | Service par défaut | Clé d'`options.json` |
 |---|---|---|

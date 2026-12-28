@@ -4,6 +4,8 @@ global uniform sampler2D g_marks : filter_linear, repeat_disable;
 global uniform sampler2D g_noise : filter_linear_mipmap, repeat_enable;
 global uniform vec2 g_size;
 float height_at(vec2 p) { return textureLod(g_height, (p + 0.5) / (g_size + 1.0), 0.0).r; }
+// Nature du sol, rang dans `map::g`.
+int soil_of(float r) { return int(r * 15.9375 + 0.5); }
 float fog_at(vec3 w) { float f = texture(g_fog, w.xz / g_size).r; return mix(0.14, 1.0, f); }
 vec3 team_tint(vec3 c, vec3 team, float mask) { return mix(c, dot(c, vec3(0.3333)) * 2.6 * team, mask); }
 // a : 0 neuf, 1 carbonisé

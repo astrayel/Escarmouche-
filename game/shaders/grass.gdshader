@@ -7,7 +7,7 @@ varying vec3 tint;
 varying float shade;
 uniform float reach = 90.0; // hauteur réduite avec la distance : aucune coupure visible
 void vertex() {
-	vec3 o = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz; vec2 p = o.xz; int g = int(textureLod(g_ground, p / g_size, 0.0).r * 12.75 + 0.5); vec4 k = textureLod(g_marks, p / g_size, 0.0);
+	vec3 o = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz; vec2 p = o.xz; int g = soil_of(textureLod(g_ground, p / g_size, 0.0).r); vec4 k = textureLod(g_marks, p / g_size, 0.0);
 	float h = height_at(p); vec4 n = textureLod(g_noise, p * 0.021, 0.0); float keep = g == 0 ? 1.0 : (g == 1 ? 0.85 : (g == 7 ? 0.55 : (g == 2 ? 0.16 : (g == 10 ? 0.9 : (g == 11 ? 0.12 : (g == 9 ? 0.03 : 0.0))))));
 	if (p.x < 0.3 || p.y < 0.3 || p.x > g_size.x - 0.3 || p.y > g_size.y - 0.3 || k.r + k.g * 2.0 + k.b * 0.8 > 0.4 || h < -1.0) { keep = 0.0; } keep *= smoothstep(reach, reach * 0.55, distance(CAMERA_POSITION_WORLD, vec3(p.x, h, p.y))); bool bank = g == 10 || h < -0.45 && h > -1.0;
 	float z = step(COLOR.a, keep) * (bank ? 1.5 : 1.0) * (0.55 + 0.9 * n.g); VERTEX *= z; vec3 w = mat3(MODEL_MATRIX) * VERTEX; float t = TIME * 1.6 + p.x * 0.5 + p.y * 0.35; w += vec3(sin(t), 0.0, cos(t * 0.7)) * 0.09 * w.y * (0.5 + n.b);

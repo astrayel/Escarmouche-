@@ -107,5 +107,5 @@ mod t {
         }
     }
     /// Une carte d'une version antérieure garde ses gabarits.
-    #[test] fn anciens_gabarits() { let (m, _) = map(o::HOUSE, 10 | 7 << 4, 0); let mut v = m.to_bytes(); v[6] = b'3'; v.pop(); let n = MapData::from_bytes(&v).unwrap(); let q = n.raise(1, &n.objs[0]); assert_eq!((q.len, q.floors), (7, 6)); }
+    #[test] fn anciens_gabarits() { let (m, _) = map(o::HOUSE, 10 | 7 << 4, 0); let raw = postcard::to_stdvec(&m).unwrap(); let n = MapData::from_bytes(&[&b"RTSMAP3\0"[..], &raw[..raw.len() - 2]].concat()).unwrap(); let q = n.raise(1, &n.objs[0]); assert_eq!((q.len, q.floors), (7, 6)); }
 }

@@ -54,21 +54,31 @@ impl Lay<'_> {
 }
 /// Demi-emprise après `turn` quarts de tour.
 pub fn turned(k: usize, turn: u8) -> (i32, i32) { let (a, b) = half(k); if turn % 2 == 0 { (a, b) } else { (b, a) } }
-/// Pose le quartier : terrain aplani, rues, îlots ; remplace les objets présents. `turn` : quarts de tour, dans le sens de `rotation.y`.
-pub fn lay(m: &mut MapData, occ: &mut [bool], r: &mut Rng, k: usize, c: (i32, i32), ruins: f32, turn: u8) {
-    let s = m.w; let (hx, hy) = turned(k, turn); let (x0, y0, x1, y1) = (c.0 - hx, c.1 - hy, c.0 + hx, c.1 + hy); let mut sum = (0i64, 0i64); for y in y0..=y1 { for x in x0..=x1 { sum.0 += m.hv(x, y) as i64; sum.1 += 1; } } let z = ((sum.0 / sum.1) as i32).max(30);
+/// Plateau d'un quartier, à la hauteur moyenne du lieu ou au plus à `top`, raccordé au terrain sur 14 m.
+pub fn level(m: &mut MapData, k: usize, c: (i32, i32), turn: u8, top: i32) {
+    let s = m.w; let (hx, hy) = turned(k, turn); let (x0, y0, x1, y1) = (c.0 - hx, c.1 - hy, c.0 + hx, c.1 + hy); let mut sum = (0i64, 0i64); for y in y0..=y1 { for x in x0..=x1 { sum.0 += m.hv(x, y) as i64; sum.1 += 1; } } let z = ((sum.0 / sum.1) as i32).max(30).min(top);
     for y in (y0 - 14).max(0)..=(y1 + 14).min(s) { for x in (x0 - 14).max(0)..=(x1 + 14).min(s) { let d = (x0 - x).max(x - x1).max(y0 - y).max(y - y1).max(0) as f32 / 14.0; let i = (y * (s + 1) + x) as usize; let h = m.height[i] as i32; if d > 0.0 && h < WATER + 60 { continue; } let t = d * d * (3.0 - 2.0 * d); m.height[i] = (z as f32 + (h - z) as f32 * t) as i16; } }
+    for y in y0..y1 { for x in x0..x1 { m.ground[(y * s + x) as usize] = g::COBBLE; } }
+}
+/// Pose le quartier sur son plateau (`level`) : rues, îlots ; remplace les objets présents. `turn` : quarts de tour, dans le sens de `rotation.y`.
+pub fn lay(m: &mut MapData, occ: &mut [bool], r: &mut Rng, k: usize, c: (i32, i32), ruins: f32, turn: u8) {
+    let s = m.w; let (hx, hy) = turned(k, turn); let (x0, y0, x1, y1) = (c.0 - hx, c.1 - hy, c.0 + hx, c.1 + hy);
     m.objs.retain(|b| { let f = if o::built(b.k) { foot(b) } else { [b.x / 100, b.y / 100, b.x / 100 + 1, b.y / 100 + 1] }; f[2] <= x0 || f[3] <= y0 || f[0] >= x1 || f[1] >= y1 });
-    for y in y0..y1 { for x in x0..x1 { let i = (y * s + x) as usize; m.ground[i] = g::COBBLE; occ[i] = true; } } stamp(occ, s, c.0 as f32, c.1 as f32, hx.min(hy) as f32);
+    let e = WALK + 1.0; m.cut_roads(|x, y| x < x0 as f32 + e || y < y0 as f32 + e || x > x1 as f32 - e || y > y1 as f32 - e); // jusqu'à la rue de ceinture
+    for y in y0..y1 { for x in x0..x1 { occ[(y * s + x) as usize] = true; } } stamp(occ, s, c.0 as f32, c.1 as f32, hx.min(hy) as f32);
     let (q, a) = (plot(r, k, ruins), turn as u16 * 16384); let spin = |x: i32, y: i32| match turn % 4 { 0 => (x, y), 1 => (y, -x), 2 => (-x, -y), _ => (-y, x) }; let (hx, hy) = half(k); // dressé à part, puis tourné autour de son centre
     for b in q.objs { let p = spin(b.x - C * 100, b.y - C * 100); m.objs.push(Obj { x: c.0 * 100 + p.0, y: c.1 * 100 + p.1, rot: b.rot.wrapping_add(a), ..b }); }
+    m.roads.extend(q.roads.into_iter().map(|r| Road { pts: r.pts.iter().map(|b| { let p = spin(b.0 - C * 100, b.1 - C * 100); (c.0 * 100 + p.0, c.1 * 100 + p.1) }).collect(), ..r }));
     for y in -hy..hy { for x in -hx..hx { let p = spin(2 * x + 1, 2 * y + 1); m.ground[((c.1 + p.1.div_euclid(2)) * s + c.0 + p.0.div_euclid(2)) as usize] = q.ground[((C + y) * q.w + C + x) as usize]; } }
 }
 /// Centre du plan de travail de `plot`.
 const C: i32 = 96;
 /// Rues et îlots du quartier, sur un plan vierge.
 fn plot(r: &mut Rng, k: usize, ruins: f32) -> MapData {
-    let mut m = MapData::blank("", C * 2, C * 2); m.ground.fill(g::COBBLE); let (hx, hy) = half(k); let (x0, y0) = (C - hx, C - hy); let mut l = Lay { m: &mut m, r, x: 0, y: 0, ruins };
+    let mut m = MapData::blank("", C * 2, C * 2); m.ground.fill(g::COBBLE); let (hx, hy) = half(k); let (x0, y0) = (C - hx, C - hy); let q = QUARTERS[k].1; let (nx, ny) = (q[0].len() as i32, q.len() as i32); let mid = ST as f32 / 2.0; let (a, b) = ((x0 as f32 + mid, y0 as f32 + mid), ((C + hx) as f32 - mid, (C + hy) as f32 - mid));
+    // Rues pavées à trottoirs, tracées avant les îlots.
+    let mut street = |a: (f32, f32), b: (f32, f32)| m.pave(Road::new(1, 2.3, true, &[a, b])); for i in 0..=nx { let x = a.0 + (i * (W + ST)) as f32; street((x, a.1), (x, b.1)); } for j in 0..=ny { let y = a.1 + (j * (H + ST)) as f32; street((a.0, y), (b.0, y)); }
+    let mut l = Lay { m: &mut m, r, x: 0, y: 0, ruins };
     for (j, row) in QUARTERS[k].1.iter().enumerate() { for (i, c) in row.bytes().enumerate() {
         l.x = x0 + ST + i as i32 * (W + ST); l.y = y0 + ST + j as i32 * (H + ST); l.block(c); l.x -= ST; l.y -= ST; for (x, y) in [(5.9, 5.9), (22.0, 1.2)] { l.obj(o::LAMP, x, y, 0); }
         // Barricades le long des trottoirs : la chaussée reste ouverte aux chars.

@@ -29,7 +29,7 @@ func _ready() -> void:
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if headless: get_window().size = Vector2i(1280, 720); App.opt.edge = false  # le curseur y reste en (0, 0)
 	await wait(1)
-	for p in ["menus", "lecons", "armee", "replay", "recrues", "recents", "base", "editeur", "facades", "degre", "boutons", "lieu", "maj"]:
+	for p in ["menus", "lecons", "armee", "replay", "recrues", "recents", "base", "editeur", "routes", "facades", "degre", "boutons", "lieu", "maj"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
 	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
 func menus() -> void:
@@ -174,6 +174,25 @@ func editeur() -> void:
 		if t[1] == 29:
 			e._paint(g); ok(e.note.text == "" and not k.ed_can(20, g.x, g.z, 0., 5 | 2 << 4, 4), "basilique posée"); e.set_process(true); await wait(3); e.set_process(false); await shot("basilique"); e.last = Vector3.INF; e._ghost(g + Vector3(8, 0, 0)); await shot("apercu_refus"); k.ed_brush(5, g.x + 9, g.z + 9, 2., 0.); ok(k.ed_can(20, g.x, g.z, 0., 5 | 2 << 4, 4), "basilique effacée"); k.ed_refresh(); e.w.refresh_ground(); e.set_process(true); await wait(2); e.set_process(false)
 	e.set_process(true); e.last = Vector3.INF; e.tool = ["TOWN", 120, "quarters"]; e.opt.pick = 1; e._props(); e._paint(Vector3(96, 0, 96)); ok(e.note.text == "", "quartier posé"); e.tool = ["NATURE", 0]; e._paint(Vector3(90, 0, 40)); e._check(); ok(k.ed_check().is_empty(), "carte jouable : " + e.note.text); k.ed_refresh(); e.w.refresh_ground(); e.w.dist = 75.; await wait(3); await shot("editeur"); e._test(); ok(await until(func(): return main.screen is Game and tick() > 10, 30.), "essai de la carte"); DirAccess.remove_absolute("user://maps/Essai.rtsmap"); done = true
+## Routes : tracé point par point et à main levée, abandon, annulation, refus, gomme ; herbe recyclée sur une carte de 2304 m.
+func routes() -> void:
+	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 192)); var e: Editor = main.screen; await wait(3); var k: Object = main.core; e.w.dist = 110.; e.w.snap_cam(Vector3(90, 0, 90)); await wait(3); var p := func(x: float, z: float) -> Vector2: return e.w.cam.unproject_position(Vector3(x, k.ground_y(x, z), z))
+	var n := func() -> int: return k.road_parts().size()
+	await press(e.ui, "ED_TAR"); ok(e.tool == ["ROADS", 0, "TAR"], "outil goudron"); e.set_process(false)  # sans affichage, le curseur reste en (0, 0) : une image lente y poserait un point à main levée
+	for q in [[70, 80], [90, 80], [105, 95]]: await tap(p.call(q[0], q[1]))
+	ok(e.way.size() == 3 and n.call() == 0, "trois points posés"); e.set_process(true); await mouse(p.call(110, 80)); e.set_process(false); ok(e.draft.get_child_count() > 0, "aperçu du tracé"); await shot("route_trace"); await tap(p.call(105, 95)); ok(e.way.is_empty() and n.call() > 0 and e.w.ways.get_child_count() > 0 and e.undo.size() == 1, "route achevée en visant le dernier point"); await wait(3); await shot("route")
+	e._undo(); ok(n.call() == 0, "route annulée"); await tap(p.call(70, 80)); await tap(p.call(100, 80)); for d in [true, false]: var i := InputEventKey.new(); i.keycode = KEY_ESCAPE; i.pressed = d; Input.parse_input_event(i); await wait(3)
+	ok(e.way.is_empty() and n.call() == 0 and main.screen == e, "tracé abandonné"); e.set_process(true)
+	# à main levée : bouton maintenu
+	var at := func(x: float, z: float) -> Vector2: return get_window().get_final_transform() * p.call(x, z)
+	await mouse(p.call(66, 84)); Input.parse_input_event(_btn(at.call(66, 84), true)); await wait(3)
+	for i in 6: e._paint(Vector3(66 + i * 11, 0, 84 + i * 3)); await wait(1)
+	Input.parse_input_event(_btn(at.call(66, 84), false)); await wait(3); ok(e.way.size() >= 5, "tracé à main levée : %d points" % e.way.size()); e._finish(); ok(n.call() > 0, "route à main levée")
+	ok(k.ed_road_snap(Vector2(78, 90), 6.).distance_to(Vector2(78, 90)) > .5, "accrochage à la route"); e.last = Vector3.INF; ok(k.ed_add(20, 90, 60, 0., 5 | 2 << 4, 4), "maison posée"); ok(not k.ed_road(1, 3., true, PackedVector2Array([Vector2(90, 40), Vector2(90, 75)])), "route refusée sous une maison")
+	await press(e.ui, "ED_ERASER"); e.radius = 30.; var old: int = k.ed_bytes().size(); await tap(p.call(90, 90)); ok(k.ed_road_snap(Vector2(90, 90), 20.) == Vector2(90, 90) and k.ed_bytes().size() != old, "route gommée")
+	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Grande", 2304)); e = main.screen; await wait(3); var turf: Array = e.w.turf.l; ok(turf.size() < 1500, "herbe : %d carrés" % turf.size()); e.w.dist = 40.
+	for q in [Vector3(200, 0, 200), Vector3(2200, 0, 2100)]: e.w.snap_cam(q); await wait(3); ok(turf.any(func(t): return Vector2(t.position.x - q.x, t.position.z - q.z).length() < 16.), "herbe autour de la vue en %d, %d" % [q.x, q.z])
+	ok(k.ed_add(20, 2200, 2100, 0., 5 | 2 << 4, 4), "maison au bout de la carte"); done = true
 ## Bâtiments au degré et murs empilés, à la souris et au clavier.
 func degre() -> void:
 	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 128)); var e: Editor = main.screen; await wait(3); var k: Object = main.core; e.w.dist = 60.; e.w.snap_cam(Vector3(60, 0, 60)); await wait(3); var pix := func(x: float, z: float) -> Vector2: return e.w.cam.unproject_position(Vector3(x, 0, z))
@@ -223,7 +242,7 @@ func boutons() -> void:
 		if t == "OSM_TITLE": await wait(2); await press_all(main.screen.page, ["OSM_SEARCH", "OSM_IMPORT", "BACK"])
 	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 128)); var e: Editor = main.screen; await wait(3)
 	await press_all(e.ui, ["ED_TEST", "QUIT_MENU"])
-	for t in [["BUILDINGS", 20, "HOUSE"], ["BUILDINGS", 26, "WATERTOWER"], ["TOWN", 206, "industrie"], ["WORKS", 40, "BRIDGE"], ["NATURE", 0, "TREE0"], ["SOIL", 0, "GRASS"]]: e.tool = t; e._props(); await wait(2); print("-- ", t[2]); await press_all(e.props)
+	for t in [["BUILDINGS", 20, "HOUSE"], ["BUILDINGS", 26, "WATERTOWER"], ["TOWN", 206, "industrie"], ["WORKS", 40, "BRIDGE"], ["NATURE", 0, "TREE0"], ["SOIL", 0, "GRASS"], ["ROADS", 0, "TAR"]]: e.tool = t; e._props(); await wait(2); print("-- ", t[2]); await press_all(e.props)
 	for c in Editor.T: for t in Editor.T[c]: await press(e.ui, "ED_" + t[0]); ok(e.tool == [c, t[1], t[0]], "outil choisi : " + tr("ED_" + t[0]))
 	ok(e.core.ed_add(100, 64., 64., 0., 0, 0), "zone posée"); await press(e.ui, "ED_TEST"); ok(await until(func(): return main.screen is Game, 30.), "essai de la carte")
 	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 128)); e = main.screen; await wait(3); await press(e.ui, "QUIT_MENU"); ok(await until(func(): return main.screen is Menu), "retour au menu"); DirAccess.remove_absolute("user://maps/Essai.rtsmap"); done = true

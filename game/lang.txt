@@ -257,12 +257,12 @@ ED_FLAT|Aplanir|Flatten
 ED_GRASS|Herbe|Grass
 ED_DRY|Herbe sèche|Dry grass
 ED_MUD|Boue|Mud
-ED_ROAD|Route|Road
+ED_ROAD|Terre battue|Dirt
 ED_FORD|Gué|Ford
 ED_DEEP|Eau profonde|Deep water
 ED_ROCK|Roche|Rock
 ED_FIELD|Champ|Field
-ED_COBBLE|Pavés|Cobbles
+ED_COBBLE|Sol pavé|Cobbled ground
 ED_TREE0|Chêne|Oak
 ED_TREE1|Érable|Maple
 ED_TREE2|Peuplier|Poplar
@@ -321,7 +321,7 @@ PANEL_d|Porte|Door
 PANEL_D|Porte de magasin|Shop door
 PANEL_g|Portail|Gateway
 ED_ROWS|Assises|Courses
-ED_STACK|Empiler sur l'existant|Stack on existing
+ED_PILE|Empiler sur l'existant|Stack on existing
 ROOF0|Tuiles|Tiles
 ROOF1|Ardoise|Slate
 ROOF2|Tôle|Iron
@@ -596,6 +596,15 @@ QRT_FONDERIE|Fonderie et ateliers|Foundry and workshops
 QRT_SCIERIE|Scierie et dépôt de bois|Sawmill and timber yard
 QRT_GARE|Quartier de la gare|Station district
 QRT_VILLE|Ville entière|Whole town
+ED_ROADS|Routes|Roads
+ED_TAR|Goudron|Tarmac
+ED_SETT|Pavés|Setts
+ED_MACADAM|Macadam|Macadam
+ED_WIDE|Largeur|Width
+ED_KERB|Trottoirs|Pavements
+ED_ROAD_TIP|Un clic par point, ou tracer en maintenant le bouton. Recliquer le dernier point, ou Entrée, achève la route. Échap l'abandonne.|Click each point, or hold the button to draw. Click the last point again, or press Enter, to finish. Esc cancels.
+ED_ROAD_BAD|Un bâtiment barre cette route|A building blocks this road
+GEN_BUSY|Création de la carte…|Creating the map…
 AUTO|Automatique|Automatic
 ED_FLUE|Cheminées|Chimneys
 ED_HEAD|Cuve|Tank
