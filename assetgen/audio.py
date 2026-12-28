@@ -1,7 +1,7 @@
 """Bruitages et musique entièrement synthétisés. `audio.py [filtres]`. Un fichier du même nom dans user://sons/ le remplace en jeu."""
 import numpy as np, os, subprocess, sys
 from multiprocessing import Pool
-from scipy.signal import butter, sosfilt, fftconvolve, sosfiltfilt
+from scipy.signal import butter, sosfilt, fftconvolve
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../game/assets/audio'); os.makedirs(OUT, exist_ok=True); R = 44100
 T = lambda d: np.arange(int(d*R))/R; rng = lambda s: np.random.default_rng(s); noise = lambda g, d: g.standard_normal(int(d*R))
 def filt(x, lo=None, hi=None, o=2):
