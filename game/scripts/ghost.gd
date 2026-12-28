@@ -5,8 +5,12 @@ const GOOD := Color(.55, 1., .45); const BAD := Color(1., .3, .2)
 static var mats := {}
 var core: Object; var key := []; var parts := []  # [MultiMesh, matériau] d'un exemplaire
 func _init(c: Object) -> void: core = c; visible = false
-## Position réelle d'un bâtiment, d'un pont ou d'un quartier : calée au mètre.
-static func snap(p: Vector3) -> Vector3: return Vector3(floorf(p.x), p.y, floorf(p.z))
+## Position réelle d'un bâtiment, d'un pont ou d'un quartier : calée au mètre, sauf de biais.
+static func snap(p: Vector3, a := 0.) -> Vector3: return Vector3(floorf(p.x), p.y, floorf(p.z)) if cap(a) % 16384 == 0 else p
+## Cap de la simulation.
+static func cap(a: float) -> int: return roundi(fposmod(a, TAU) / TAU * 65536) & 65535
+## Rotation par pas de 15°, ou de 1° (`fine`).
+static func turn(a: float, n: int, fine: bool) -> float: var s := deg_to_rad(1. if fine else 15.); return fposmod(snappedf(a, s) + n * s, TAU)
 static func mat(t: Texture2D) -> ShaderMaterial:
 	if t not in mats: mats[t] = Assets.smat("ghost", {"tex_a": t})
 	return mats[t]

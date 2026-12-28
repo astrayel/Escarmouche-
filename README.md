@@ -106,7 +106,9 @@ Ouvrir sur l'hôte TCP 47800 (partie) et UDP 47801 (découverte). La découverte
 
 Une carte désigne un modèle par son rang : ajouter à la fin du fichier, sans réordonner. Le modèle nouveau apparaît seul dans l'éditeur ; son enseigne se génère avec `assetgen/build.py sign_<id>`.
 
-Les règles de pose sont dans `sim/src/edit.rs`, communes à l'aperçu (`game/scripts/ghost.gd`, aussi utilisé en bataille) et à la pose. Bâtiments, ponts et quartiers pivotent par quarts de tour, la basilique et le mobilier par huitièmes.
+Les règles de pose sont dans `sim/src/edit.rs`, communes à l'aperçu (`game/scripts/ghost.gd`, aussi utilisé en bataille) et à la pose. Bâtiments, monuments et mobilier s'orientent au degré : pas de 15°, de 1° avec Ctrl, ou valeur saisie ; ponts et quartiers pivotent par quarts de tour. Un bâtiment droit est calé au mètre, un bâtiment de biais au centimètre pour rester collé à ses voisins de même cap.
+
+Murs, clôtures et sacs de sable s'empilent jusqu'à 12 assises (`map::o::tall` donne leur hauteur), en choisissant le nombre d'assises ou en repassant sur l'existant. À partir de 1,5 m, un empilement arrête tout sauf les chars, qui l'abattent jusqu'à 3,5 m ; murs et sacs masquent alors la vue et les tirs directs, pas les clôtures. Une assise détruite entraîne celles du dessus.
 
 Les quartiers (`sim/src/quarter.rs`) sont des trames d'îlots de 32 × 26 m, une lettre par îlot. Ils se posent dans l'éditeur ou par le réglage « Quartiers » du générateur.
 
