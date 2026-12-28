@@ -3,10 +3,12 @@ extends Node
 ## Éditeur de cartes : relief, sols, végétation, bâtiments, ouvrages, zones et départs.
 const G := ["GRASS", "DRY", "MUD", "ROAD", "FORD", "DEEP", "ROCK", "FIELD", "COBBLE", "SAND", "MARSH", "PATH"]
 const BASILICA := 7  # rang du monument, voir plan::kind
-const SQUARE := PI / 2  # bâtiments, ponts et quartiers suivent la trame ; le reste tourne par huitièmes
+const SQUARE := PI / 2  # ponts et quartiers suivent la trame ; le reste tourne au degré
+const LINES := [10, 11, 12, 14]  # se posent en ligne, au glisser
+const PILES := [11, 12, 14]  # s'empilent, voir map::o::tall
 const T := {"RELIEF": [["RAISE", 0], ["LOWER", 1], ["SMOOTH", 2], ["FLAT", 3]], "NATURE": [["TREE0", 0], ["TREE1", 1], ["TREE2", 2], ["TREE3", 3], ["TREE4", 4], ["BOULDER", 16], ["HAY", 15]], "BUILDINGS": [["HOUSE", 20], ["NAVE", 21], ["TOWER", 22], ["FACTORY", 23], ["BUNKER", 24], ["STACK", 25], ["WATERTOWER", 26], ["MILL", 27], ["BASILICA", 29]], "TOWN": [["maison", 200], ["ouvrier", 201], ["immeuble", 202], ["commerce", 203], ["ecole", 204], ["public", 205], ["industrie", 206], ["fonderie", 207], ["scierie", 208], ["ferme", 209], ["quarters", 120]], "WORKS": [["BRIDGE", 40], ["WALL", 12], ["WIRE", 10], ["SANDBAG", 11], ["HEDGEHOG", 13], ["FENCE", 14], ["LAMP", 17], ["CART", 18], ["FUEL", 19], ["LOGS", 5], ["PLANKS", 6], ["COAL", 7], ["CASTINGS", 8], ["STALL", 9], ["WHEEL0", 31], ["WHEEL1", 32], ["WHEEL2", 33], ["CRATER", 50]], "RULES": [["ZONE0", 100], ["ZONE1", 101], ["ZONE2", 102], ["START", 110]]}
 var cat: Dictionary = JSON.parse_string(ClassDB.class_call_static("Core", "catalog"))  ## modèles par catégorie, noms des quartiers
-var main: Node; var core: Object; var w: World3; var data: PackedByteArray; var ui := Control.new(); var tool := ["RELIEF", 0]; var radius := 6.; var force := 12.; var rot := 0.; var opt := {"len": 5, "floors": 2, "skin": 0, "roof": 0, "flue": -1, "spans": 5, "pick": 0, "dens": .5}; var undo := []; var painting := false; var tick := 0.; var brush := MeshInstance3D.new(); var ghost: Ghost; var seed_ := randi() & 255; var laid := Vector3.INF; var cap: Label; var marks := Node3D.new(); var props := VBoxContainer.new(); var note: Label; var last := Vector3.INF; var dirty := false; var name_ed := LineEdit.new(); var testing := false
+var main: Node; var core: Object; var w: World3; var data: PackedByteArray; var ui := Control.new(); var tool := ["RELIEF", 0]; var radius := 6.; var force := 12.; var rot := 0.; var opt := {"len": 5, "floors": 2, "skin": 0, "roof": 0, "flue": -1, "spans": 5, "rows": 1, "pick": 0, "dens": .5}; var undo := []; var painting := false; var tick := 0.; var brush := MeshInstance3D.new(); var ghost: Ghost; var seed_ := randi() & 255; var laid := Vector3.INF; var cap: SpinBox; var lift := 0.; var first := false; var marks := Node3D.new(); var props := VBoxContainer.new(); var note: Label; var last := Vector3.INF; var dirty := false; var name_ed := LineEdit.new(); var testing := false
 func _init(m: Node, b: PackedByteArray) -> void: main = m; core = m.core; data = b
 func _ready() -> void:
 	core.ed_open(data); w = World3.new(core); w.dist = 90.; add_child(w); w.rebuild(); w.snap_cam(w.focus); w.ground_mat.set_shader_parameter("grid", 1.); w.add_child(marks); w.add_child(brush); ghost = Ghost.new(core); w.add_child(ghost); var rm := PlaneMesh.new(); rm.size = Vector2(2, 2); brush.mesh = rm; brush.material_override = Assets.smat("overlay", {"kind": 0}); Snd.music("jeu"); Snd.want = 0.
@@ -35,17 +37,18 @@ func _props() -> void:
 	if tool[0] == "TOWN":
 		var l := OptionButton.new(); for m in _models(): l.add_item(tr("QRT_" + m[0]) if tool[1] == 120 else m[2 if App.opt.lang == "en" else 1])
 		l.clip_text = true; l.selected = opt.pick; l.item_selected.connect(func(i): opt.pick = i; _coats(); _later()); props.add_child(l)
+	if tool[1] in PILES: props.add_child(App.row("ED_ROWS", App.choice(range(1, 9), opt.rows - 1, func(i): opt.rows = i + 1)))
 	if _shape() >= 0:
 		var works: Array = cat.works[_shape()]; props.add_child(App.row("ED_SKIN", _coat("skin", works)))
 		if works.is_empty() or _shape() in [6, 7]: var n: String = "HEAD" if _shape() == 6 else "ROOF"; var auto := [] if _plain() else ["AUTO"]; props.add_child(App.row("ED_HEAD" if _shape() == 6 else "ED_ROOF", App.choice(auto + range(3 if _shape() == 7 else 6).map(func(i): return n + str(i)), opt.roof + auto.size(), func(i): opt.roof = i - auto.size())))
 		if works.is_empty() and tool[1] != 23: props.add_child(App.row("ED_FLUE", _coat("flue", ["plaster", "stone", "brick", "conc", "iron"])))
 	if _placing():
-		var h := HBoxContainer.new(); cap = App.text("", 15, App.DIM); cap.custom_minimum_size.x = 44; cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var h := HBoxContainer.new(); cap = SpinBox.new(); cap.step = rad_to_deg(_step()); cap.max_value = 360. - cap.step; cap.suffix = "°"; cap.value_changed.connect(func(x): rot = deg_to_rad(x))
 		for r in [["turn", 1], ["", 0], ["turn_r", -1]]:
 			if r[1] == 0: h.add_child(cap); continue
 			var b := App.button("", _turn.bind(r[1]), 38); var g := Glyph.new(r[0], 24); g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6); b.add_child(g); h.add_child(b)
 		props.add_child(App.row("ED_TURN", h)); _turn(0)
-		if tool[1] in range(20, 29) or tool[1] >= 200: props.add_child(App.check("%s [%s]" % [tr("MAGNET"), App.label("magnet")], App.opt.magnet, func(on): App.opt.magnet = on; App.store()))
+		if tool[1] in range(20, 29) or tool[1] >= 200 or tool[1] in PILES: props.add_child(App.check("%s [%s]" % [tr("ED_STACK" if tool[1] in PILES else "MAGNET"), App.label("magnet")], App.opt.magnet, func(on): App.opt.magnet = on; App.store()))
 	var tip := App.text(tr("ED_TIP").format({"rl": App.label("rot_l"), "rr": App.label("rot_r"), "s": App.label("save")}), 13, App.DIM); tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(tip)
 	# Seule la saisie de texte prend le clavier : les flèches déplacent la vue. Retirer le focus pendant un appui annulerait le clic.
 	for c: Control in ui.find_children("*", "Control", true, false): if not c is LineEdit: c.focus_mode = Control.FOCUS_NONE
@@ -63,10 +66,10 @@ func _coat(key: String, fams: Array) -> OptionButton:
 		var m: Dictionary = cat.materials[i]; if fams and m.fam not in fams: continue
 		var g := Image.create_empty(14, 14, false, Image.FORMAT_RGB8); g.fill(Color(m.rgb)); b.add_icon_item(ImageTexture.create_from_image(g), m["en" if App.opt.lang == "en" else "fr"], i)
 	b.selected = maxi(0, b.get_item_index(opt[key] if opt[key] >= 0 else 999)); b.clip_text = true; b.custom_minimum_size.x = 150; b.item_selected.connect(func(i): Snd.ui("click"); var c := b.get_item_id(i); opt[key] = -1 if c == 999 else c); return b
-## Pas de rotation de l'outil courant ; un monument tourne librement.
-func _step() -> float: return SQUARE if tool[1] in [40, 120] or tool[1] >= 20 and tool[1] < 29 or tool[1] >= 200 else PI / 8
-func _turn(n: int) -> void:
-	rot = fposmod(snappedf(rot, _step()) + n * _step(), TAU); if is_instance_valid(cap): cap.text = "%d°" % roundi(rad_to_deg(rot))
+## Plus petit pas de rotation de l'outil courant.
+func _step() -> float: return SQUARE if tool[1] in [40, 120] else PI / 180
+func _turn(n: int, fine := false) -> void:
+	rot = fposmod(snappedf(rot, SQUARE) + n * SQUARE, TAU) if _step() == SQUARE else Ghost.turn(rot, n, fine or n == 0); if is_instance_valid(cap): cap.value = roundi(rad_to_deg(rot)) % 360
 ## Objet que l'outil courant poserait en `g` : arguments de `Core.ed_add`.
 func _item(g: Vector3, a: float) -> Array:
 	var k: int = tool[1]; var v := 3; var u := 0
@@ -74,9 +77,11 @@ func _item(g: Vector3, a: float) -> Array:
 	elif k == 120: v = opt.pick; u = seed_
 	elif k == 29: v = BASILICA
 	elif k == 40: v = opt.spans
+	elif k in PILES: v = 0; u = opt.rows - 1
 	elif _plain(): v = opt.len | opt.floors << 4
 	if _shape() >= 0: u |= opt.skin + 1 << 8 | opt.roof + 1 << 16 | opt.flue + 1 << 24  # voir Put::add
-	if App.opt.magnet: g = core.ed_snug(k, g, a, v, u)
+	lift = 0.
+	if App.opt.magnet: var q: Vector4 = core.ed_snug(k, g, a, v, u); g = Vector3(q.x, 0, q.z); a = q.w; lift = q.y; v = 1 if lift > 0. else v
 	return [k, g.x, g.z, a, v, u]
 func _models() -> Array: return cat.quarters if tool[1] == 120 else cat.cats[tool[2]]
 func _push() -> void: undo.append(core.ed_bytes()); dirty = true; if undo.size() > 40: undo.pop_front()
@@ -107,7 +112,7 @@ func _process(dt: float) -> void:
 func _ghost(g: Vector3) -> void:
 	var r := radius if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] else 3.; brush.visible = g.y > -100.; brush.position = g + Vector3.UP * .2; brush.scale = Vector3(r, 1, r)
 	ghost.visible = brush.visible and _placing() and g.distance_to(laid) > 1.5 and get_viewport().gui_get_hovered_control() == null; if not ghost.visible: return
-	laid = Vector3.INF; var i := _item(g, rot); ghost.pick(i[0], i[4], i[5]); brush.visible = false; g = Vector3(i[1], 0, i[2]); var p := Ghost.snap(g) if (i[0] in range(20, 29) or i[0] == 40 or i[0] == 29) or i[0] == 120 else g; ghost.put([[Vector3(p.x, maxf(core.ground_y(p.x, p.z), -1.1 if i[0] in range(31, 34) else -100.), p.z), rot]], core.callv("ed_can", i))
+	laid = Vector3.INF; var i := _item(g, rot); ghost.pick(i[0], i[4], i[5]); brush.visible = false; g = Vector3(i[1], 0, i[2]); var p := Ghost.snap(g, i[3] if i[0] < 29 else 0.) if (i[0] in range(20, 29) or i[0] == 40 or i[0] == 29) or i[0] == 120 else g; ghost.put([[Vector3(p.x, maxf(core.ground_y(p.x, p.z) + lift, -1.1 if i[0] in range(31, 34) else -100.), p.z), i[3]]], core.callv("ed_can", i))
 func _paint(g: Vector3) -> void:
 	if g.y < -100.: return
 	match tool[0]:
@@ -118,9 +123,12 @@ func _paint(g: Vector3) -> void:
 			for i in maxi(1, int(radius * radius * .02 * opt.dens * 3)): var a := randf() * TAU; var r := sqrt(randf()) * radius; core.ed_add(tool[1], g.x + cos(a) * r, g.z + sin(a) * r, randf() * TAU, 0, 0)
 			core.ed_refresh()
 		_:
-			var step := 2.1 if tool[1] in [10, 11, 12, 14] else INF; if last != Vector3.INF and g.distance_to(last) < step: return
-			var a := rot; if last != Vector3.INF: a = atan2(g.x - last.x, g.z - last.z) - PI / 2
-			last = g; laid = g; _place(core.callv("ed_add", _item(g, a))); seed_ = randi() & 255; if tool[1] in [29, 120]: w.refresh_ground()  # sol pavé
+			var l := [g]; var a := rot
+			if last != Vector3.INF:  # ligne continue : un élément tous les 2 m, le premier réorienté selon le tracé
+				var d := Vector3(g.x - last.x, 0, g.z - last.z); if tool[1] not in LINES or d.length() < 2.: return
+				a = atan2(d.x, d.z); l = range(1, int(d.length() / 2.) + 1).map(func(i): return last + d.normalized() * i * 2.)
+				if first: core.ed_open(undo[-1]); l.push_front(last)
+			first = last == Vector3.INF; last = l[-1]; laid = g; _place(l.map(func(p): return core.callv("ed_add", _item(p, a))).all(func(ok): return ok)); seed_ = randi() & 255; if tool[1] in [29, 120]: w.refresh_ground()  # sol pavé
 func _place(ok: bool) -> void: note.modulate = Color("ffb08a"); note.text = "" if ok else tr("ED_BAD"); core.ed_refresh(); _marks()
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton:
@@ -129,7 +137,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			if e.pressed: get_viewport().gui_release_focus(); _push(); _paint(w.ground(e.position))
 			elif tool[0] == "RELIEF": core.ed_refresh(); _marks()
 		elif e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			if e.shift_pressed: _turn(1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
+			if e.shift_pressed: _turn(1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1, e.ctrl_pressed)
 			else: w.wheel(e)
 	elif e is InputEventMouseMotion:
 		if e.button_mask & MOUSE_BUTTON_MASK_RIGHT: w.drag(e, true)
@@ -138,11 +146,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.keycode == KEY_Z and e.ctrl_pressed: _undo()
 		elif e.keycode == KEY_S and e.ctrl_pressed: _save()
 		elif e.keycode == KEY_ESCAPE: _quit()
+		elif _placing() and App.action(e) in ["rot_l", "rot_r"]: _turn(1 if App.action(e) == "rot_l" else -1, e.ctrl_pressed)
 		elif not e.echo: _key(App.action(e))
 ## Mêmes touches qu'en bataille.
 func _key(a: String) -> void:
 	match a:
-		"rot_l", "rot_r": if _placing(): _turn(1 if a == "rot_l" else -1)
 		"home": var l: Array = Array(core.ed_marks()); w.focus = l[0] if l else Vector3(w.size.x, 0, w.size.y) / 2.
 		"save": _save()
 		"north", "magnet", "hide", "shot":

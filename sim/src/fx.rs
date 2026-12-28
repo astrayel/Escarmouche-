@@ -31,6 +31,12 @@ pub fn heading(dx: i32, dy: i32) -> u16 {
 pub fn turn(from: u16, to: u16, max: u16) -> u16 { let d = to.wrapping_sub(from) as i16; if d.unsigned_abs() <= max { to } else if d > 0 { from.wrapping_add(max) } else { from.wrapping_sub(max) } }
 pub fn adiff(a: u16, b: u16) -> u16 { (a.wrapping_sub(b) as i16).unsigned_abs() }
 pub fn polar(a: u16, r: i32) -> (i32, i32) { ((sin(a) as i64 * r as i64 >> 14) as i32, (cos(a) as i64 * r as i64 >> 14) as i32) }
+/// Tourne un vecteur du cap `a` ; exact aux quarts de tour.
+pub fn spin(a: u16, x: i32, y: i32) -> (i32, i32) {
+    match a { 0 => (x, y), 16384 => (y, -x), 32768 => (-x, -y), 49152 => (-y, x), _ => { let (s, c, x, y) = (sin(a) as i64, cos(a) as i64, x as i64, y as i64); ((x * c + y * s + 8192 >> 14) as i32, (y * c - x * s + 8192 >> 14) as i32) } }
+}
+/// Cap d'un quart de tour entier : l'objet suit la trame de 1 m.
+pub fn square(a: u16) -> bool { a & 16383 == 0 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Rng(pub u64);
 impl Rng {
@@ -44,7 +50,7 @@ mod t {
     use super::*;
     #[test] fn trig() {
         for i in 0..1000u32 { let a = (i * 65) as u16; let r = a as f64 / 65536.0 * std::f64::consts::TAU; assert!((sin(a) as f64 / 16384.0 - r.sin()).abs() < 0.002, "{a}");
-            let h = heading((r.sin() * 5000.0) as i32, (r.cos() * 5000.0) as i32); assert!(adiff(h, a) < 60, "{a} {h}"); }
+            let h = heading((r.sin() * 5000.0) as i32, (r.cos() * 5000.0) as i32); assert!(adiff(h, a) < 60, "{a} {h}"); let (x, y) = spin(a, 20480, -7000); let (x, y) = spin(a.wrapping_neg(), x, y); assert!((x - 20480).abs() < 12 && (y + 7000).abs() < 12, "{a} {x} {y}"); }
         assert_eq!(isqrt(1 << 40), 1 << 20); assert_eq!(isqrt(99), 9);
     }
 }

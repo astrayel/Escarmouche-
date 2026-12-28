@@ -101,7 +101,7 @@ mod t {
     /// Vingt panneaux et vingt étages : stable, s'écroule, se relit, et sa chute se calcule vite.
     #[test] fn grand_format() {
         for (k, len) in [(o::HOUSE, 20), (o::NAVE, 20), (o::FACTORY, 20), (o::TOWER, 2)] {
-            let (mut m, b) = map(k, 20 & 15 | 7 << 4 | 128, 0); m.looks.insert((b.x, b.y), Look { floors: 20, ..PLAIN.clone() }); let q = m.raise(1, &b); assert_eq!((q.len, q.floors), (len, if k == o::NAVE { 2 } else { 20 })); assert_eq!(foot(&b)[2] - foot(&b)[0], len as i32 * 2); assert_eq!(q.half().0, len as i32 * M); assert!(q.clone().settle().is_empty());
+            let (mut m, b) = map(k, 20 & 15 | 7 << 4 | 128, 0); m.looks.insert((b.x, b.y), Look { floors: 20, ..PLAIN.clone() }); let q = m.raise(1, &b); assert_eq!((q.len, q.floors), (len, if k == o::NAVE { 3 } else { 20 })); assert_eq!(foot(&b)[2] - foot(&b)[0], len as i32 * 2); assert_eq!(q.half().0, len as i32 * M); assert!(q.clone().settle().is_empty());
             let mut q = q; for e in &mut q.elems { if e.f == 0 && e.side != 1 { e.st = 2; e.hp = 0; } } let t = std::time::Instant::now(); q.settle(); assert!(q.down && t.elapsed().as_millis() < 100, "{:?}", t.elapsed());
             let w = World::new(Setup { mode: 0, players: vec![], size: 0, fog: false, res: [0, 0], seed: 1, minutes: 0, deploy: false, share: 0 }, m); assert!(World::restore(&w.save()).is_some());
         }

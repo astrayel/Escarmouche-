@@ -6,10 +6,11 @@ const FOOT := ["sabre", "rifle", "smg", "lmg", "sniper", "grenadier", "sapper", 
 const SOILS := ["grass", "dry", "mud", "road", "field", "cobble", "rock", "sand", "marsh", "path"]  # ordre des couches de terrain.gdshader
 ## Décor fixe patiné par model.gdshader, première clé trouvée en tête du nom ou après un « _ » : usure, mousse, puis motif [cell, slope] des éléments teintés un à un (dimensions d'assetgen/world.py).
 const PAN := Vector4(-.5914, .8064, 1.1733, 9); const MUR := Vector4(1, 0, 0, .05)
+const RANG := Vector4(1, 0, 0, 9)
 const WEAR := {"stack": [.6, 0.], "wt_": [.6, .1], "mill_": [.6, .2], "bunker": [.7, .4], "silo": [.8, .1], "furnace": [.7, 0.], "gasometer": [.7, 0.], "fountain": [.7, .4], "chimney": [.6, 0.], "wheel": [.8, .25], "roof_tile": [1., .55, Vector4(.25, .3208, 0, .42), PAN], "roof_slate": [1., .45, Vector4(.25, .3208, .5, .5), PAN], "roof_iron": [1., .1, Vector4(.8, 1.9, 0, .3), PAN], "roof_flat": [1., .4], "roof_shed": [.9, .1], "roof_mans": [.9, .15], "gable_flat": [.7, .2], "pile": [1., 0.], "ruin": [1., .2], "corner": [.6, 0.],
 	"stone": [.7, 0., Vector4(.5, .26, .5, .3), MUR], "wood": [.8, 0., Vector4(.2, 2.6, .37, .35), MUR], "plaster": [.6, 0.], "iron": [.8, 0., Vector4(.8, 1.3, .5, .22), MUR], "brick": [.7, 0., Vector4(.25, .1, .5, .4), MUR], "bay": [.7, 0., Vector4(.25, .1, .5, .4), MUR], "plinth": [.8, .5], "slab": [.8, 0.], "spire": [.8, .3],
 	"wall": [.9, .6], "sandbag": [.8, 0.], "fence": [.8, .2], "boulder": [.8, .3], "span": [.8, .3],
-	"half": [.7, .1], "conc": [.8, .1], "cbay": [.7, 0.], "shop": [.35, 0.], "gate": [.6, 0.], "open": [.8, 0.], "pediment": [.6, .1], "logs": [.8, .3], "planks": [.8, .1], "coal": [.8, 0.], "bas_": [.5, .25], "rail": [.8, .1]}
+	"half": [.7, .1], "conc": [.8, .1], "cbay": [.7, 0.], "shop": [.35, 0.], "gate": [.6, 0.], "open": [.8, 0.], "pediment": [.6, .1], "logs": [.8, .3], "planks": [.8, .1], "coal": [.8, 0.], "bas_": [.5, .25], "croupe": [.9, .45, Vector4(.25, .2, .5, .45), RANG], "toiture": [1., .45, Vector4(.25, .2, .5, .45), RANG], "contrefort": [.6, .1], "portail": [.5, 0.], "ceinture": [.6, .2], "rail": [.8, .1]}
 ## Ouvrages massifs dont le nuanceur trace les assises : rayon de la paroi, 0 si elle est plane.
 const AROUND := {"stack": .75, "wt_": 1.75, "mill_": 2., "silo": 1.9, "gasometer": 3.7, "bunker": 0., "furnace": 0., "fountain": 0., "chimney": 0.}
 const FMT := (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)

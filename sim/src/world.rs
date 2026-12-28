@@ -14,7 +14,7 @@ pub struct Order { pub k: Ok_, pub x: i32, pub y: i32, pub gx: i32, pub gy: i32,
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub enum Cmd {
     Order { units: Vec<u32>, k: Ok_, x: i32, y: i32, id: u32, queue: bool, form: u8, face: Option<u16> },
-    Stop { units: Vec<u32> }, Produce { b: u32, kind: u8 }, Cancel { b: u32 }, Rally { b: u32, x: i32, y: i32 }, Build { def: u8, x: i32, y: i32, rot: u8 }, Defense { k: u8, x: i32, y: i32, rot: u16 },
+    Stop { units: Vec<u32> }, Produce { b: u32, kind: u8 }, Cancel { b: u32 }, Rally { b: u32, x: i32, y: i32 }, Build { def: u8, x: i32, y: i32, rot: u16 }, Defense { k: u8, x: i32, y: i32, rot: u16 },
     Air { x: i32, y: i32, dir: u16 }, Eject { id: u32 }, Surrender, ToAi, /* le joueur reprend la main */ Back, Ready { on: bool }, Give { to: u8, res: [i32; 2] }, GiveUnits { units: Vec<u32>, to: u8 }, Detonate, /* pose immédiate pendant le déploiement : unité, x, y, cap */ Place { units: Vec<(u32, i32, i32, u16)> }, /* consigne : ne pas tirer sans ordre */ Mute { units: Vec<u32>, on: bool },
     /* recrutement libre, pendant le déploiement : `n` escouades, renvoi d'escouades entières, complément selon un modèle d'ARMIES */ Recruit { kind: u8, n: u8 }, Dismiss { units: Vec<u32> }, Muster { army: u8 },
 }
@@ -23,7 +23,16 @@ pub struct Unit { pub id: u32, pub alive: bool, pub kind: u8, pub owner: u8, pub
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Tree { pub x: i32, pub y: i32, pub k: u8, pub hp: i16, pub fall: u16, pub down: u32 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub struct Prop { pub k: u8, pub x: i32, pub y: i32, pub rot: u16, pub hp: i16 }
+pub struct Prop { pub k: u8, pub x: i32, pub y: i32, pub rot: u16, pub hp: i16, /* assises posées dessus, de bas en haut : genre, résistance */ pub up: Vec<(u8, i16)> }
+impl Prop {
+    /// Assises debout au-dessus de la première.
+    pub fn rows(&self) -> impl Iterator<Item = u8> + '_ { self.up.iter().take_while(|c| c.1 > 0).map(|c| c.0) }
+    /// Hauteur (cm) d'un empilement, 0 pour un objet seul.
+    fn top(&self) -> i32 { let h: i32 = self.rows().map(o::tall).sum(); if h > 0 { h + o::tall(self.k) } else { 0 } }
+    /// Hauteur (cm) qu'un empilement masque : une clôture laisse voir.
+    fn screen(&self) -> i32 { let (mut h, mut s) = (0, 0); for k in std::iter::once(self.k).chain(self.rows()) { h += o::tall(k); if k != o::FENCE { s = h; } } if self.top() > 0 { s } else { 0 } }
+}
+fn toughness(k: u8) -> i16 { match k { o::WIRE => 60, o::SANDBAG => 160, o::WALL => 180, o::FENCE | o::LAMP => 40, o::HAY | o::CART | o::STALL => 90, o::LOGS | o::PLANKS => 320, o::COAL | o::CASTINGS => 600, o::FUEL => 60, o::BOULDER => 900, 32 => 700, _ => 500 } }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Bridge { pub x: i32, pub y: i32, pub rot: u8, pub z: i32, pub spans: Vec<i16>, pub temp: bool }
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -59,6 +68,7 @@ const G: i32 = 4 * M; // maille du voisinage et de la vision
 const B: i32 = 4; // maille grossière : B mailles de voisinage
 const WOOD: i32 = 7; // arbres traversés avant de masquer la vue
 pub const TRENCH: u8 = 74; // couvert d'une tranchée
+const CRUSH: i32 = 350; // hauteur (cm) de mur qu'un char peut abattre
 pub const PUFF: i32 = 7 * M; // rayon d'un écran de fumée
 pub const FLY: i32 = 5 * M / 3; // course d'un avion par tic
 pub const FALL: u32 = 36; // chute d'un avion abattu, en tics
@@ -74,8 +84,9 @@ impl World {
     pub fn new(setup: Setup, map: MapData) -> Self {
         let (w, h) = (map.w, map.h); let n = (w * h) as usize;
         let mut s = Self { w, h, height: map.height.clone(), tick: 0, rng: Rng(setup.seed ^ 0x5DEECE66D), units: vec![], free: vec![], buildings: vec![], trees: vec![], props: vec![], bridges: vec![], shells: vec![], mines: vec![], charges: vec![], strikes: vec![], falls: vec![], smokes: vec![], zones: vec![], players: vec![], cover: vec![0; n], vis: vec![vec![0; ((w / 4 + 1) * (h / 4 + 1)) as usize]; 8], winner: NONE, next_squad: 1, hold: (NONE, 0), begun: 0, limit: 0, nav: Nav::default(), raw: Default::default(), bcell: vec![], tcell: vec![], pcell: vec![], deck: vec![], ev: vec![], block: vec![], gs: vec![], gi: vec![], gt: vec![], hits: vec![], ai_cmds: vec![], setup, map };
+        let mut piles = std::collections::BTreeMap::new();
         for ob in s.map.objs.clone() { let (x, y) = (cm(ob.x), cm(ob.y)); match ob.k {
-            0..=4 => s.trees.push(Tree { x, y, k: ob.k, hp: 60, fall: 0, down: 0 }), o::LOGS..=o::FUEL | o::WHEEL..=33 => s.add_prop(ob.k, x, y, ob.rot),
+            0..=4 => s.trees.push(Tree { x, y, k: ob.k, hp: 60, fall: 0, down: 0 }), o::LOGS..=o::FUEL | o::WHEEL..=33 => match piles.get(&(ob.x, ob.y)).filter(|_| ob.v == 1 && o::tall(ob.k) > 0) { Some(&i) => { let p: &mut Prop = &mut s.props[i]; if p.up.len() + 1 < o::ROWS { p.up.push((ob.k, toughness(ob.k))); } } None => { if o::tall(ob.k) > 0 { piles.insert((ob.x, ob.y), s.props.len()); } s.add_prop(ob.k, x, y, ob.rot); } },
             o::HOUSE..=o::PLAN => { let id = s.buildings.len() as u32 + 1; let b = s.map.raise(id, &ob); s.buildings.push(b); }
             o::BRIDGE => { let r = (ob.rot >> 14) as u8 % 2; let l = ob.v.clamp(1, 12) as i32 * 2 * M; let (dx, dy) = if r == 0 { (l, 0) } else { (0, l) }; let z = (s.z(x - dx, y - dy) + s.z(x + dx, y + dy)) / 2; s.bridges.push(Bridge { x: x / M * M, y: y / M * M, rot: r, z: z.max(WATER + 90), spans: vec![700; ob.v.clamp(1, 12) as usize], temp: false }); }
             o::CRATER => s.crater(x, y, cm(150 + ob.v as i32 * 10)), _ => {} } }
@@ -104,7 +115,7 @@ impl World {
     pub fn deck_at(&self, x: i32, y: i32) -> Option<(usize, usize)> { let c = self.cell(x, y)?; let b = self.deck[c]; if b == 0 { return None; } let br = &self.bridges[b as usize - 1]; let l = br.spans.len() as i32; let along = if br.rot == 0 { x - br.x } else { y - br.y }; let s = (along + l * 2 * M).div_euclid(4 * M); (s >= 0 && s < l && br.spans[s as usize] > 0).then(|| (b as usize - 1, s as usize)) }
     pub fn foot_z(&self, x: i32, y: i32) -> i32 { match self.deck_at(x, y) { Some((b, _)) => self.bridges[b].z + 25, None => self.z(x, y).max(WATER - 45) } }
     fn mark_prop(&mut self, i: usize) { let p = self.props[i].clone(); for t in [-M * 2 / 3, 0, M * 2 / 3] { let (dx, dy) = polar(p.rot, t); let k = if matches!(p.k, o::WIRE | o::SANDBAG | o::WALL | o::FENCE | o::LOGS | o::PLANKS) { 1 } else { 0 }; if let Some(c) = self.cell(p.x + dx * k, p.y + dy * k) { self.pcell[c] = if p.hp > 0 { i as u16 + 1 } else if self.pcell[c] == i as u16 + 1 { 0 } else { self.pcell[c] }; } } }
-    fn mark_building(&mut self, i: usize) { if let Some(p) = self.buildings[i].free.clone() { let down = self.buildings[i].down; for (x, y) in p.cells() { if let Some(c) = self.cell(x * M, y * M) { self.bcell[c] = i as u16 + 1; if down { self.cover[c] = 45; } } } return; } let (x, y, (hx, hy), down) = { let b = &self.buildings[i]; (b.x, b.y, b.half(), b.down) }; for cy in (y - hy).div_euclid(M)..(y + hy).div_euclid(M) { for cx in (x - hx).div_euclid(M)..(x + hx).div_euclid(M) { if cx >= 0 && cy >= 0 && cx < self.w && cy < self.h { let c = (cy * self.w + cx) as usize; self.bcell[c] = i as u16 + 1; if down { self.cover[c] = 45; } } } } }
+    fn mark_building(&mut self, i: usize) { let b = &self.buildings[i]; let down = b.down; for (x, y) in b.cells() { if let Some(c) = self.cell(x * M, y * M) { self.bcell[c] = i as u16 + 1; if down { self.cover[c] = 45; } } } }
     fn mark_bridge(&mut self, i: usize) { let b = self.bridges[i].clone(); let l = b.spans.len() as i32 * 2; let wd = if b.temp { 2 } else { 3 }; for a in -l..l { for t in -wd..wd { let (cx, cy) = if b.rot == 0 { (b.x / M + a, b.y / M + t) } else { (b.x / M + t, b.y / M + a) }; if cx >= 0 && cy >= 0 && cx < self.w && cy < self.h { self.deck[(cy * self.w + cx) as usize] = i as u16 + 1; } } } }
     pub fn renav(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
         let (x0, y0, x1, y1) = (x0.max(0), y0.max(0), x1.min(self.w - 1), y1.min(self.h - 1)); let w1 = self.w + 1;
@@ -113,7 +124,7 @@ impl World {
             if v[0] != BLOCK { if sl > 60 { for q in &mut v { *q += 3; } } if sl > 150 { v[1] = BLOCK; v[2] = BLOCK; v[3] = BLOCK; } if sl > 260 { v[0] = BLOCK; } }
             let mut put = |a: [u8; 4]| for i in 0..4 { if v[i] != BLOCK { v[i] = v[i].max(a[i]); } };
             if self.tcell[c] > 0 { put([7, 10, BLOCK, 10]); }
-            if self.pcell[c] > 0 { put(match self.props[self.pcell[c] as usize - 1].k { o::WIRE => [16, BLOCK, BLOCK, 7], o::SANDBAG => [8, 10, BLOCK, 8], o::WALL => [10, 10, BLOCK, 8], o::FENCE => [8, 8, 8, 5], o::HAY | o::CART | o::STALL => [8, 10, BLOCK, 7], o::LOGS | o::PLANKS | o::COAL | o::CASTINGS => [12, BLOCK, BLOCK, BLOCK], o::LAMP => [5, 6, 9, 6], _ => [6, 8, BLOCK, BLOCK] }); if matches!(self.props[self.pcell[c] as usize - 1].k, o::BOULDER | o::WHEEL..=33) { v = [BLOCK; 4]; } }
+            if self.pcell[c] > 0 { put(match self.props[self.pcell[c] as usize - 1].k { o::WIRE => [16, BLOCK, BLOCK, 7], o::SANDBAG => [8, 10, BLOCK, 8], o::WALL => [10, 10, BLOCK, 8], o::FENCE => [8, 8, 8, 5], o::HAY | o::CART | o::STALL => [8, 10, BLOCK, 7], o::LOGS | o::PLANKS | o::COAL | o::CASTINGS => [12, BLOCK, BLOCK, BLOCK], o::LAMP => [5, 6, 9, 6], _ => [6, 8, BLOCK, BLOCK] }); if matches!(self.props[self.pcell[c] as usize - 1].k, o::BOULDER | o::WHEEL..=33) { v = [BLOCK; 4]; } /* trop haut pour être enjambé ; un char l'abat jusqu'à CRUSH */ let h = self.props[self.pcell[c] as usize - 1].top(); if h > 150 { for i in 0..4 { v[i] = if i < 3 || h > CRUSH { BLOCK } else { v[i].max(12) }; } } }
             if self.deck_at(x * M + 512, y * M + 512).is_some() { v = [4; 4]; }
             if self.bcell[c] > 0 { let b = &self.buildings[self.bcell[c] as usize - 1]; v = if b.down { [9, BLOCK, BLOCK, 9] } else { [BLOCK; 4] }; }
             if x == 0 || y == 0 || x == self.w - 1 || y == self.h - 1 { v = [BLOCK; 4]; }
@@ -126,7 +137,7 @@ impl World {
     /// Les pieds dans l'eau : ni tir ni abri.
     fn wet(&self, x: i32, y: i32) -> bool { self.cell(x, y).is_some_and(|c| self.map.ground[c] == g::FORD) && self.deck_at(x, y).is_none() }
     fn renav_at(&mut self, x: i32, y: i32, r: i32) { self.renav((x - r) / M - 1, (y - r) / M - 1, (x + r) / M + 1, (y + r) / M + 1); }
-    fn add_prop(&mut self, k: u8, x: i32, y: i32, rot: u16) { self.props.push(Prop { k, x, y, rot, hp: match k { o::WIRE => 60, o::SANDBAG => 160, o::WALL => 180, o::FENCE | o::LAMP => 40, o::HAY | o::CART | o::STALL => 90, o::LOGS | o::PLANKS => 320, o::COAL | o::CASTINGS => 600, o::FUEL => 60, o::BOULDER => 900, 32 => 700, _ => 500 } }); }
+    fn add_prop(&mut self, k: u8, x: i32, y: i32, rot: u16) { self.props.push(Prop { k, x, y, rot, hp: toughness(k), up: vec![] }); }
     // ---------------------------------------------------------------- création
     fn deploy(&mut self, p: u8, s: &PSetup) {
         if self.setup.mode == DRILL { return; }
@@ -183,28 +194,30 @@ impl World {
     pub fn get(&self, id: u32) -> Option<&Unit> { self.units.get((id & 0xffff) as usize).filter(|u| u.alive && u.id == id) }
     fn get_mut(&mut self, id: u32) -> Option<&mut Unit> { self.units.get_mut((id & 0xffff) as usize).filter(|u| u.alive && u.id == id) }
     pub fn building(&self, id: u32) -> Option<&Building> { self.buildings.get(id.wrapping_sub(1) as usize) }
-    pub fn can_place(&self, def: u8, x: i32, y: i32, rot: u8, p: u8) -> bool {
-        let Some(d) = rules().buildings.get(def as usize) else { return false }; let b = Building::new(0, d.shape, x / M * M, y / M * M, rot % 4, d.len, d.floors, d.skin, d.roof); let (hx, hy) = b.half(); let (mut lo, mut hi) = (i32::MAX, i32::MIN);
-        for cy in (b.y - hy) / M - 2..(b.y + hy) / M + 2 { for cx in (b.x - hx) / M - 2..(b.x + hx) / M + 2 { if cx < 3 || cy < 3 || cx > self.w - 4 || cy > self.h - 4 { return false; } let c = (cy * self.w + cx) as usize; if self.bcell[c] > 0 || self.deck[c] > 0 || self.tcell[c] > 0 || matches!(self.map.ground[c], g::FORD | g::DEEP | g::ROCK | g::MARSH) { return false; } let z = self.height[(cy * (self.w + 1) + cx) as usize] as i32; lo = lo.min(z); hi = hi.max(z); } }
+    /// Bâtiment de `rules.buildings` prêt à poser : calé au mètre, sauf de biais.
+    fn draft(id: u32, def: u8, x: i32, y: i32, rot: u16) -> Option<Building> { let d = rules().buildings.get(def as usize)?; let at = |v: i32| if square(rot) { v / M * M } else { v }; Some(Building::new(id, d.shape, at(x), at(y), rot, d.len, d.floors, d.skin, d.roof)) }
+    pub fn can_place(&self, def: u8, x: i32, y: i32, rot: u16, p: u8) -> bool {
+        let Some(b) = Self::draft(0, def, x, y, rot).filter(|_| self.cell(x, y).is_some()) else { return false }; let (mut lo, mut hi) = (i32::MAX, i32::MIN);
+        for (cx, cy) in b.area().grow(2 * M).cells() { if cx < 3 || cy < 3 || cx > self.w - 4 || cy > self.h - 4 { return false; } let c = (cy * self.w + cx) as usize; if self.bcell[c] > 0 || self.deck[c] > 0 || self.tcell[c] > 0 || matches!(self.map.ground[c], g::FORD | g::DEEP | g::ROCK | g::MARSH) { return false; } let z = self.height[(cy * (self.w + 1) + cx) as usize] as i32; lo = lo.min(z); hi = hi.max(z); }
         hi - lo < 260 && (p == NONE || self.buildings.iter().any(|b| b.owner == p && !b.down && d2(b.x, b.y, x, y) < (45 * M as i64).pow(2)))
     }
     /// Même point, ou celui qui serre ce bâtiment contre ses voisins : `can_place` impose 2 m de passage.
-    pub fn snug(&self, def: u8, x: i32, y: i32, rot: u8, p: u8) -> (i32, i32) {
-        let Some(d) = rules().buildings.get(def as usize) else { return (x, y) }; let rect = |b: &Building| { let (a, c) = b.half(); [(b.x - a) / M, (b.y - c) / M, (b.x + a) / M, (b.y + c) / M] };
-        let near: Vec<_> = self.buildings.iter().map(|b| (rect(b), b.free.as_deref())).collect(); let to = |dx: i32, dy: i32| ((x / M + dx) * M + M / 2, (y / M + dy) * M + M / 2);
-        let (dx, dy) = snug(rect(&Building::new(0, d.shape, x / M * M, y / M * M, rot % 4, d.len, d.floors, d.skin, d.roof)), &near, 2, |a, b| { let q = to(a, b); self.can_place(def, q.0, q.1, rot, p) }); to(dx, dy)
+    pub fn snug(&self, def: u8, x: i32, y: i32, rot: u16, p: u8) -> (i32, i32) {
+        let Some(d) = Self::draft(0, def, x, y, rot) else { return (x, y) };
+        let near: Vec<_> = self.buildings.iter().map(|b| (b.area(), b.free.as_deref())).collect(); let to = |dx: i32, dy: i32| if square(rot) { (x / M * M + dx + M / 2, y / M * M + dy + M / 2) } else { (x + dx, y + dy) };
+        let (dx, dy) = snug(&d.area(), &near, 2, |a, b| { let q = to(a, b); self.can_place(def, q.0, q.1, rot, p) }); to(dx, dy)
     }
     /// Un obstacle se pose près de l'infanterie, ou dans la zone pendant le déploiement.
     pub fn can_defend(&self, x: i32, y: i32, p: u8) -> bool {
         let Some(c) = self.cell(x, y) else { return false }; let near = || self.units.iter().any(|u| u.alive && u.owner == p && unit(u.kind).class.foot() && d2(u.x, u.y, x, y) < (25 * M as i64).pow(2));
         self.bcell[c] == 0 && self.pcell[c] == 0 && self.deck[c] == 0 && self.map.ground[c] != g::DEEP && self.props.len() < 60000 && if self.begun == 0 { self.zone(p, x, y) == (x, y) } else { near() }
     }
-    fn place(&mut self, def: u8, x: i32, y: i32, rot: u8, p: u8, done: bool) -> bool {
+    fn place(&mut self, def: u8, x: i32, y: i32, rot: u16, p: u8, done: bool) -> bool {
         let (mut x, mut y) = (x, y); if done { 'f: for r in 0..14 { for a in 0..16u16 { let (dx, dy) = polar(a * 4096, r * 3 * M); if self.can_place(def, x + dx, y + dy, rot, NONE) { x += dx; y += dy; break 'f; } } } } else if !self.can_place(def, x, y, rot, p) { return false; }
-        let d = &rules().buildings[def as usize]; let id = self.buildings.len() as u32 + 1; let mut b = Building::new(id, d.shape, x / M * M, y / M * M, rot % 4, d.len, d.floors, d.skin, d.roof); b.def = def; b.owner = p; b.need = d.time; b.done = if done { d.time } else { 0 };
-        let (hx, hy) = b.half(); let z = self.z(b.x, b.y) as i16; for vy in (b.y - hy) / M - 1..=(b.y + hy) / M + 1 { for vx in (b.x - hx) / M - 1..=(b.x + hx) / M + 1 { if vx >= 0 && vy >= 0 && vx <= self.w && vy <= self.h { self.height[(vy * (self.w + 1) + vx) as usize] = z; } } }
+        let id = self.buildings.len() as u32 + 1; let (d, Some(mut b)) = (&rules().buildings[def as usize], Self::draft(id, def, x, y, rot)) else { return false }; b.def = def; b.owner = p; b.need = d.time; b.done = if done { d.time } else { 0 };
+        let (q, (hx, hy)) = (b.area(), b.half()); let z = self.z(b.x, b.y) as i16; let (a, f) = (q.grow(M * 3 / 2), q.foot()); for vy in f[1] - 2..=f[3] + 2 { for vx in f[0] - 2..=f[2] + 2 { if vx >= 0 && vy >= 0 && vx <= self.w && vy <= self.h && a.has(vx * M, vy * M) { self.height[(vy * (self.w + 1) + vx) as usize] = z; } } }
         let (bx, by, r) = (b.x, b.y, hx.max(hy)); self.buildings.push(b); let i = self.buildings.len() - 1; self.mark_building(i); self.renav_at(bx, by, r + M);
-        for j in 0..self.units.len() { let u = &self.units[j]; if u.alive && (u.x - bx).abs() < hx && (u.y - by).abs() < hy { let p = self.nav.snap(ci(unit(u.kind).class), u.x, u.y); let u = &mut self.units[j]; u.x = p.0; u.y = p.1; } }
+        for j in 0..self.units.len() { let u = &self.units[j]; if u.alive && q.has(u.x, u.y) { let p = self.nav.snap(ci(unit(u.kind).class), u.x, u.y); let u = &mut self.units[j]; u.x = p.0; u.y = p.1; } }
         self.ev.push(Ev::Built { b: id }); true
     }
     // ---------------------------------------------------------------- ordres
@@ -326,9 +339,11 @@ impl World {
     pub fn los(&self, ax: i32, ay: i32, az: i32, bx: i32, by: i32, bz: i32, skip: [u32; 2]) -> bool {
         let n = dist(ax, ay, bx, by) / M; if n <= 1 { return true; } let gw = self.w / 4 + 1; let (mut at, mut wood) = (ay / G * gw + ax / G, 0); let last = by / G * gw + bx / G;
         for s in &self.smokes { let l = (bx - ax) as i64 * (bx - ax) as i64 + (by - ay) as i64 * (by - ay) as i64; let t = (((s.x - ax) as i64 * (bx - ax) as i64 + (s.y - ay) as i64 * (by - ay) as i64) * 1024 / l.max(1)).clamp(0, 1024); if n > 6 && d2(ax + ((bx - ax) as i64 * t / 1024) as i32, ay + ((by - ay) as i64 * t / 1024) as i32, s.x, s.y) < (PUFF as i64 * 4 / 5).pow(2) && az + ((bz - az) as i64 * t / 1024) as i32 <= self.z(s.x, s.y) + 700 { return false; } }
-        for i in 1..n { let x = ax + ((bx - ax) as i64 * i as i64 / n as i64) as i32; let y = ay + ((by - ay) as i64 * i as i64 / n as i64) as i32; let z = az + (bz - az) * i / n; let Some(c) = self.cell(x, y) else { return false }; let q = y / G * gw + x / G; if q != at { at = q; let k = self.block[q as usize]; if q != last && k.3 > 0 && z < k.0 as i32 + 600 { wood += k.3 as i32; if wood > WOOD { return false; } } } let b = self.bcell[c]; if b > 0 && !skip.contains(&(b as u32)) { let bl = &self.buildings[b as usize - 1]; if !bl.down && z < self.bz(bl) + bl.height_cm() { return false; } } if i > 1 && z < self.height[c + (y.div_euclid(M)) as usize] as i32 - 30 { return false; } }
+        for i in 1..n { let x = ax + ((bx - ax) as i64 * i as i64 / n as i64) as i32; let y = ay + ((by - ay) as i64 * i as i64 / n as i64) as i32; let z = az + (bz - az) * i / n; let Some(c) = self.cell(x, y) else { return false }; let q = y / G * gw + x / G; if q != at { at = q; let k = self.block[q as usize]; if q != last && k.3 > 0 && z < k.0 as i32 + 600 { wood += k.3 as i32; if wood > WOOD { return false; } } } let b = self.bcell[c]; if b > 0 && !skip.contains(&(b as u32)) { let bl = &self.buildings[b as usize - 1]; if !bl.down && z < self.bz(bl) + bl.height_cm() { return false; } } if self.screened(c, x, y, z) { return false; } if i > 1 && z < self.height[c + (y.div_euclid(M)) as usize] as i32 - 30 { return false; } }
         true
     }
+    /// Un empilement passe-t-il devant ce point, à l'altitude `z` ?
+    fn screened(&self, c: usize, x: i32, y: i32, z: i32) -> bool { let p = self.pcell[c]; p > 0 && { let h = self.props[p as usize - 1].screen(); h > 0 && z < self.z(x, y) + h } }
     /// Un homme posté ne tire, et n'est visé, que devant sa façade.
     fn faces(&self, u: &Unit, x: i32, y: i32) -> bool { u.in_b == 0 || u.post > 0 && adiff(self.buildings[u.in_b as usize - 1].post_dir(u.post as usize - 1), heading(x - u.x, y - u.y)) < 13800 }
     pub fn sees(&self, u: &Unit, t: &Unit) -> bool { u.in_b != 0 && u.in_b == t.in_b || self.faces(u, t.x, t.y) && self.faces(t, u.x, u.y) && self.los(u.x, u.y, self.eye(u), t.x, t.y, self.eye(t), [u.in_b, t.in_b]) }
@@ -507,14 +522,14 @@ impl World {
         let n = ((len + 6) / 4).max(1); let l = n * 2 * M; let (dx, dy) = if r == 0 { (l, 0) } else { (0, l) }; let z = ((self.z(x - dx, y - dy) + self.z(x + dx, y + dy)) / 2).max(WATER + 70); self.bridges.push(Bridge { x: x / M * M, y: y / M * M, rot: r, z, spans: vec![420; n as usize], temp: true }); let i = self.bridges.len() - 1; self.mark_bridge(i); self.renav_at(x, y, l + 3 * M); u.mines = 99; self.ev.push(Ev::Obj { k: 2 }); true
     }
     fn crush(&mut self, u: &Unit) {
-        for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { let (x, y) = (u.x + dx * M, u.y + dy * M); let Some(c) = self.cell(x, y) else { continue }; if self.tcell[c] > 0 { let i = self.tcell[c] as usize - 1; self.fell(i, u.dir); } if self.pcell[c] > 0 && self.props[self.pcell[c] as usize - 1].k != o::HEDGEHOG { let i = self.pcell[c] as usize - 1; self.kill_prop(i); } }
+        for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { let (x, y) = (u.x + dx * M, u.y + dy * M); let Some(c) = self.cell(x, y) else { continue }; if self.tcell[c] > 0 { let i = self.tcell[c] as usize - 1; self.fell(i, u.dir); } if self.pcell[c] > 0 && self.props[self.pcell[c] as usize - 1].k != o::HEDGEHOG && self.props[self.pcell[c] as usize - 1].top() <= CRUSH { let i = self.pcell[c] as usize - 1; self.kill_prop(i); } }
     }
     fn fell(&mut self, i: usize, dir: u16) { if self.trees[i].hp <= 0 { return; } let t = &mut self.trees[i]; t.hp = 0; t.fall = dir; t.down = self.tick; let (x, y) = (t.x, t.y); if let Some(c) = self.cell(x, y) { self.tcell[c] = 0; } self.renav_at(x, y, 0); self.ev.push(Ev::TreeFall { i: i as u32 }); }
-    fn kill_prop(&mut self, i: usize) { if self.props[i].hp <= 0 { return; } self.props[i].hp = 0; self.mark_prop(i); let (x, y, k) = (self.props[i].x, self.props[i].y, self.props[i].k); self.renav_at(x, y, M); self.ev.push(Ev::Prop { i: i as u32 }); if k == o::FUEL { let z = self.foot_z(x, y) + 50; self.explode(x, y, z, cm(480), 210, 70, NONE, 4); } }
+    fn kill_prop(&mut self, i: usize) { if self.props[i].hp <= 0 { return; } let p = &mut self.props[i]; p.hp = 0; for c in &mut p.up { c.1 = 0; } self.mark_prop(i); let (x, y, k) = (self.props[i].x, self.props[i].y, self.props[i].k); self.renav_at(x, y, M); self.ev.push(Ev::Prop { i: i as u32 }); if k == o::FUEL { let z = self.foot_z(x, y) + 50; self.explode(x, y, z, cm(480), 210, 70, NONE, 4); } }
     // ---------------------------------------------------------------- destruction
     fn tick_shells(&mut self) {
         let mut l = std::mem::take(&mut self.shells); let mut boom = vec![];
-        l.retain_mut(|s| { s.t += 1; if !s.arc && s.t < s.n { let x = s.x + ((s.tx - s.x) as i64 * s.t as i64 / s.n as i64) as i32; let y = s.y + ((s.ty - s.y) as i64 * s.t as i64 / s.n as i64) as i32; let z = s.z + (s.tz - s.z) * s.t as i32 / s.n as i32; if s.t > 1 { if let Some(c) = self.cell(x, y) { let b = self.bcell[c]; if b > 0 && self.cell(s.tx, s.ty).is_none_or(|q| self.bcell[q] != b) { let bl = &self.buildings[b as usize - 1]; if !bl.down && z < self.bz(bl) + bl.floors as i32 * bl.fh() { boom.push((x, y, z, s.clone())); return false; } } } } } if s.t >= s.n { let (x, y, z) = match self.get(s.id).filter(|t| t.in_b == 0 && d2(t.x, t.y, s.tx, s.ty) < (cm(unit(t.kind).radius) as i64).pow(2)) { Some(t) => (t.x, t.y, s.tz), None => (s.tx, s.ty, s.tz) }; boom.push((x, y, z, s.clone())); return false; } true });
+        l.retain_mut(|s| { s.t += 1; if !s.arc && s.t < s.n { let x = s.x + ((s.tx - s.x) as i64 * s.t as i64 / s.n as i64) as i32; let y = s.y + ((s.ty - s.y) as i64 * s.t as i64 / s.n as i64) as i32; let z = s.z + (s.tz - s.z) * s.t as i32 / s.n as i32; if s.t > 1 { if let Some(c) = self.cell(x, y) { if self.screened(c, x, y, z) { boom.push((x, y, z, s.clone())); return false; } let b = self.bcell[c]; if b > 0 && self.cell(s.tx, s.ty).is_none_or(|q| self.bcell[q] != b) { let bl = &self.buildings[b as usize - 1]; if !bl.down && z < self.bz(bl) + bl.floors as i32 * bl.fh() { boom.push((x, y, z, s.clone())); return false; } } } } } if s.t >= s.n { let (x, y, z) = match self.get(s.id).filter(|t| t.in_b == 0 && d2(t.x, t.y, s.tx, s.ty) < (cm(unit(t.kind).radius) as i64).pow(2)) { Some(t) => (t.x, t.y, s.tz), None => (s.tx, s.ty, s.tz) }; boom.push((x, y, z, s.clone())); return false; } true });
         self.shells = l; for (x, y, z, s) in boom { if s.smoke { self.smokes.push(Smoke { x, y, end: self.tick + 560 }); self.ev.push(Ev::Smoke { x, y }); continue; } self.explode(x, y, z, s.splash, s.dmg, s.pen, s.owner, if s.arc { 0 } else { 1 }); }
     }
     /// Indices + 1 distincts, croissants, d'une grille d'occupation autour d'un point.
@@ -524,7 +539,12 @@ impl World {
         self.near(x, y, r + 2 * M, |_, u, d| { let def = unit(u.kind); let dz = self.eye(u) - 100 - z; let mut l = (isqrt(d) as i32 - cm(def.radius)).max(0); if u.in_b != 0 { l = isqrt((l as i64).pow(2) + (cm(dz) as i64).pow(2)) as i32; } else if dz.abs() > 350 { return; } if l >= r { return; } let walled = u.in_b == 0 && self.walled(x, y, u.x, u.y); let mut v = if def.class.foot() { dmg.min(190 + kind as i32 / 2 * 160) } else { dmg } * (r - l / 2) / r; if def.armor > pen { v = v * pen / def.armor / 3; } else if def.class.vehicle() && l > M / 2 { v /= 3; } let c = self.cover_of(u); v = v * if def.class.foot() { if kind == 2 { 100 - c / 2 } else { 36 - c * 3 / 10 } } else { 100 - c / 2 } / 100; if walled { v = v * 35 / 100; } h.push((u.id, v, 60, owner, true)); }); self.hits.extend(h);
         let rm = r + M;
         for i in self.around(&self.tcell, x, y, rm) { let t = &mut self.trees[i]; let l = dist(t.x, t.y, x, y); if t.hp > 0 && l < r { t.hp -= (dmg * (r - l) / r) as i16; if t.hp <= 0 { t.hp = 1; let d = heading(t.x - x, t.y - y); self.fell(i, d); } } }
-        for i in self.around(&self.pcell, x, y, rm) { let p = &self.props[i]; let l = dist(p.x, p.y, x, y); if p.hp > 0 && l < r { let dv = (dmg * (r - l * 2 / 3) / r) as i16; if p.hp <= dv { self.kill_prop(i); } else { self.props[i].hp -= dv; } } }
+        for i in self.around(&self.pcell, x, y, rm) { let p = &self.props[i]; let l = dist(p.x, p.y, x, y); if p.hp <= 0 || l >= r { continue; } let dv = |l: i32| if l < r { (dmg * (r - l * 2 / 3) / r) as i16 } else { 0 };
+            // empilement : chaque assise selon son éloignement ; ce qui se trouve au-dessus d'une assise détruite tombe avec elle
+            let (n, mut h) = (p.rows().count(), self.z(p.x, p.y)); let mut far = |k: u8| { let t = o::tall(k); h += t; isqrt((l as i64).pow(2) + (cm(h - t / 2 - z) as i64).pow(2)) as i32 }; let v = dv(if n > 0 { far(p.k) } else { l }); if p.hp <= v { self.kill_prop(i); continue; }
+            let p = &mut self.props[i]; p.hp -= v; let mut cut = false;
+            for c in &mut p.up[..n] { c.1 -= dv(far(c.0)); cut |= c.1 <= 0; if cut { c.1 = 0; } }
+            if cut { let (x, y) = (p.x, p.y); self.renav_at(x, y, M); self.ev.push(Ev::Prop { i: i as u32 }); } }
         for b in self.around(&self.bcell, x, y, r + 2 * M) { let bl = &self.buildings[b]; let bz = self.bz(bl); let l: Vec<(usize, i32)> = (0..bl.elems.len()).filter(|&i| bl.elems[i].st < 2).filter_map(|i| { let p = bl.elem_pos(i); let dz = (p.2 + bz - z) as i64 * M as i64 / 100; let d = isqrt(d2(p.0, p.1, x, y) + dz * dz) as i32; let rr = r + cm(80); (d < rr).then(|| (i, dmg * (rr - d) / rr * pen.min(100) / 60)) }).collect(); let id = b as u32 + 1; if !l.is_empty() { let heat = match kind { 2 => 20, 4 => 40, 5 => 0, _ => 3 } * if crate::catalog::family(bl.skin) == "wood" { 3 } else { 1 }; for (i, v) in l { self.damage_elem(id, i, v, owner); } if self.rng.pct(heat) { self.ignite(id); } self.settle(id, owner); } }
         for b in 0..self.bridges.len() { let br = self.bridges[b].clone(); for s in 0..br.spans.len() { if br.spans[s] <= 0 { continue; } let a = (s as i32 * 4 + 2) * M - br.spans.len() as i32 * 2 * M; let (sx, sy) = if br.rot == 0 { (br.x + a, br.y) } else { (br.x, br.y + a) }; let l = dist(sx, sy, x, y); if l < r + 2 * M { self.bridges[b].spans[s] -= (dmg * (r + 2 * M - l) / (r + 2 * M) * pen.min(100) / 100) as i16; if self.bridges[b].spans[s] <= 0 { self.ev.push(Ev::Span { b: b as u16, s: s as u8 }); self.renav_at(sx, sy, 5 * M); let mut dead = vec![]; self.near(sx, sy, 3 * M, |_, u, _| if u.in_b == 0 && self.cell(u.x, u.y).is_some_and(|c| self.map.ground[c] == g::DEEP) && self.deck_at(u.x, u.y).is_none() { dead.push((u.id, 9999, 0, owner, true)); }); self.hits.extend(dead); } } } }
         if r >= cm(250) && self.deck_at(x, y).is_none() && self.cell(x, y).is_some_and(|c| self.bcell[c] == 0 && !matches!(self.map.ground[c], g::DEEP | g::FORD | g::ROCK)) && z - self.z(x, y) < 120 { self.crater(x, y, r * 2 / 3); self.renav_at(x, y, r); }
@@ -549,7 +569,7 @@ impl World {
     /// Une tour, une cheminée ou un immeuble étroit écrase ce qui se trouve sur sa ligne de chute.
     fn tick_falls(&mut self) {
         let t = self.tick; let (now, l): (Vec<Fall>, Vec<Fall>) = std::mem::take(&mut self.falls).into_iter().partition(|f| f.at <= t); self.falls = l;
-        for f in now { let b = &self.buildings[f.b as usize - 1]; let (bx, by, dir, len) = (b.x, b.y, b.lean, cm(b.height_cm())); let mut r = b.half().0.min(b.half().1) + M;
+        for f in now { let b = &self.buildings[f.b as usize - 1]; let (bx, by, dir, len) = (b.x, b.y, b.lean, cm(b.height_cm())); let mut r = b.len.min(b.dep) as i32 * M + M;
             while r < len { let (dx, dy) = polar(dir, r); r += 2 * M; let (x, y) = (bx + dx, by + dy); if self.cell(x, y).is_none() { break; } let z = self.foot_z(x, y) + 40; let mut l = vec![]; self.near(x, y, 3 * M / 2, |_, u, _| if u.in_b == 0 { l.push((u.id, if unit(u.kind).class.vehicle() { 220 } else { 600 }, 100, f.owner, true)); }); self.hits.extend(l); self.explode(x, y, z, cm(230), 260, 55, f.owner, 5); } self.ev.push(Ev::Elem { b: f.b, e: 0, dead: false }); }
     }
     fn crater(&mut self, x: i32, y: i32, r: i32) {
@@ -562,10 +582,10 @@ impl World {
         let i = b as usize - 1; let was = self.buildings[i].down; let f = self.buildings[i].settle(); for e in &f { self.ev.push(Ev::Elem { b, e: *e as u16, dead: true }); }
         if self.buildings[i].down && !was { let ins = std::mem::take(&mut self.buildings[i].inside); for u in ins { let v = self.rng.range(110, 520); self.buildings[i].inside.push(u); self.leave_force(u, i); self.hits.push((u, v, 100, p, true)); } self.buildings[i].queue.clear(); self.mark_building(i); let (x, y, (hx, hy)) = (self.buildings[i].x, self.buildings[i].y, self.buildings[i].half()); self.renav_at(x, y, hx.max(hy)); if let Some(q) = self.players.get_mut(p as usize) { q.razed += 1; }
             // gravats projetés sur les abords
-            let q = &self.buildings[i]; if q.wreck == ruin::TOPPLE { self.falls.push(Fall { b, at: self.tick + q.topple(), owner: p }); } let side = (q.wreck == ruin::SPREAD).then_some(q.lean); let mut l = vec![]; self.near(x, y, hx.max(hy) * 3 / 2 + 3 * M, |_, u, _| { let (dx, dy) = (u.x - x, u.y - y); if u.in_b == 0 && dx.abs() < hx + 5 * M / 2 && dy.abs() < hy + 5 * M / 2 { l.push((u.id, side.is_some_and(|s| adiff(s, heading(dx, dy)) < 9000))); } }); for (u, hard) in l { let v = self.rng.range(30, 130) * if hard { 2 } else { 1 }; self.hits.push((u, v, 70, p, true)); }
+            let q = &self.buildings[i]; if q.wreck == ruin::TOPPLE { self.falls.push(Fall { b, at: self.tick + q.topple(), owner: p }); } let side = (q.wreck == ruin::SPREAD).then_some(q.lean); let edge = q.area().grow(5 * M / 2); let mut l = vec![]; self.near(x, y, hx.max(hy) * 3 / 2 + 3 * M, |_, u, _| { let (dx, dy) = (u.x - x, u.y - y); if u.in_b == 0 && edge.has(u.x, u.y) { l.push((u.id, side.is_some_and(|s| adiff(s, heading(dx, dy)) < 9000))); } }); for (u, hard) in l { let v = self.rng.range(30, 130) * if hard { 2 } else { 1 }; self.hits.push((u, v, 70, p, true)); }
             self.ev.push(Ev::Collapse { b }); } else if !was { self.fallout(b, p); }
     }
-    fn leave_force(&mut self, id: u32, b: usize) { let q = &self.buildings[b]; let at = q.free.is_some().then(|| { let i = self.rng.below(q.elems.len() as i32) as usize; q.elem_pos(i) }); let (x, y, (hx, hy)) = (self.buildings[b].x, self.buildings[b].y, self.buildings[b].half()); self.buildings[b].inside.retain(|&u| u != id); let (a, c) = (self.rng.range(-hx, hx), self.rng.range(-hy, hy)); let (x, y) = at.map_or((x + a, y + c), |p| (p.0, p.1)); if let Some(u) = self.get_mut(id) { u.in_b = 0; u.post = 0; u.x = x; u.y = y; u.px = u.x; u.py = u.y; } }
+    fn leave_force(&mut self, id: u32, b: usize) { let q = &self.buildings[b]; let at = q.free.is_some().then(|| { let i = self.rng.below(q.elems.len() as i32) as usize; q.elem_pos(i) }); self.buildings[b].inside.retain(|&u| u != id); let q = self.buildings[b].area(); let (a, c) = (self.rng.range(-q.hx, q.hx), self.rng.range(-q.hy, q.hy)); let (x, y) = at.map_or_else(|| self.buildings[b].to_world(a, c), |p| (p.0, p.1)); if let Some(u) = self.get_mut(id) { u.in_b = 0; u.post = 0; u.x = x; u.y = y; u.px = u.x; u.py = u.y; } }
     /// Position d'un avion : il passe sur l'objectif au tic `at`.
     pub fn plane(&self, s: &Strike) -> (i32, i32) { let t = self.tick as i32 - s.at as i32; let (dx, dy) = polar(s.dir, FLY * t - 20 * M); (s.x + dx, s.y + dy) }
     fn tick_strikes(&mut self) {
@@ -625,6 +645,6 @@ impl World {
         let (w, h, np) = (self.w, self.h, self.players.len()); let c = (w.max(0) * h.max(0)) as usize; let own = |o: u8| o == NONE || (o as usize) < np; let at = |x: i32, y: i32| x >= 0 && y >= 0 && x < w * M && y < h * M;
         (64..=768).contains(&w) && (64..=768).contains(&h) && self.map.w == w && self.map.h == h && MapData::from_bytes(&self.map.to_bytes()).is_some() && self.height.len() == self.map.height.len() && self.cover.len() == c && self.vis.len() == 8 && self.vis.iter().all(|v| v.len() == ((w / 4 + 1) * (h / 4 + 1)) as usize) && np <= 8 && self.setup.players.len() == np
             && self.units.len() < 65536 && self.units.iter().all(|u| !u.alive || (u.kind as usize) < k::N && (u.owner as usize) < np && at(u.x, u.y) && u.in_b as usize <= self.buildings.len() && (u.in_b == 0 || u.post as usize <= self.buildings[u.in_b as usize - 1].elems.len())) && self.free.iter().all(|f| (*f as usize) < self.units.len())
-            && self.buildings.len() < 65535 && self.buildings.iter().enumerate().all(|(i, b)| b.id as usize == i + 1 && own(b.owner) && b.rot < 4 && (b.free.as_ref().map_or(b.shape != 12 && b.len <= LEN && b.floors <= FLOORS, |p| b.shape == 12 && p.sane() && b.held.len() == b.elems.len() && (b.face.is_empty() || b.face.len() <= b.elems.len()) && b.elems.iter().all(|e| (e.side as usize) < b.dirs.len().max(2)))) && (b.coat.is_empty() || b.coat.len() == b.elems.len()) && b.signs.iter().all(|s| signed(s.2)) && b.plan as usize <= catalog().len() && b.elems.iter().all(|e| e.f <= 40) && (b.def == 255 || (b.def as usize) < rules().buildings.len()) && b.queue.iter().all(|k| (*k as usize) < k::N)) && self.trees.len() < 65535 && self.props.len() < 65535 && self.bridges.len() < 65535 && self.zones.iter().all(|z| own(z.owner)) && self.charges.iter().all(|c| c.b as usize <= self.buildings.len() && own(c.owner)) && self.mines.iter().all(|m| own(m.owner)) && self.falls.iter().all(|f| f.b > 0 && f.b as usize <= self.buildings.len() && own(f.owner))
+            && self.buildings.len() < 65535 && self.buildings.iter().enumerate().all(|(i, b)| b.id as usize == i + 1 && own(b.owner) && (b.free.as_ref().map_or(b.shape != 12 && b.len <= LEN && b.floors <= FLOORS, |p| b.shape == 12 && p.sane() && b.held.len() == b.elems.len() && (b.face.is_empty() || b.face.len() <= b.elems.len()) && b.elems.iter().all(|e| (e.side as usize) < b.dirs.len().max(2)))) && (b.coat.is_empty() || b.coat.len() == b.elems.len()) && b.signs.iter().all(|s| signed(s.2)) && b.plan as usize <= catalog().len() && b.elems.iter().all(|e| e.f <= 40) && (b.def == 255 || (b.def as usize) < rules().buildings.len()) && b.queue.iter().all(|k| (*k as usize) < k::N)) && self.trees.len() < 65535 && self.props.len() < 65535 && self.props.iter().all(|p| p.up.len() < o::ROWS) && self.bridges.len() < 65535 && self.zones.iter().all(|z| own(z.owner)) && self.charges.iter().all(|c| c.b as usize <= self.buildings.len() && own(c.owner)) && self.mines.iter().all(|m| own(m.owner)) && self.falls.iter().all(|f| f.b > 0 && f.b as usize <= self.buildings.len() && own(f.owner))
     }
 }

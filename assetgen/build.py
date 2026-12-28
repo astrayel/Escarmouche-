@@ -2,7 +2,7 @@
 import sys, traceback
 from multiprocessing import Pool
 def jobs():
-    import units, armes, world, decor, ouvrages, ville, basilique, immeuble; return {**units.JOBS, **armes.JOBS, **world.JOBS, **decor.JOBS, **ouvrages.JOBS, **ville.JOBS, **basilique.JOBS, **immeuble.JOBS}
+    import units, armes, world, decor, ouvrages, ville, basilique, immeuble, eglise; return {**units.JOBS, **armes.JOBS, **world.JOBS, **decor.JOBS, **ouvrages.JOBS, **ville.JOBS, **basilique.JOBS, **immeuble.JOBS, **eglise.JOBS}
 def go(n):
     j = jobs()[n]
     try: j[0](n, *j[1:]); return None

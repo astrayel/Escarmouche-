@@ -105,16 +105,6 @@ def roof(name, mat, st, k):
 @modular()
 def slab(name, st, k):
     S = Sculpt((-1.3,-.35,-3.05), (1.3,.15,3.05), .024); C = blasts((.5,0,1.1,1.15)) if st else None; S.cut = None if C is None else (lambda x, y, z: C(x, y, z)+.25*(np.floor(x/.7)%2)); [S.box((x,-.13,0), (.07,.1,2.95), 'beam', r=.01) for x in (-.667,0,.667)]; S.cut = C; [S.box((0,0,z), (1.3,.03,.105), 'plank', r=.008) for z in np.arange(-2.85,2.9,.22)]; S.cut = None; S.bake(name, W, post=scorch(C) if C else None, clip={0:(-1,1)}, tris=(500, 80), size=512)
-def spire(name, st):
-    S = Sculpt((-2.5,-.4,-2.5), (2.5,5.9,2.5), .036); C = blasts((1.2,1.5,1.2,1.2)) if st else None; S.cut = C; S.box((0,-.05,0), (2.14,.12,2.14), 'stone2', r=.04)
-    S.put(lambda x, y, z: np.maximum(np.maximum(np.abs(x), np.abs(z))*.885+y*.46-2.02, -(np.maximum(np.abs(x), np.abs(z))*.885+y*.46-1.8)), (-2.25,0,-2.25), (2.25,4.3,2.25), 'slate2')
-    for q in range(4):
-        with S.at((0,0,0), 0, q*np.pi/2):
-            for r in range(12):
-                hw = 2.25*(1-r/12); n = max(1, int(hw*2/.32))
-                for i in range(n):
-                    x = -hw+(i+.5)*2*hw/n; ok_(C, *S.w((x,.15+r*.36,hw))) and S.box((x,.18+r*.36,hw-.05), (hw/n*.95,.24,.025), ['slate','slate2'][(i*7+r*3)%3 == 0], r=.01, rot=(-.5,0,0), mg=.03)
-    S.cut = None; S.cyl((0,4.3,0), (0,4.7,0), .1, 'zinc'); S.box((0,5.15,0), (.035,.5,.035), 'dark'); S.box((0,5.25,0), (.24,.035,.035), 'dark'); S.bake(name, W, wash=(.06,.2), post=scorch(C) if C else None, zen=.12, tris=(2600, 500), size=1024)
 def chimney(name, fam):
     m, d = paroi(fam)
     if fam == 'iron': S = Sculpt((-.45,-1.6,-.45), (.45,2.3,.45), .02); S.cyl((0,-1.5,0), (0,1.75,0), .15, m, rd=.01); [S.tor((0,y,0), .155, .02, 'iron') for y in (-.6,.3,1.2)]; [S.cap((np.sin(a)*.13,1.7,np.cos(a)*.13), (np.sin(a)*.15,1.95,np.cos(a)*.15), .014, 'iron') for a in np.arange(3)*2.09]; S.cyl((0,1.92,0), (0,2.12,0), .26, m, r2=.03, rd=.01); S.bake(name, W, tris=(420, 90), size=256); return
@@ -249,7 +239,7 @@ def tuft(name, sd, n, hgt, spread, w):
     """Touffe d'herbe : lames triangulaires, couleur modulée par le terrain."""
     g = np.random.default_rng(sd); a = g.uniform(0, 6.283, n); q = spread*np.sqrt(g.random(n)); b = np.stack([np.cos(a)*q, 0*a-.02, np.sin(a)*q], 1); hh = hgt*g.uniform(.5,1.2,n); ln = np.stack([np.cos(a), 0*a, np.sin(a)], 1)*(hh*g.uniform(.15,.6,n))[:,None]; t = g.uniform(0, 6.283, n); s = np.stack([np.cos(t), 0*t, np.sin(t)], 1)*w; up = np.outer(hh, (0,1,0))
     P = np.stack([b-s, b+s, b+ln+up], 1).reshape(-1,3); N = np.tile(A((0,1,0.)), (n*3,1))+np.repeat(ln, 3, 0); N /= np.linalg.norm(N, axis=1, keepdims=True); c = np.tile(A([.55,.55,1.])[:,None]*np.ones(3), (n,1))*np.repeat(g.uniform(.8,1.,n), 3)[:,None]; i = np.arange(n)[:,None]*3; write(name, [(P, N, np.tile(A([(0,0),(1,0),(.5,1)]), (n,1)), np.concatenate([c, c[:,:1]*0+1], 1), np.zeros((n*3,3)), i+A([(0,1,2)]))], 0)
-JOBS = {'plinth':(plinth,0), 'corner_stone':(corner,'stone2'), 'corner_beam':(corner,'beam'), 'spire0':(spire,0), 'spire1':(spire,1), 'slab0':(slab,0,0), 'slab1':(slab,1,0), **{f'chimney_{f}':(chimney,f) for f in ('brick','stone','plaster','iron')},
+JOBS = {'plinth':(plinth,0), 'corner_stone':(corner,'stone2'), 'corner_beam':(corner,'beam'), 'slab0':(slab,0,0), 'slab1':(slab,1,0), **{f'chimney_{f}':(chimney,f) for f in ('brick','stone','plaster','iron')},
   'span0':(span,0,0), 'span1':(span,1,0), 'span2':(span,2,0), 'span_t':(tspan,0), 'wire':(wire,), 'hedgehog':(hedgehog,), 'crates':(crates,), 'barrels':(barrels,), 'pole':(pole,), 'mine':(small,'mine'), 'grenade':(small,'grenade'), 'bomb':(small,'bomb'), 'plane':(plane,), 'stump':(stump,),
   'tree0':(tree,3,7,'rond'), 'tree1':(tree,11,6.2,'rond'), 'tree2':(tree,5,9.5,'fuseau'), 'tree3':(tree,7,8.5,'conifere'), 'tree4':(tree,9,6.5,'mort'), 'grass0':(tuft,1,26,.3,.34,.016), 'grass1':(tuft,2,18,.55,.25,.02), 'grass2':(tuft,3,34,.2,.42,.014)}
 def variants(jobs, n, count, f, *a):
