@@ -1,7 +1,7 @@
 //! Particules : fumées, explosions, éclats, traçantes. Calcul CPU, une seule passe de rendu triée.
 use crate::scene::*;
 use godot::prelude::*;
-use sim::{fx::Rng, rules::unit};
+use sim::{catalog::family, fx::Rng, rules::unit};
 /// Texture : 0 fumée (4x4), 1 explosion animée (8x8), 2 halo additif, 3 trait additif.
 #[derive(Clone, Copy, Default)]
 struct P { p: [f32; 3], v: [f32; 3], age: f32, life: f32, s: [f32; 2], tex: u8, col: [f32; 3], a: f32, rot: f32, spin: f32, g: f32, drag: f32, fr: f32, delay: f32 }
@@ -24,10 +24,10 @@ impl Fx {
     /// Choc d'une pièce de bâtiment, ou d'un corps (`skin` 255), contre le sol.
     pub fn thud(&mut self, sc: &Scene, p: [f32; 3], skin: u8, k: f32) {
         if skin != 255 { let b = sc.names.get("chunk_b").copied(); for _ in 0..self.n(9.0 * k) { let o = [p[0] + self.f(-0.9, 0.9), p[1] + self.f(0.1, 0.8), p[2] + self.f(-0.9, 0.9)]; let c = self.stuff(skin); self.chunk(b, o, 0.1, 5.5 * k.max(0.5), 1.3, f32::NAN, c); } }
-        for _ in 0..self.n(4.0 * k) { let (a, s) = (self.f(0.0, 6.28), self.f(0.8, 3.0)); let (l, z) = (self.f(1.2, 2.8), self.f(1.4, 2.8) * k.max(0.4)); self.smoke([p[0], p[1] + 0.3, p[2]], [a.cos() * s, 0.5, a.sin() * s], l, [0.6 * k, z], if skin == 5 || skin == 255 { DUST } else { PLASTER }, 0.45, 0.0); }
+        for _ in 0..self.n(4.0 * k) { let (a, s) = (self.f(0.0, 6.28), self.f(0.8, 3.0)); let (l, z) = (self.f(1.2, 2.8), self.f(1.4, 2.8) * k.max(0.4)); self.smoke([p[0], p[1] + 0.3, p[2]], [a.cos() * s, 0.5, a.sin() * s], l, [0.6 * k, z], if skin == 255 || family(skin) == "wood" { DUST } else { PLASTER }, 0.45, 0.0); }
     }
     /// Teinte d'un débris selon l'habillage ; quatrième valeur : 1 pour une pièce de bois allongée.
-    fn stuff(&mut self, skin: u8) -> [f32; 4] { let r = self.f(0.0, 1.0); match skin { 3 => [0.62, 0.58, 0.50, 0.0], 4 => [0.55, 0.22, 0.14, 0.0], 5 => [0.42, 0.28, 0.17, (r < 0.8) as u8 as f32], 7 => [0.56, 0.55, 0.52, 0.0], _ if r < 0.15 => [0.36, 0.25, 0.16, 1.0], _ if r < 0.6 => [0.55, 0.22, 0.14, 0.0], _ => [0.80, 0.74, 0.63, 0.0] } }
+    fn stuff(&mut self, skin: u8) -> [f32; 4] { let r = self.f(0.0, 1.0); match family(skin) { "stone" => [0.62, 0.58, 0.50, 0.0], "brick" => [0.55, 0.22, 0.14, 0.0], "iron" => [0.40, 0.38, 0.36, 0.0], "wood" => [0.42, 0.28, 0.17, (r < 0.8) as u8 as f32], "conc" => [0.56, 0.55, 0.52, 0.0], _ if r < 0.15 => [0.36, 0.25, 0.16, 1.0], _ if r < 0.6 => [0.55, 0.22, 0.14, 0.0], _ => [0.80, 0.74, 0.63, 0.0] } }
     /// Bouffée d'un bâtiment en feu.
     pub fn blaze(&mut self, p: [f32; 3], fire: bool) {
         let o = [p[0] + self.f(-0.8, 0.8), p[1] + self.f(-0.2, 0.9), p[2] + self.f(-0.8, 0.8)]; let (u, l, s) = (self.f(1.8, 3.2), self.f(3.5, 6.0), self.f(3.0, 5.2)); self.smoke([o[0], o[1] + 0.8, o[2]], [0.7, u, 0.3], l, [1.1, s], if fire { DARK } else { GREY }, if fire { 0.85 } else { 0.35 }, 0.0); if !fire { return; }

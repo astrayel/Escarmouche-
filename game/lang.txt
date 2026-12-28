@@ -294,12 +294,6 @@ ED_FLOORS|Étages|Floors
 ED_SKIN|Murs|Walls
 ED_ROOF|Toit|Roof
 ED_SPANS|Travées|Spans
-SKIN0|Enduit crème|Cream plaster
-SKIN1|Enduit ocre|Ochre plaster
-SKIN2|Enduit vert|Green plaster
-SKIN3|Pierre|Stone
-SKIN4|Brique|Brick
-SKIN5|Bois|Wood
 ROOF0|Tuiles|Tiles
 ROOF1|Ardoise|Slate
 ROOF2|Tôle|Iron
@@ -561,8 +555,6 @@ ED_PLANKS|Planches|Planks
 ED_COAL|Charbon|Coal
 ED_CASTINGS|Pièces de fonte|Castings
 ED_STALL|Étal|Market stall
-SKIN6|Colombage|Half-timber
-SKIN7|Béton|Concrete
 ROOF3|Terrasse|Flat
 ROOF4|Sheds|Sawtooth
 ROOF5|Mansarde|Mansard
@@ -576,3 +568,15 @@ QRT_FONDERIE|Fonderie et ateliers|Foundry and workshops
 QRT_SCIERIE|Scierie et dépôt de bois|Sawmill and timber yard
 QRT_GARE|Quartier de la gare|Station district
 QRT_VILLE|Ville entière|Whole town
+AUTO|Automatique|Automatic
+ED_FLUE|Cheminées|Chimneys
+ED_HEAD|Cuve|Tank
+HEAD0|Cuve en bois|Wooden tank
+HEAD1|Cuve d'acier|Steel tank
+HEAD2|Tour allemande|German tower
+HEAD3|Coupole de béton|Concrete dome
+HEAD4|Tour crénelée|Crenellated tower
+HEAD5|Gare russe|Russian station
+ED_WHEEL0|Roue de moulin|Mill wheel
+ED_WHEEL1|Roue de fonte|Cast-iron wheel
+ED_WHEEL2|Roue de pressoir|Press wheel
