@@ -27,6 +27,7 @@ jobs:
           rm Godot_v*  # 3 Go de moins : le disque de la machine se remplissait pendant l'export
       - run: tools/test.sh
       - if: env.CIBLE
+        env: { MAJ_URL: "${{ vars.MAJ_URL }}" }  # adresse de mise à jour écrite dans maj.cfg
         run: df -h / && tools/build.sh $CIBLE
       - if: env.CIBLE
         uses: actions/upload-artifact@v4

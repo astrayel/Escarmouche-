@@ -36,6 +36,24 @@ tools/build.sh
 
 Le résultat va dans `build/linux` et `build/windows`. La CI n'exporte que pour Windows sur un tag poussé (`git tag v2.3.0 && git push origin v2.3.0`), ou pour Windows ou Linux au choix par lancement manuel (Actions > ci > Run workflow) ; sur une PR, elle ne lance que les tests.
 
+### Mise à jour des clients
+
+`maj.cfg`, à côté de l'exécutable, donne l'adresse :
+
+```ini
+[maj]
+url="https://exemple.fr/escarmouche/"
+auto=false
+```
+
+Publier : copier le contenu de `build/windows` (sauf `maj.cfg`) dans ce dossier, `maj.json` en dernier. Tout serveur de fichiers statiques convient.
+
+- Au lancement, le client compare `maj.json` au sien. Si la version publiée est plus récente (date du commit), le menu principal propose la mise à jour ; `auto=true` l'installe sans demander.
+- Seules les parties modifiées sont téléchargées (requêtes HTTP `Range` ; sans elles, le fichier entier), contrôlées par SHA-256, puis les fichiers sont remplacés tous ensemble avant relance. `maj.cfg` n'est jamais remplacé. La version précédente reste en `.old` jusqu'à ce que la nouvelle atteigne le menu.
+- HTTPS est exigé, redirections comprises (HTTP admis vers 127.0.0.1) ; une autorité privée doit être dans le magasin de certificats du poste. Les fichiers ne sont pas signés : qui écrit sur le serveur contrôle les clients.
+- Pour revenir en arrière, publier un commit plus récent : un client n'installe jamais une version plus ancienne.
+- `MAJ_URL=https://… tools/build.sh windows`, ou la variable de dépôt `MAJ_URL` pour la CI, inscrit l'adresse dans le `maj.cfg` livré.
+
 Régénérer les assets (`numpy scipy scikit-image fast-simplification xatlas pillow`, `ffmpeg`) :
 
 ```bash

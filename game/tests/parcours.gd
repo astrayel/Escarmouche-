@@ -29,7 +29,7 @@ func _ready() -> void:
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if headless: get_window().size = Vector2i(1280, 720); App.opt.edge = false  # le curseur y reste en (0, 0)
 	await wait(1)
-	for p in ["menus", "lecons", "armee", "recrues", "recents", "base", "editeur", "boutons", "lieu"]:
+	for p in ["menus", "lecons", "armee", "recrues", "recents", "base", "editeur", "boutons", "lieu", "maj"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
 	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
 func menus() -> void:
@@ -191,11 +191,10 @@ func press(root: Control, t: String) -> void:
 		await reveal(c)
 		await tap(c.get_global_rect().get_center()); return
 	ok(false, "bouton absent : " + t)
-## Import d'un lieu réel, services remplacés par un serveur HTTP local : aucune requête ne sort.
-func lieu() -> void:
-	ok(Place.coords("https://www.openstreetmap.org/#map=15/49.4400/1.0900").get("lon") == 1.09 and Place.coords("49.44, -1.09").get("lat") == 49.44 and Place.coords("Rouen").is_empty(), "coordonnées reconnues")
-	var srv := TCPServer.new(); srv.listen(47899, "127.0.0.1"); var log_ := []; var png := Image.create_empty(256, 256, false, Image.FORMAT_RGB8); png.fill(Color8(128, 20, 0)); var osm := FileAccess.get_file_as_bytes(ProjectSettings.globalize_path("res://").path_join("../sim/tests/lieu.json")); var u := "http://127.0.0.1:47899/"; var keep: Dictionary = App.opt.duplicate(); App.opt.merge({"geocoder": u + "find", "overpass": u + "panne " + u + "osm", "elevation": u + "dem/{z}/{x}/{y}.png"}, true)
-	var serve := func() -> void:
+## Serveur HTTP local, à l'adresse `http` : `reply` reçoit la requête et rend [statut, corps, en-têtes éventuels]. Rend de quoi l'arrêter.
+var http := ""
+func serve(reply: Callable) -> Callable:
+	var srv := TCPServer.new(); srv.listen(0, "127.0.0.1"); http = "http://127.0.0.1:%d/" % srv.get_local_port(); var step := func() -> void:
 		if not srv.is_connection_available(): return
 		var c := srv.take_connection(); var req := PackedByteArray(); var size := -1; var t0 := Time.get_ticks_msec()
 		while Time.get_ticks_msec() - t0 < 2000:
@@ -203,11 +202,47 @@ func lieu() -> void:
 			var s := req.get_string_from_utf8(); var e := s.find("\r\n\r\n"); if e > 0: var m := RegEx.create_from_string("(?i)content-length: (\\d+)").search(s); size = e + 4 + (int(m.get_string(1)) if m else 0)
 			if size > 0 and req.size() >= size: break
 			OS.delay_msec(1)
-		var txt := req.get_string_from_utf8(); log_.append(txt); var b := "[{\"name\":\"Essai-sur-Seine\",\"display_name\":\"Essai-sur-Seine, France\",\"lat\":\"49.44\",\"lon\":\"1.09\"}]".to_utf8_buffer(); if " /osm" in txt: b = osm
+		var r: Array = reply.call(req.get_string_from_utf8()); c.put_data(("HTTP/1.1 %s\r\nContent-Length: %d\r\n%sConnection: close\r\n\r\n" % [r[0], r[1].size(), r[2] if r.size() > 2 else ""]).to_utf8_buffer()); c.put_data(r[1]); for i in 20: c.poll(); OS.delay_msec(1)
+	get_tree().process_frame.connect(step); return func(): get_tree().process_frame.disconnect(step); srv.stop()
+## Import d'un lieu réel, services remplacés par un serveur HTTP local : aucune requête ne sort.
+func lieu() -> void:
+	ok(Place.coords("https://www.openstreetmap.org/#map=15/49.4400/1.0900").get("lon") == 1.09 and Place.coords("49.44, -1.09").get("lat") == 49.44 and Place.coords("Rouen").is_empty(), "coordonnées reconnues")
+	var log_ := []; var png := Image.create_empty(256, 256, false, Image.FORMAT_RGB8); png.fill(Color8(128, 20, 0)); var osm := FileAccess.get_file_as_bytes(ProjectSettings.globalize_path("res://").path_join("../sim/tests/lieu.json")); var keep: Dictionary = App.opt.duplicate();
+	var stop := serve(func(txt: String) -> Array:
+		log_.append(txt); var b := "[{\"name\":\"Essai-sur-Seine\",\"display_name\":\"Essai-sur-Seine, France\",\"lat\":\"49.44\",\"lon\":\"1.09\"}]".to_utf8_buffer(); if " /osm" in txt: b = osm
 		if " /dem" in txt: b = png.save_png_to_buffer()
-		c.put_data(("HTTP/1.1 %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % ["504 Occupé" if " /panne" in txt else "200 OK", b.size()]).to_utf8_buffer()); c.put_data(b); for i in 20: c.poll(); OS.delay_msec(1)
-	get_tree().process_frame.connect(serve); for f in DirAccess.get_files_at("user://lieux"): DirAccess.remove_absolute("user://lieux/" + f)
+		return ["504 Occupé" if " /panne" in txt else "200 OK", b])
+	App.opt.merge({"geocoder": http + "find", "overpass": http + "panne " + http + "osm", "elevation": http + "dem/{z}/{x}/{y}.png"}, true); for f in DirAccess.get_files_at("user://lieux"): DirAccess.remove_absolute("user://lieux/" + f)
 	main.menu(); ok(await until(func(): return main.screen.page != null), "menu affiché"); main.screen._place(); var p: Place = main.screen.page; ok(p.go.disabled, "création bloquée sans lieu"); p.find.text = "Essai"; p._search(); ok(await until(func(): return p.hits.get_child_count() > 0 and not p.busy, 10.), "lieu trouvé"); await shot("lieu"); p.hits.get_child(0).pressed.emit(); ok(p.label == "Essai-sur-Seine" and not p.go.disabled, "lieu choisi")
 	p._import(); ok(await until(func(): return main.screen is Editor, 40.), "carte importée, relais après panne"); if not main.screen is Editor: print(p.note.text); return
 	var k: Object = main.core; await wait(3); ok(k.ed_check().is_empty(), "carte jouable"); ok("OpenStreetMap" in JSON.parse_string(ClassDB.class_call_static("Core", "map_info", k.ed_bytes())).credit, "sources citées"); ok(log_.all(func(r): return "User-Agent: Escarmouche/" in r), "client identifié : %d requêtes" % log_.size()); main.screen.w.dist = 110.; await wait(3); await shot("lieu_carte")
-	var n := log_.size(); main.menu(); await until(func(): return main.screen.page != null); main.screen._place(); p = main.screen.page; p._pick(Vector2i(49440000, 1090000), "Essai"); p._import(); ok(await until(func(): return main.screen is Editor, 40.) and log_.size() == n, "second import sans requête"); get_tree().process_frame.disconnect(serve); srv.stop(); App.opt = keep; main.menu(); done = true
+	var n := log_.size(); main.menu(); await until(func(): return main.screen.page != null); main.screen._place(); p = main.screen.page; p._pick(Vector2i(49440000, 1090000), "Essai"); p._import(); ok(await until(func(): return main.screen is Editor, 40.) and log_.size() == n, "second import sans requête"); stop.call(); App.opt = keep; main.menu(); done = true
+## Mise à jour depuis un serveur local, dans un dossier de jeu factice : refus, reprise après erreur, remplacement.
+func maj() -> void:
+	var d := OS.get_user_data_dir().path_join("jeu"); var put := func(f: String, t: String) -> void: var h := FileAccess.open(d.path_join(f), FileAccess.WRITE); h.store_string(t); h.close()
+	var get_ := func(f: String) -> String: return FileAccess.get_file_as_string(d.path_join(f)) if FileAccess.file_exists(d.path_join(f)) else ""
+	var list := func(build: int, files: Dictionary) -> String:
+		var o := {}; for f in files: var l: Array = Array(files[f].split(" ")).map(func(b): return b + " "); l[-1] = l[-1].trim_suffix(" "); o[f] = {"size": files[f].length(), "sha256": files[f].sha256_text(), "blocks": l.map(func(b): return [b.length(), b.sha256_text().left(16)])}
+		return JSON.stringify({"build": build, "version": "9.%d" % build, "files": o})
+	var web := {}; var log_ := []; var cut := [true]; var range_ := RegEx.create_from_string("bytes=(\\d+)-(\\d+)"); var stop := serve(func(txt: String) -> Array:
+		var f := txt.get_slice(" ", 1).trim_prefix("/"); log_.append(f); if f.begins_with("vieux/"): return ["302 Found", PackedByteArray(), "Location: %s\r\n" % (web.vers + f.trim_prefix("vieux/"))]
+		var g := range_.search(txt) if cut[0] and f in web else null; if g: log_[-1] += "[%s]" % g.get_string().trim_prefix("bytes="); return ["206 Partial Content", web[f].to_utf8_buffer().slice(int(g.get_string(1)), int(g.get_string(2)) + 1)]
+		return ["200 OK", web[f].to_utf8_buffer()] if f in web else ["404 Not Found", PackedByteArray()])
+	DirAccess.make_dir_recursive_absolute(d); var v1 := {"jeu.exe": "moteur", "jeu.pck": "ancien commun"}; var v2 := {"jeu.exe": "moteur", "jeu.pck": "nouveau commun", "plus.dll": "ajout"}; for f in v1: put.call(f, v1[f])
+	put.call("maj.json", list.call(1, v1)); main.menu(); ok(await until(func(): return main.screen.page != null), "menu affiché"); var m: Maj = main.maj; main.add_child(m); m.dir = d; var runs := [0]; m.restart = func(): runs[0] += 1
+	var cfg := func(u: String, auto := false) -> void: put.call("maj.cfg", "[maj]\nurl=\"%s\"\nauto=%s\n" % [u, auto]); await m.check()
+	await cfg.call(""); ok(not m.btn.visible and log_.is_empty(), "adresse vide : rien")
+	for u in ["http://exemple.fr/", "http://127.0.0.1@exemple.fr/", "ftp://exemple.fr/"]: await cfg.call(u); ok(m.note == "MAJ_URL" and log_.is_empty(), "adresse refusée : " + u)
+	await cfg.call(http); ok(m.note == "MAJ_NET" and m.btn.visible and not m.btn.disabled, "manifeste absent signalé")
+	for f in ["../jeu.exe", "C:x.dll", "maj.cfg", "a/b", "MAJ.JSON"]: web["maj.json"] = list.call(2, {f: "x"}); await m.check(); ok(m.note == "MAJ_BAD", "nom refusé : " + f)
+	for b in [1, 0]: web["maj.json"] = list.call(b, v2); await m.check(); ok(m.note == "" and not m.btn.visible, "pas de retour en arrière : %d" % b)
+	web["maj.json"] = list.call(2, v2); web["jeu.pck"] = "falsifi commun"; web["plus.dll"] = "ajout"; await m.check(); ok(m.btn.visible and "9.2" in m.btn.text and m.todo == ["jeu.pck", "plus.dll"], "proposée : " + m.btn.text); await shot("maj"); await m.install(); ok(m.note == "MAJ_BAD" and get_.call("jeu.pck") == v1["jeu.pck"] and runs[0] == 0, "fichier falsifié refusé")
+	web["jeu.pck"] = v2["jeu.pck"]; web.vers = "http://exemple.fr/"; await cfg.call(http + "vieux"); ok(m.note == "MAJ_NET", "redirection sans HTTPS refusée"); web.vers = http; await m.check(); ok(m.note == "" and m.news, "redirection suivie")
+	var tmp := d.path_join("maj"); DirAccess.make_dir_absolute(tmp); DirAccess.copy_absolute(d.path_join("jeu.pck"), tmp.path_join("jeu.pck")); ok(not m._swap(tmp) and get_.call("jeu.pck") == v1["jeu.pck"] and get_.call("jeu.exe") == "moteur" and '"build":1' in get_.call("maj.json"), "échec à mi-chemin : tout est remis en place")
+	log_.clear(); main.screen._sub(Options); m.install(); await until(func(): return m.got == 13, 10.); await wait(5); ok(runs[0] == 0 and get_.call("jeu.pck") == v1["jeu.pck"], "attend le menu principal"); main.screen.home(); ok(await until(func(): return runs[0] == 1, 5.), "relance"); ok("jeu.pck[0-7]" in log_ and not log_.any(func(f): return "jeu.exe" in f), "seul le bloc modifié est téléchargé")
+	ok(v2.keys().all(func(f): return get_.call(f) == v2[f]) and get_.call("jeu.pck.old") == v1["jeu.pck"] and "vieux" in get_.call("maj.cfg") and not DirAccess.dir_exists_absolute(tmp), "fichiers remplacés, configuration gardée")
+	await m.check(); ok(not m.btn.visible and get_.call("jeu.pck.old") == "", "à jour, ancienne version effacée"); web["maj.json"] = list.call(3, v1); web.merge(v1, true); await cfg.call(http, true); ok(await until(func(): return runs[0] == 2, 10.) and get_.call("jeu.pck") == v1["jeu.pck"], "installation d'office")
+	for x in ["serveur sans requête partielle", "fichier local modifié"]:
+		cut[0] = x[0] == "f"; var w: Dictionary = v1 if cut[0] else v2; if cut[0]: put.call("jeu.pck", "altere  !!")
+		web["maj.json"] = list.call(5 if cut[0] else 4, w); web.merge(w, true); await cfg.call(http); await m.install(); ok(m.note == "" and get_.call("jeu.pck") == w["jeu.pck"], x + " : fichier entier repris")
+	stop.call(); done = true
