@@ -1,5 +1,5 @@
 //! Bâtiments modulaires : panneaux de 2 m, étages de 2,6 m, graphe de portance.
-use crate::{catalog::{catalog, role, Model}, fx::*, look::*, map::{o, Obj}, plan::{Plan, NONE}};
+use crate::{catalog::{catalog, family, role, Model}, fx::*, look::*, map::{o, Obj}, plan::{Plan, NONE}};
 use serde::{Deserialize, Serialize};
 pub const FLOOR_CM: i32 = 260;
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -15,7 +15,7 @@ pub mod ruin { pub const HEAP: u8 = 0; /* basculé d'un bloc */ pub const TOPPLE
 fn mix(a: u32, b: u32) -> u32 { let h = (a ^ b).wrapping_mul(16777619); h ^ h >> 13 }
 impl Ek { pub fn wall(self) -> bool { matches!(self, Ek::Solid | Ek::Window | Ek::Door) } }
 impl Elem { pub fn wall(&self) -> bool { self.k.wall() } }
-pub fn wall_hp(skin: u8) -> i16 { match skin { 3 => 900, 4 => 720, 5 => 360, 6 => 460, 7 => 980, _ => 580 } }
+pub fn wall_hp(skin: u8) -> i16 { match family(skin) { "stone" => 900, "brick" => 720, "wood" => 360, "half" => 460, "conc" => 980, "iron" => 300, _ => 580 } }
 /// Emprise au sol en mètres, bornes hautes exclues.
 pub fn foot(b: &Obj) -> [i32; 4] { if b.k == o::PLAN { let (x, y, a, c) = (b.x / 100, b.y / 100, b.v as i32 + 1, b.w as i32 + 1); return [x - a, y - c, x + a, y + c]; } let (hx, hy) = Building::of(0, b, &PLAIN).half(); let (x, y, hx, hy) = (b.x / 100, b.y / 100, hx / M, hy / M); [x - hx, y - hy, x + hx, y + hy] }
 /// Décalage (m) qui met l'emprise `f` contre un voisin, à `gap` mètres, façades alignées si possible : 4 m au plus, 10 si la place est prise ; (0, 0) sinon.
@@ -122,7 +122,7 @@ impl Building {
     /// Durée d'une bascule, en tics.
     pub fn topple(&self) -> u32 { 30 + self.height_cm() as u32 / 40 }
     /// L'élément peut-il brûler ?
-    pub fn fuel(&self, i: usize) -> bool { let e = &self.elems[i]; e.st < 2 && (self.shape < 4 || self.free.as_ref().is_some_and(|p| !p.monument())) && (e.k == Ek::Slab && self.skin != 7 || e.k == Ek::Roof && !matches!(self.roof, 2..=4) || matches!(self.coat(i), 5 | 6)) }
+    pub fn fuel(&self, i: usize) -> bool { let e = &self.elems[i]; e.st < 2 && (self.shape < 4 || self.free.as_ref().is_some_and(|p| !p.monument())) && (e.k == Ek::Slab && family(self.skin) != "conc" || e.k == Ek::Roof && !matches!(self.roof, 2..=4) || matches!(family(self.coat(i)), "wood" | "half")) }
     /// Effondrement final. Les appuis restants fixent le cap de chute ; ils décident, avec l'état du bâtiment, de ce qui reste debout.
     fn crumble(&mut self, fell: &mut Vec<usize>) {
         let seed = self.elems.iter().fold(mix(2166136261, self.id), |h, e| mix(h, e.hp as u32)); let (mut x, mut z, mut all) = (0i64, 0i64, 0i64); let mut side = [0i64; 4];
