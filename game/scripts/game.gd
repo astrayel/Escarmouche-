@@ -465,7 +465,10 @@ func _menu() -> void:
 	v.add_child(App.button("OPTIONS", func(): veil.hide(); var o := Options.new(); o.closed.connect(func(): o.queue_free(); veil.show()); ui.add_child(o)))
 	v.add_child(App.button("HELP", func(): veil.hide(); var o := Help.new(); o.closed.connect(func(): o.queue_free(); veil.show()); ui.add_child(o)))
 	if mine() and hud.alive and not ended and not drill(): v.add_child(App.button("SURRENDER", func(): core.cmd("\"Surrender\""); _close()))
-	v.add_child(App.button("QUIT_MENU", func(): Snd.quiet(); if not core.watching() and not drill(): _replay("dernière partie"); main.menu()))
+	v.add_child(App.button("QUIT_MENU", _quit))
+func _quit() -> void:
+	if not core.watching() and not drill(): _replay("dernière partie")
+	Snd.quiet(); main.menu()
 func hosting() -> bool: return JSON.parse_string(core.lobby()).get("host", false)
 ## Nouvel état reçu de l'hôte (relève ou resynchronisation) : même vue, même sol.
 func _resume() -> void:
