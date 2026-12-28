@@ -143,6 +143,13 @@ func editeur() -> void:
 	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 192)); e = main.screen; await wait(3); e.w.dist = 60.; e.w.snap_cam(Vector3(60, 0, 60)); await wait(3)
 	for t in [["BUILDINGS", 20, "HOUSE"], ["TOWN", 206, "industrie"], ["WORKS", 40, "BRIDGE"], ["RULES", 110, "START"]]:
 		e.tool = t; e._props(); var n: int = k.ed_bytes().size(); await tap(e.w.cam.unproject_position(Vector3(60, 0, 60))); ok(k.ed_bytes().size() > n and e.note.text == "", "posé au clic : " + t[2]); e._undo(); ok(k.ed_bytes().size() == n, "annulé : " + t[2])
+	# matériaux : la liste ne propose que les familles de l'ouvrage, et le choix change la carte ; les roues ne vont que dans l'eau
+	for t in [["BUILDINGS", 25, "STACK"], ["BUILDINGS", 26, "WATERTOWER"], ["BUILDINGS", 27, "MILL"], ["TOWN", 200, "maison"]]:
+		e.tool = t; e.opt.pick = 0; e._coats(); e._props(); await wait(2); var l := e.props.find_children("*", "OptionButton", true, false).filter(func(b): return b.item_count > 5 and b.get_item_icon(1) != null); ok(l.size() == (2 if t[1] == 200 else 1) and (t[1] == 200) == (l[0].item_count > e.cat.materials.size()), "matériaux proposés : %s %s" % [t[2], l.map(func(b): return b.item_count)])
+		var raw: PackedByteArray = k.ed_bytes(); var p := e.w.cam.unproject_position(Vector3(60, 0, 60)); await tap(p); var auto: PackedByteArray = k.ed_bytes(); e._undo(); l[0].select(3); l[0].item_selected.emit(3); ok(e.opt.skin == l[0].get_item_id(3), "matériau retenu"); await tap(p); ok(auto != raw and k.ed_bytes().size() > auto.size(), "matériau posé : " + l[0].get_item_text(3)); e._undo(); ok(k.ed_bytes() == raw, "annulé : " + t[2])
+	e.tool = ["WORKS", 31, "WHEEL0"]; e._props(); var dry: int = k.ed_bytes().size(); await tap(e.w.cam.unproject_position(Vector3(60, 0, 60))); ok(k.ed_bytes().size() == dry and e.note.text != "", "roue refusée à terre"); e._undo()
+	k.ed_brush(4, 60, 60, 14, 5); k.ed_refresh(); e.w.refresh_ground(); await wait(3); for t in 3: e.tool = ["WORKS", 31 + t, "WHEEL%d" % t]; e._props(); await tap(e.w.cam.unproject_position(Vector3(56 + 5 * t, k.ground_y(56 + 5 * t, 60), 60))); ok(k.ed_bytes().size() > dry and e.note.text == "", "roue posée dans l'eau : %d %s" % [t, e.note.text]); dry = k.ed_bytes().size()
+	await shot("roues"); main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 192)); e = main.screen; await wait(3); e.w.dist = 60.; e.w.snap_cam(Vector3(60, 0, 60)); await wait(3)
 	# collage : la seconde maison, posée à 2 m et de biais, vient contre la première ; touche pour le couper
 	e.tool = ["BUILDINGS", 20, "HOUSE"]; e.rot = 0.; e._props(); await tap(e.w.cam.unproject_position(Vector3(60.5, 0, 60.5))); await tap(e.w.cam.unproject_position(Vector3(72.5, 0, 61.5))); var s := core_free.bind(k)
 	ok(not s.call(64.5, 60) and not s.call(65.5, 60) and not s.call(74.5, 57.5) and s.call(75.5, 60) and s.call(74.5, 56.5), "maisons mitoyennes, façades alignées"); await shot("collage"); await hold("magnet"); ok(not App.opt.magnet, "éditeur : touche de collage"); await tap(e.w.cam.unproject_position(Vector3(72.5, 0, 69.5))); ok(s.call(72.5, 64.5) and not s.call(72.5, 69.5), "pose libre sans collage"); await hold("magnet"); ok(App.opt.magnet, "collage rétabli"); for i in 3: e._undo()
@@ -164,7 +171,7 @@ func press_all(root: Control, skip := []) -> void:
 		elif c is OptionButton:
 			if c.item_count < 2: continue
 			c.item_selected.connect(note); await tap(c.get_global_rect().get_center(), 1); var m: PopupMenu = c.get_popup(); if not m.visible: ok(false, what + " : liste fermée"); continue
-			await tap(Vector2(m.position) + Vector2(m.size.x / 2., m.size.y * ((1 if c.selected == 0 else 0) + .5) / c.item_count)); if m.visible: m.hide()
+			await tap(Vector2(m.position) + Vector2(m.size.x / 2., m.size.y * ((1 if c.selected == 0 else 0) + .5) / c.item_count)); if is_instance_valid(m) and m.visible: m.hide()  # certains choix refont la liste
 		else: c.pressed.connect(note); await tap(c.get_global_rect().get_center())
 		ok(hit[0], what)
 ## Écran de création de carte, puis tous les boutons de l'éditeur, outil par outil.
@@ -175,7 +182,7 @@ func boutons() -> void:
 		if t == "OSM_TITLE": await wait(2); await press_all(main.screen.page, ["OSM_SEARCH", "OSM_IMPORT", "BACK"])
 	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 128)); var e: Editor = main.screen; await wait(3)
 	await press_all(e.ui, ["ED_TEST", "QUIT_MENU"])
-	for t in [["BUILDINGS", 20, "HOUSE"], ["TOWN", 206, "industrie"], ["WORKS", 40, "BRIDGE"], ["NATURE", 0, "TREE0"], ["SOIL", 0, "GRASS"]]: e.tool = t; e._props(); await wait(2); print("-- ", t[2]); await press_all(e.props)
+	for t in [["BUILDINGS", 20, "HOUSE"], ["BUILDINGS", 26, "WATERTOWER"], ["TOWN", 206, "industrie"], ["WORKS", 40, "BRIDGE"], ["NATURE", 0, "TREE0"], ["SOIL", 0, "GRASS"]]: e.tool = t; e._props(); await wait(2); print("-- ", t[2]); await press_all(e.props)
 	for c in Editor.T: for t in Editor.T[c]: await press(e.ui, "ED_" + t[0]); ok(e.tool == [c, t[1], t[0]], "outil choisi : " + tr("ED_" + t[0]))
 	ok(e.core.ed_add(100, 64., 64., 0., 0, 0), "zone posée"); await press(e.ui, "ED_TEST"); ok(await until(func(): return main.screen is Game, 30.), "essai de la carte")
 	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 128)); e = main.screen; await wait(3); await press(e.ui, "QUIT_MENU"); ok(await until(func(): return main.screen is Menu), "retour au menu"); DirAccess.remove_absolute("user://maps/Essai.rtsmap"); done = true

@@ -81,7 +81,7 @@ pub const TREES: usize = 0; pub const PROPS: usize = 1; pub const BUILDS: usize 
 fn posts(kind: u8) -> &'static [(f32, f32)] { match kind { k::GUN => &[(-0.95, -0.7), (0.95, -0.9), (0.55, -2.3)], k::ATGUN => &[(-0.75, -0.6), (0.8, -0.8), (0.1, -2.0)], k::MORTAR => &[(-0.75, -0.25), (0.75, -0.2), (0.2, -1.1)], k::HMG => &[(0.0, -0.85), (0.72, -0.55)], k::FLAK => &[(-0.36, -0.85), (0.75, -0.3), (0.3, -1.4)], _ => &[] } }
 pub const BURN: f32 = 1.0;
 /// Teinte d'instance d'un matériau : le gris des modules teintables (`crepi`, `briq`… d'assetgen/world.py), une fois éclairé, rend sa couleur.
-pub fn hue(code: u8) -> [f32; 3] { tone(u32::from_str_radix(&material(code).rgb, 16).unwrap_or(0xffffff)) }
+pub fn hue(code: u8) -> [f32; 3] { let m = material(code); let c = tone(u32::from_str_radix(&m.rgb, 16).unwrap_or(0xffffff)); /* joints et patine grisent un mur nu, l'enduit garde sa couleur */ let k = if m.fam == "plaster" { 0.08 } else { 0.4 }; let l = 0.30 * c[0] + 0.59 * c[1] + 0.11 * c[2]; c.map(|v| v + (l - v) * k) }
 fn tone(v: u32) -> [f32; 3] { [16, 8, 0].map(|k| ((v >> k & 255) as f32 / 255.0).powf(2.2) / 1.42) }
 /// Motif d'appareil tracé par model.gdshader sur les ouvrages d'un seul tenant et les cheminées.
 fn course(fam: &str) -> f32 { ["", "brick", "stone", "wood", "iron"].iter().position(|f| *f == fam).unwrap_or(0) as f32 }

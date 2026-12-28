@@ -34,7 +34,7 @@ func _props() -> void:
 	if tool[1] == 40 and tool[0] == "WORKS": props.add_child(App.row("ED_SPANS", App.choice(range(2, 11), opt.spans - 2, func(i): opt.spans = i + 2)))
 	if tool[0] == "TOWN":
 		var l := OptionButton.new(); for m in _models(): l.add_item(tr("QRT_" + m[0]) if tool[1] == 120 else m[2 if App.opt.lang == "en" else 1])
-		l.clip_text = true; l.selected = opt.pick; l.item_selected.connect(func(i): opt.pick = i; _coats(); _props.call_deferred()); props.add_child(l)
+		l.clip_text = true; l.selected = opt.pick; l.item_selected.connect(func(i): opt.pick = i; _coats(); _later()); props.add_child(l)
 	if _shape() >= 0:
 		var works: Array = cat.works[_shape()]; props.add_child(App.row("ED_SKIN", _coat("skin", works)))
 		if works.is_empty() or _shape() in [6, 7]: var n: String = "HEAD" if _shape() == 6 else "ROOF"; var auto := [] if _plain() else ["AUTO"]; props.add_child(App.row("ED_HEAD" if _shape() == 6 else "ED_ROOF", App.choice(auto + range(3 if _shape() == 7 else 6).map(func(i): return n + str(i)), opt.roof + auto.size(), func(i): opt.roof = i - auto.size())))
@@ -49,6 +49,8 @@ func _props() -> void:
 	var tip := App.text(tr("ED_TIP").format({"rl": App.label("rot_l"), "rr": App.label("rot_r"), "s": App.label("save")}), 13, App.DIM); tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(tip)
 	# Seule la saisie de texte prend le clavier : les flèches déplacent la vue. Retirer le focus pendant un appui annulerait le clic.
 	for c: Control in ui.find_children("*", "Control", true, false): if not c is LineEdit: c.focus_mode = Control.FOCUS_NONE
+## Refait la liste une fois terminé le clic qui l'a demandé : la détruire pendant ce clic fait planter Godot.
+func _later() -> void: await get_tree().process_frame; await get_tree().process_frame; _props()
 ## Bâtiment aux cotes libres, dont le matériau et le toit sont toujours dits.
 func _plain() -> bool: return tool[0] == "BUILDINGS" and tool[1] < 24
 ## Type de l'objet à poser (`shape` de Building), -1 s'il n'a pas de matériau à choisir.
