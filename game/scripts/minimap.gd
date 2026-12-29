@@ -2,7 +2,7 @@ class_name Minimap
 extends Control
 ## Carte réduite : relief, brouillard, unités, zones, cadre de la caméra, alertes.
 signal go(p: Vector3); signal act(p: Vector3)
-var w: World3; var bg: Texture2D; var fog := ShaderMaterial.new(); var blips := PackedFloat32Array(); var zones := []; var pings := []; var cols := []; var drag := false; var turn := []
+var w: World3; var bg: Texture2D; var fog := ShaderMaterial.new(); var blips := PackedFloat32Array(); var zones := []; var flags := []; var active_zone := 255; var pings := []; var cols := []; var drag := false; var turn := []
 func _init(world: World3) -> void:
 	w = world; custom_minimum_size = Vector2(280, 280); clip_contents = true
 	for i in 8: cols.append(w.core.color_of(i))
@@ -19,9 +19,19 @@ func _process(dt: float) -> void:
 func _draw() -> void:
 	var k := _k(); var m := _spin(); draw_set_transform_matrix(m)
 	for t: Control in turn: t.pivot_offset = size / 2.; t.rotation = m.get_rotation(); t.scale = m.get_scale()
-	for z in zones:
+	var pulse := .5 + .5 * sin(Time.get_ticks_msec() / 220.)
+	for zi in zones.size():
+		var z: Array = zones[zi]
 		var p := Vector2(z[1], z[2]) * k; var c: Color = Color("cfc4ac") if z[4] == 255 else cols[int(z[6])]; draw_circle(p, 6., Color(c, .85)); draw_arc(p, 6., 0, TAU, 20, Color.BLACK, 1.5, true)
 		if z[0] > 0: draw_circle(p, 2.4, Color.BLACK if z[0] == 2 else Color("6b4a22"))
+		if zi == active_zone: draw_arc(p, 9. + pulse * 3.5, 0, TAU, 24, Color("ffd76a"), 2., true)
+	for fl in flags:
+		var c: Color = cols[int(fl[0]) % cols.size()].lightened(.3)
+		var hp := Vector2(fl[3], fl[4]) * k; draw_arc(hp, 5.5, 0, TAU, 16, Color(c, .6), 1.5, true)
+		var fp := Vector2(fl[1], fl[2]) * k; var r := 5.5
+		draw_colored_polygon(PackedVector2Array([fp + Vector2(0, -r), fp + Vector2(r, 0), fp + Vector2(0, r), fp + Vector2(-r, 0)]), c)
+		draw_polyline(PackedVector2Array([fp + Vector2(0, -r), fp + Vector2(r, 0), fp + Vector2(0, r), fp + Vector2(-r, 0), fp + Vector2(0, -r)]), Color.BLACK, 1.5, true)
+		if fl[5]: draw_arc(fp, 8. + pulse * 3., 0, TAU, 20, Color("ffd76a"), 1.8, true)
 	var u := 1. / m.get_scale().x  # points de taille constante à l'écran ; les unités du joueur, cernées de noir puis éclaircies, passent au-dessus
 	for pass_ in 3:
 		for i in range(0, blips.size(), 4):

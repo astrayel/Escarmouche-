@@ -4,15 +4,15 @@ RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèl
 
 ## Contenu
 
-- 24 types d'unités : infanterie (sabre, fusil, fusil automatique, mitrailleuse légère, lunette, grenades, lance-flammes, sapeurs), soutien (officier, infirmiers), pièces servies (mortier, mitrailleuse lourde, canons de campagne et antichar, antiaérien), cavalerie, chars léger, moyen et lourd, automitrailleuse, side-car, camion, poseur de pont ; frappes aériennes.
+- 30 types d'unités : infanterie (sabre, fusil, fusil automatique, mitrailleuse légère, lunette, grenades, lance-flammes, sapeurs), soutien (officier, infirmiers), pièces servies (mortier, mitrailleuse lourde, canons de campagne et antichar, antiaérien), cavalerie, chars léger, moyen et lourd, automitrailleuse, side-car, camion, poseur de pont, unités fluviales (vedette d'assaut, canonnière, monitor) et aviation (reconnaissance, chasseur, bombardier) ; frappes aériennes.
 - Vraie ligne de vue (relief, murs, bois, fumée), camouflage, tranchées, écrans fumigènes, moral et déroute, consigne de tir, repli ; tir dirigé depuis un bâtiment ; défense antiaérienne.
-- Rivières infranchissables pour les véhicules sans pont, gués à pied seulement ; ponts d'assaut récupérables, travées réparées par les sapeurs.
+- Rivières navigables par les unités fluviales (qui passent sous les ponts permanents), infranchissables pour les véhicules sans pont, gués à pied seulement ; ponts d'assaut récupérables, travées réparées par les sapeurs.
 - Déploiement dans une zone limitée avant le combat, avec recrutement libre au choix de chaque joueur et pose libre des troupes au glisser-déposer, lancé quand tous les joueurs ont pressé PRÊT.
 - Garnisons tirant depuis les fenêtres, mines, charges posées sur les bâtiments et les ponts, mises à feu à distance.
-- Ordres au soldat, à l'escouade, au groupe ou à l'armée, par clic droit, grille ou roue d'actions ; formations, file d'ordres, garnisons, transport.
-- Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement) ; ruines variées selon les appuis perdus (tas, façade, angle, pignon, murs calcinés, affaissement latéral), tours et cheminées qui basculent du côté sapé et écrasent ce qui s'y trouve, incendies ; ponts par travées, arbres, murets ; cratères, brûlures, ornières et empreintes persistants.
-- Deux modes : armée de départ (modèle, ou recrutée avec un budget de points égal pour tous), ou ressources et production.
-- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à dix niveaux, 18 cartes de 160 à 1 792 m (bocage, marais, dunes, montagnes, usines, villes, Stalingrad en août 1942), générateur et éditeur de cartes jusqu'à 2 304 m de côté, routes d'époque, import de lieux réels, aperçu et rotation des éléments posés, entraînement guidé et une leçon jouable par unité, sauvegardes manuelles et automatiques, replays, français et anglais.
+- Ordres au soldat, à l'escouade, au groupe ou à l'armée, par clic droit, grille ou roue d'actions ; formations, file d'ordres, garnisons, transport terrestre et fluvial.
+- Destruction par éléments (murs, toits, planchers, avec propagation de l'effondrement) ; ruines variées selon les appuis perdus (tas, façade, angle, pignon, murs calcinés, affaissement latéral), tours et cheminées qui basculent du côté sapé et écrasent ce qui s'y trouve, incendies ; ponts par travées, arbres (10 essences), éléments portuaires, murets ; cratères, brûlures, ornières et empreintes persistants.
+- Six modes : armée de départ (modèle, ou recrutée avec un budget de points égal pour tous), gestion de ressources et production (avec chantier naval et aérodrome), siège, capture de drapeau (CTF), assaut par secteurs et vagues.
+- 1 à 8 joueurs en LAN, en équipes, avec partage des unités et des ressources ; IA à dix niveaux, 18 cartes de 160 à 1 792 m (bocage, marais, dunes, montagnes, usines, villes, Stalingrad en août 1942), générateur et éditeur de cartes par onglets jusqu'à 2 304 m de côté, routes d'époque à trottoirs en relief et marquage au sol, largeur de bâtiments (1 à 4), églises avec ou sans clocher, écriteaux libres, éléments de port, import de lieux réels, aperçu et rotation des éléments posés, entraînement guidé et une leçon jouable par unité, sauvegardes manuelles et automatiques, replays, français et anglais.
 
 ## Architecture
 

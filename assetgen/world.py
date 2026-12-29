@@ -210,28 +210,81 @@ def plane(name):
     S.cap((-.8,-1.15,1.05), (.8,-1.15,1.05), .03, 'steel'); S.box((0,.08,-2.95), (1.4,.03,.4), F, r=.025); S.ext([(-3.45,.1),(-2.6,.1),(-2.95,.95),(-3.4,.95)], -.03, .03, F); [S.box((0,.5,-3.38+i*.17), (.05,.5,.085), q, r=.004, paint=True) for i, q in enumerate(('mark','white','mark'))]
     S.ell((0,.45,-.15), (.27,.2,.4), 'dark', sub=True); S.tor((0,.46,-.15), .27, .035, 'leath'); S.cap((0,.3,-.2), (0,.55,-.2), .16, 'leath'); S.ell((0,.76,-.18), (.13,.15,.14), 'leath'); S.ell((0,.74,-.09), (.09,.08,.07), 'skin'); [S.ell((x*.045,.77,-.03), (.04,.03,.02), 'glass') for x in (-1,1)]; S.cap((-.15,.55,.6), (-.15,.55,1.4), .035, 'steel'); S.bake(name, W, wash=(.04,.14), tris=(9000, 2000), size=2048)
 
+W.update({'birch':('#d9d4c7',.9), 'pine_bark':('#72442c',.92)})
 def tree(name, sd, H, kind):
-    """Tronc sculpté + feuillage en cartes ; kind : rond, fuseau, conifere, mort."""
-    g = np.random.default_rng(sd); r0 = {'fuseau':1.6}.get(kind, 3.4)*H/7; S = Sculpt((-r0,-.3,-r0), (r0,H+.8,r0), .04); tips, rads = [], []; bark = lambda x, y, z: .02*noise(x, y*.25, z, .12)
-    def br(p, d, L, r, lv):
-        for i in range(3): q = p+d*L/3; S.cap(p, q, r*(1-.12*i), 'bark', r2=r*(1-.12*(i+1)), k=.05, disp=bark); p, d = q, d+g.normal(0,.16,3)+A((0,.06,0)); d /= np.linalg.norm(d)
-        if lv >= 2: tips.append(p); rads.append(g.uniform(.6,.9)*H/7)
-        if lv == 3: return
+    """Tronc sculpté + feuillage en cartes ; kind : rond, fuseau, conifere, mort, bouleau, pin, saule, cypres, buisson."""
+    g = np.random.default_rng(sd); r0 = {'fuseau':1.6, 'cypres':1.25, 'bouleau':2.5, 'buisson':2.4}.get(kind, 3.4)*H/7; r0 = max(r0, 2.2 if kind == 'buisson' else 1.2)
+    S = Sculpt((-r0,-.3,-r0), (r0,H+.8,r0), .04 if kind != 'buisson' else .03); tips, rads = [], []
+    bmat = 'birch' if kind == 'bouleau' else 'pine_bark' if kind == 'pin' else 'bark'
+    bark = lambda x, y, z: .02*noise(x, y*.25, z, .12)
+    def br(p, d, L, r, lv, max_lv=3):
+        for i in range(3): q = p+d*L/3; S.cap(p, q, r*(1-.12*i), bmat, r2=r*(1-.12*(i+1)), k=.05, disp=bark); p, d = q, d+g.normal(0,.16,3)+A((0,.06,0)); d /= np.linalg.norm(d)
+        if lv >= max_lv-1: tips.append(p); rads.append(g.uniform(.6,.9)*H/7)
+        if lv == max_lv: return
         if kind == 'mort' and lv >= 1 and g.random() < .45: return
-        for i in range(3 if lv else 4): a = i*2.1+g.uniform(0,1.5)+lv; e = d*.55+A((np.cos(a),.35,np.sin(a)))*g.uniform(.6,.9); br(p-d*L*.12*i, e/np.linalg.norm(e), L*g.uniform(.5,.7), max(r*.52,.035), lv+1)
+        for i in range(3 if lv else 4): a = i*2.1+g.uniform(0,1.5)+lv; e = d*.55+A((np.cos(a),.35,np.sin(a)))*g.uniform(.6,.9); br(p-d*L*.12*i, e/np.linalg.norm(e), L*g.uniform(.5,.7), max(r*.52,.035), lv+1, max_lv)
     if kind in ('rond','mort'): br(A((0,-.2,0)), A((.04,1,.02)), H*.42, .2*H/7, 0)
+    elif kind == 'bouleau':
+        # Bouleau élancé à écorce blanche striée de noir et ramure légère
+        S.cap((0,-.2,0), (0,H*.76,0), .14*H/7, 'birch', r2=.045, disp=bark)
+        for y in np.arange(.5, H*.72, .45): a = g.uniform(0, 6.28); S.box((np.cos(a)*.12, y, np.sin(a)*.12), (.13, .025, .05), 'dark', rot=(0, a, 0), paint=True)
+        for i in range(7):
+            t = .35+.62*i/7; a = i*2.3+g.uniform(0,.4); p0 = A((0,H*t,0)); d0 = A((np.cos(a)*.55,.85,np.sin(a)*.55)); d0 /= np.linalg.norm(d0)
+            br(p0, d0, H*.26*(1.15-t*.45), .06, 1, 2)
+    elif kind == 'pin':
+        # Pin parasol / maritime : long fût dégagé brun-rouge et couronne haute en ombrelle
+        S.cap((0,-.2,0), (.18,H*.62,.1), .19*H/7, 'pine_bark', r2=.11*H/7, disp=bark)
+        top = A((.18,H*.60,.1))
+        for i in range(6):
+            a = i*1.05+g.uniform(-.2,.2); out = A((np.cos(a),.52,np.sin(a))); out /= np.linalg.norm(out)
+            p1 = top+out*H*.24; S.cap(top, p1, .09, 'pine_bark', r2=.045, disp=bark)
+            for j in range(3):
+                b = a+(j-1)*.55; q = p1+A((np.cos(b)*1.35, .55+g.uniform(-.15,.35), np.sin(b)*1.35))
+                S.cap(p1, q, .045, 'pine_bark', r2=.02); tips.append(q); rads.append(g.uniform(.75,1.15))
+        tips.append(top+A((0,H*.32,0))); rads.append(1.4)
+    elif kind == 'saule':
+        # Saule pleureur : tronc trapu incliné et rideaux pendants de rameaux
+        S.cap((0,-.2,0), (.2,H*.36,0), .28*H/7, 'bark', r2=.2*H/7, disp=bark)
+        top = A((.2,H*.34,0))
+        for i in range(7):
+            a = i*.9+g.uniform(-.15,.15); L = g.uniform(1.8,2.5)*H/7; p1 = top+A((np.cos(a)*L, H*.28+g.uniform(-.3,.4), np.sin(a)*L))
+            S.cap(top, p1, .11, 'bark', r2=.045, disp=bark)
+            for k in range(5):
+                frac = .35+.65*k/4; base = top+(p1-top)*frac+A((g.normal(0,.25), 0, g.normal(0,.25)))
+                for d_y in np.linspace(0, H*.42, 4): tips.append(base-A((0,d_y,0))); rads.append(.55)
+    elif kind == 'cypres':
+        # Cyprès méditerranéen : colonne étroite et très dense en flamme
+        S.cap((0,-.2,0), (0,H*.94,0), .14*H/7, 'bark', r2=.03, disp=bark)
+        for i in range(95):
+            t = i/95; a = i*2.4; y = H*(.08+.90*t); q = (.68*np.sin((t*.88+.10)*np.pi)**.65+.08)*H/7
+            tips.append(A((np.cos(a)*q*.5, y, np.sin(a)*q*.5))); rads.append(q*.48+.12)
+    elif kind == 'buisson':
+        # Buisson / haie d'aubépine : plusieurs tiges basses et feuillage dense étalé
+        for i in range(6):
+            a = i*1.05+g.uniform(-.25,.25); L = g.uniform(1.1,1.7); p1 = A((np.cos(a)*L*.85, H*g.uniform(.45,.82), np.sin(a)*L*.85))
+            S.cap((0,-.1,0), p1, .07, 'bark', r2=.025, disp=bark); tips.append(p1); rads.append(.78)
+            tips.append(p1*A((1.2,.65,1.2))); rads.append(.65)
+        tips.append(A((0,H*.75,0))); rads.append(.85)
     else:
         S.cap((0,-.2,0), (0,H*.93,0), .17*H/7, 'bark', r2=.04, disp=bark)
         for i in range(70 if kind == 'fuseau' else 95):
             t = i/(70 if kind == 'fuseau' else 95); a = i*2.4; y = H*(.16+.82*t); q = (.85*np.sin((t*.86+.12)*np.pi)**.7 if kind == 'fuseau' else 2.05*(1-t)**.9+.1)*H/7; tips.append(A((np.cos(a)*q*.62,y-(q*.22 if kind == 'conifere' else 0),np.sin(a)*q*.62))); rads.append(q*.55+.14); kind == 'conifere' and i%4 == 0 and S.cap((0,y,0), (np.cos(a)*q*.9,y-q*.3,np.sin(a)*q*.9), .035, 'bark', r2=.015)
-    [S.cap((0,.35,0), (np.cos(a)*.42*H/7,-.1,np.sin(a)*.42*H/7), .12*H/7, 'bark', r2=.05, k=.12) for a in np.arange(5)*1.26]; S.bake(name, W, wash=(.05,.12), tris=(1500 if kind == 'mort' else 700, 160), size=512)
+    if kind != 'buisson': [S.cap((0,.35,0), (np.cos(a)*.42*H/7,-.1,np.sin(a)*.42*H/7), .12*H/7, bmat, r2=.05, k=.12) for a in np.arange(5)*1.26]
+    S.bake(name, W, wash=(.05,.12), tris=(1500 if kind == 'mort' else 700, 160), size=512)
     if kind == 'mort': return
-    ctr = A((0,H*(.62 if kind == 'rond' else .5),0)); lods = []
+    ctr = A((0,H*(.76 if kind == 'pin' else .62 if kind in ('rond','bouleau','buisson') else .5),0)); lods = []
     for n, sz in ((1000,.47),(480,.66),(200,.98)):
-        if kind == 'conifere': sz *= .95
-        k = g.integers(len(tips), size=n); d = g.normal(size=(n,3)); d /= np.linalg.norm(d, axis=1, keepdims=True); p = A(tips)[k]+d*(A(rads)[k]*g.random(n)**.4)[:,None]*A((1.05,.75,1.05)); o = p-ctr*A((1,.0,1))-A((0,1,0))*(ctr[1] if kind == 'rond' else p[:,1:2]*.93); o /= np.linalg.norm(o, axis=1, keepdims=True)+1e-6
-        m = o*.7+d*.5+g.normal(0,.35,(n,3))+A((0,.35,0)); m /= np.linalg.norm(m, axis=1, keepdims=True); u = np.cross(m, g.normal(size=(n,3))); u /= np.linalg.norm(u, axis=1, keepdims=True); v = np.cross(m, u); s = (sz*g.uniform(.7,1.25,n)*H/7)[:,None]*(.8 if kind == 'fuseau' else 1)
-        P = np.stack([p-u*s-v*s, p+u*s-v*s, p+u*s+v*s, p-u*s+v*s], 1).reshape(-1,3); N = o*.8+d*.35+A((0,.3,0)); N /= np.linalg.norm(N, axis=1, keepdims=True); hy = np.clip(.5+.5*(o*A((.4,1,.4))).sum(1), 0, 1); dep = np.clip(np.linalg.norm((p-ctr)/A((2.6,2.6 if kind == 'rond' else H*.5,2.6)), axis=1)*7/H, .25, 1); sh = (.35+.75*hy)*(.45+.55*dep)*g.uniform(.82,1.18,n)
+        if kind in ('conifere','cypres'): sz *= .92
+        elif kind == 'saule': sz *= 1.08
+        elif kind == 'buisson': sz *= 1.15
+        k = g.integers(len(tips), size=n); d = g.normal(size=(n,3)); d /= np.linalg.norm(d, axis=1, keepdims=True)
+        spread_v = .45 if kind == 'pin' else 1.25 if kind == 'saule' else .75
+        p = A(tips)[k]+d*(A(rads)[k]*g.random(n)**.4)[:,None]*A((1.05,spread_v,1.05)); p[:,1] = np.maximum(p[:,1], .25 if kind in ('saule','buisson') else .8)
+        o = p-ctr*A((1,.0,1))-A((0,1,0))*(ctr[1] if kind in ('rond','pin','bouleau','buisson') else p[:,1:2]*.93); o /= np.linalg.norm(o, axis=1, keepdims=True)+1e-6
+        m = o*.7+d*.5+g.normal(0,.35,(n,3))+A((0,.35,0)); m /= np.linalg.norm(m, axis=1, keepdims=True); u = np.cross(m, g.normal(size=(n,3))); u /= np.linalg.norm(u, axis=1, keepdims=True); v = np.cross(m, u)
+        scale_h = max(H/7, .55) if kind == 'buisson' else H/7
+        s = (sz*g.uniform(.7,1.25,n)*scale_h)[:,None]*(.75 if kind in ('fuseau','cypres') else 1)
+        P = np.stack([p-u*s-v*s, p+u*s-v*s, p+u*s+v*s, p-u*s+v*s], 1).reshape(-1,3); N = o*.8+d*.35+A((0,.3,0)); N /= np.linalg.norm(N, axis=1, keepdims=True); hy = np.clip(.5+.5*(o*A((.4,1,.4))).sum(1), 0, 1); dep = np.clip(np.linalg.norm((p-ctr)/A((2.6,2.6 if kind in ('rond','pin','bouleau','buisson') else H*.5,2.6)), axis=1)*7/max(H,3.5), .25, 1); sh = (.35+.75*hy)*(.45+.55*dep)*g.uniform(.82,1.18,n)
         q = g.integers(4, size=n); uv = np.stack([A([(0,0),(1,0),(1,1),(0,1)])*.5+A([(i%2)*.5,(i//2)*.5]) for i in q]).reshape(-1,2); c = np.repeat(np.clip(sh, 0, 1)[:,None], 4, 0)*np.ones(3); i = np.arange(n)[:,None]*4; lods.append((P, np.repeat(N, 4, 0), uv, np.concatenate([c, c[:,:1]*0+1], 1), np.zeros((n*4,3)), np.concatenate([i+A([a]) for a in ((0,1,2),(0,2,3))])))
     write(name+'_f', lods, 0)
 def stump(name): S = Sculpt((-.7,-.2,-.7), (.7,1.1,.7), .018); g = np.random.default_rng(2); S.cap((0,-.1,0), (0,.45,0), .2, 'bark', r2=.17, disp=lambda x, y, z: .02*noise(x, y*.3, z, .1)); [S.cap((np.cos(a)*.1,.4,np.sin(a)*.1), (np.cos(a)*.13,g.uniform(.5,.9),np.sin(a)*.13), .05, 'straw', r2=.008) for a in np.arange(9)*.7]; [S.cap((0,.25,0), (np.cos(a)*.45,-.08,np.sin(a)*.45), .1, 'bark', r2=.04, k=.1) for a in np.arange(5)*1.26]; S.bake(name, W, tris=(420, 90), size=256)
@@ -241,7 +294,9 @@ def tuft(name, sd, n, hgt, spread, w):
     P = np.stack([b-s, b+s, b+ln+up], 1).reshape(-1,3); N = np.tile(A((0,1,0.)), (n*3,1))+np.repeat(ln, 3, 0); N /= np.linalg.norm(N, axis=1, keepdims=True); c = np.tile(A([.55,.55,1.])[:,None]*np.ones(3), (n,1))*np.repeat(g.uniform(.8,1.,n), 3)[:,None]; i = np.arange(n)[:,None]*3; write(name, [(P, N, np.tile(A([(0,0),(1,0),(.5,1)]), (n,1)), np.concatenate([c, c[:,:1]*0+1], 1), np.zeros((n*3,3)), i+A([(0,1,2)]))], 0)
 JOBS = {'plinth':(plinth,0), 'corner_stone':(corner,'stone2'), 'corner_beam':(corner,'beam'), 'slab0':(slab,0,0), 'slab1':(slab,1,0), **{f'chimney_{f}':(chimney,f) for f in ('brick','stone','plaster','iron')},
   'span0':(span,0,0), 'span1':(span,1,0), 'span2':(span,2,0), 'span_t':(tspan,0), 'wire':(wire,), 'hedgehog':(hedgehog,), 'crates':(crates,), 'barrels':(barrels,), 'pole':(pole,), 'mine':(small,'mine'), 'grenade':(small,'grenade'), 'bomb':(small,'bomb'), 'plane':(plane,), 'stump':(stump,),
-  'tree0':(tree,3,7,'rond'), 'tree1':(tree,11,6.2,'rond'), 'tree2':(tree,5,9.5,'fuseau'), 'tree3':(tree,7,8.5,'conifere'), 'tree4':(tree,9,6.5,'mort'), 'grass0':(tuft,1,26,.3,.34,.016), 'grass1':(tuft,2,18,.55,.25,.02), 'grass2':(tuft,3,34,.2,.42,.014)}
+  'tree0':(tree,3,7,'rond'), 'tree1':(tree,11,6.2,'rond'), 'tree2':(tree,5,9.5,'fuseau'), 'tree3':(tree,7,8.5,'conifere'), 'tree4':(tree,9,6.5,'mort'),
+  'tree5':(tree,17,8.0,'bouleau'), 'tree6':(tree,23,9.0,'pin'), 'tree7':(tree,31,7.2,'saule'), 'tree8':(tree,37,9.2,'cypres'), 'tree9':(tree,43,2.9,'buisson'),
+  'grass0':(tuft,1,26,.3,.34,.016), 'grass1':(tuft,2,18,.55,.25,.02), 'grass2':(tuft,3,34,.2,.42,.014)}
 def variants(jobs, n, count, f, *a):
     """Variantes `n`, `n-1`, `n-2`… : le pont Rust en tire une par exemplaire."""
     for k in range(count): jobs[n if k == 0 else f'{n}-{k}'] = (f, *a, k)

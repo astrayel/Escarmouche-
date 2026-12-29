@@ -10,16 +10,16 @@ pub const BARE: u8 = 255;
 pub const LETTERS: &[u8] = b"swfabvodDg";
 pub const FLOORS: u8 = 20;
 pub const LEN: u8 = 20;
-/// Une façade d'étage ; `row` : une lettre par panneau vu de l'extérieur, 0 ou absente = inchangée ; `sign` : modèle du catalogue dont on reprend l'écriteau + 1, 0 = inchangé.
+/// Une façade d'étage ; `row` : une lettre par panneau vu de l'extérieur, 0 ou absente = inchangée ; `sign` : modèle du catalogue dont on reprend l'écriteau + 1, 0 = inchangé ; `text` : écriteau libre saisi par l'utilisateur (prioritaire si non vide).
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
-pub struct Face { pub skin: u8, pub row: Vec<u8>, pub sign: u8 }
-/// `floors` 0, `skin` et `roof` `KEEP` : ceux de l'objet. `faces` : par mur et par étage, le pignon étant l'étage au-dessus du dernier.
+pub struct Face { pub skin: u8, pub row: Vec<u8>, pub sign: u8, pub text: String }
+/// `floors` 0, `dep` 0, `skin` et `roof` `KEEP` : ceux de l'objet. `faces` : par mur et par étage, le pignon étant l'étage au-dessus du dernier.
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
-pub struct Look { pub floors: u8, pub skin: u8, pub roof: u8, /* cheminées, `KEEP` : assorties aux murs */ pub flue: u8, pub faces: BTreeMap<(u8, u8), Face> }
-pub static PLAIN: Look = Look { floors: 0, skin: KEEP, roof: KEEP, flue: KEEP, faces: BTreeMap::new() };
-impl Default for Face { fn default() -> Self { Self { skin: KEEP, row: vec![], sign: 0 } } }
+pub struct Look { pub floors: u8, pub dep: u8, pub skin: u8, pub roof: u8, /* cheminées, `KEEP` : assorties aux murs */ pub flue: u8, pub faces: BTreeMap<(u8, u8), Face> }
+pub static PLAIN: Look = Look { floors: 0, dep: 0, skin: KEEP, roof: KEEP, flue: KEEP, faces: BTreeMap::new() };
+impl Default for Face { fn default() -> Self { Self { skin: KEEP, row: vec![], sign: 0, text: String::new() } } }
 impl Look {
-    pub fn sane(&self) -> bool { self.floors <= FLOORS && self.faces.len() <= 4000 && self.faces.values().all(|f| f.row.len() <= 200 && f.row.iter().all(|c| *c == 0 || LETTERS.contains(c)) && signed(f.sign)) }
+    pub fn sane(&self) -> bool { self.floors <= FLOORS && self.dep <= 4 && self.faces.len() <= 4000 && self.faces.values().all(|f| f.row.len() <= 200 && f.row.iter().all(|c| *c == 0 || LETTERS.contains(c)) && signed(f.sign) && f.text.chars().count() <= 40 && !f.text.chars().any(|c| c.is_control())) }
     pub fn or(own: u8, base: u8) -> u8 { if own == KEEP { base } else { own } }
 }
 pub fn signed(s: u8) -> bool { s == 0 || s == BARE || catalog().get(s as usize - 1).is_some_and(|m| !m.sign.is_empty()) }
@@ -33,9 +33,9 @@ impl Span {
     pub const LIST: [Span; 5] = [Span::Panel, Span::Storey, Span::Wall, Span::Ring, Span::All];
     pub fn takes(self, at: At, (side, f): (u8, u8)) -> bool { match self { Span::Panel | Span::Storey => (side, f) == (at.side, at.f), Span::Wall => side == at.side, Span::Ring => f == at.f, Span::All => true } }
 }
-/// Réglage : matériau (`KEEP` = d'origine), lettre de panneau (0 = d'origine), écriteau (0 = d'origine), ou tout remettre d'origine.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Edit { Skin(u8), Panel(u8), Sign(u8), Reset }
+/// Réglage : matériau (`KEEP` = d'origine), lettre de panneau (0 = d'origine), écriteau catalogue (0 = d'origine), texte libre, ou tout remettre d'origine.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edit { Skin(u8), Panel(u8), Sign(u8), Text(String), Reset }
 impl Building {
     /// Façades réglables une à une ; les ouvrages d'un seul tenant et les monuments n'en ont pas.
     pub fn fronts(&self) -> bool { self.free.as_ref().map_or(self.shape < 4, |p| !p.monument()) }
@@ -51,7 +51,8 @@ impl Building {
         for i in 0..n { let Some((band, f)) = self.band(i).and_then(|b| Some((b, l.faces.get(&b)?))) else { continue }; let wall = self.elems[i].wall(); let old = if wall { role(self.shown(i)).1 } else { 100 };
             if let Some(c) = f.row.get(self.rank(i)).filter(|c| wall && **c > 0) { self.face[i] = *c; self.elems[i].k = role(*c).0; } self.coat[i] = Look::or(f.skin, self.skin);
             let pct = if wall { role(self.shown(i)).1 } else { 100 }; let e = &mut self.elems[i]; if (pct, self.coat[i]) != (old, self.skin) { e.max = (wall_hp(self.coat[i]) as i32 * pct / 100) as i16; e.hp = e.max; }
-            if f.sign > 0 && !self.signs.iter().any(|s| (s.0, s.1) == band) { self.signs.push((band.0, band.1, f.sign)); } }
+            if !f.text.is_empty() && !self.texts.iter().any(|s| (s.0, s.1) == band) { self.texts.push((band.0, band.1, f.text.clone())); }
+            else if f.text.is_empty() && f.sign > 0 && !self.signs.iter().any(|s| (s.0, s.1) == band) { self.signs.push((band.0, band.1, f.sign)); } }
         self
     }
     /// Lettre d'un panneau, déduite de son rôle si rien ne la fixe.
@@ -69,8 +70,8 @@ impl MapData {
     /// Règle les façades du bâtiment `b` ; un écriteau ne concerne que la façade d'étage visée.
     pub fn restyle(&mut self, b: &Obj, at: At, span: Span, edit: Edit) -> bool {
         let q = self.raise(0, b); if !q.fronts() || !signed(if let Edit::Sign(s) = edit { s } else { 0 }) { return false; } let mut l = self.look(b).clone(); let mut bands: Vec<(u8, u8)> = (0..q.elems.len()).filter_map(|i| q.band(i)).collect(); bands.sort_unstable(); bands.dedup();
-        for band in bands { if !(if matches!(edit, Edit::Sign(_)) { Span::Storey } else { span }).takes(at, band) { continue; } let n = q.row(band).len(); let f = l.faces.entry(band).or_default();
-            match edit { Edit::Skin(s) => f.skin = s, Edit::Sign(s) => if n > 0 { f.sign = s }, Edit::Reset if span != Span::Panel => *f = Face::default(),
+        for band in bands { if !(if matches!(edit, Edit::Sign(_) | Edit::Text(_)) { Span::Storey } else { span }).takes(at, band) { continue; } let n = q.row(band).len(); let f = l.faces.entry(band).or_default();
+            match &edit { Edit::Skin(s) => f.skin = *s, Edit::Sign(s) => if n > 0 { f.sign = *s; f.text.clear(); }, Edit::Text(t) => if n > 0 { let s: String = t.trim().chars().filter(|c| !c.is_control()).take(40).collect(); f.text = s; if !f.text.is_empty() { f.sign = 0; } }, Edit::Reset if span != Span::Panel => *f = Face::default(),
                 Edit::Panel(_) | Edit::Reset => { let c = if let Edit::Panel(c) = edit { c } else { 0 }; f.row.resize(n, 0); if span != Span::Panel { f.row.fill(c); } else if let Some(p) = f.row.get_mut(at.i as usize) { *p = c; } if f.row.iter().all(|c| *c == 0) { f.row.clear(); } } } }
         l.faces.retain(|_, f| *f != Face::default()); if !l.sane() { return false; } if l == PLAIN { self.looks.remove(&(b.x, b.y)); } else { self.looks.insert((b.x, b.y), l); } true
     }

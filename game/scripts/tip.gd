@@ -2,9 +2,9 @@ class_name Tip
 extends PanelContainer
 ## Fiches d'information : infobulles de l'interface et survol du champ de bataille.
 const SIDE := [Color("8aff6a"), Color("7fc4ff"), Color("ff7a5a"), Color("cfc4ac")]  # moi, allié, ennemi, neutre
-const CAT := {"foot": "d6c08a", "support": "7fd0a8", "gun": "e59a5c", "horse": "d39ae0", "track": "9db8d6", "wheel": "b9cc7a", "building": "d8a98a", "zone": "ffd76a", "ground": "a9b48c"}
+const CAT := {"foot": "d6c08a", "support": "7fd0a8", "gun": "e59a5c", "horse": "d39ae0", "track": "9db8d6", "wheel": "b9cc7a", "boat": "5eb8d8", "air": "b8c6e8", "building": "d8a98a", "zone": "ffd76a", "ground": "a9b48c"}
 const WARN := Color("ff9a6a"); const GOOD := Color("a8dc8a")
-const PROPS := {5: "LOGS", 6: "PLANKS", 7: "COAL", 8: "CASTINGS", 9: "STALL", 10: "WIRE", 11: "SANDBAG", 12: "WALL", 13: "HEDGEHOG"}  # rangs de sim::map::o
+const PROPS := {5: "LOGS", 6: "PLANKS", 7: "COAL", 8: "CASTINGS", 9: "STALL", 10: "WIRE", 11: "SANDBAG", 12: "WALL", 13: "HEDGEHOG", 60: "QUAY", 61: "PIER", 62: "CRANE", 63: "BOLLARD", 64: "CARGO", 65: "BARGE", 66: "BUOY", 67: "LIGHTHOUSE"}  # rangs de sim::map::o
 const ORDERS := ["", "move", "amove", "attack", "attack", "ground", "hold", "patrol", "garrison", "", "unload", "mine", "bridge", "charge", "retreat", "smoke", "dig"]  # rangs de Game.O
 
 ## Bouton dont l'infobulle est une fiche ; `tooltip_text` porte sa référence (voir `of`).
@@ -73,7 +73,7 @@ static func _unit(g: Game, p: Dictionary, d: Dictionary) -> Dictionary:
 		add.call(u.squad > 1, t("H_SQUAD") % [o.men, u.squad]); add.call(o.cover > 10, t("H_COVER") % o.cover, GOOD); add.call(u.get("cargo", 0) > 0, t("CARGO") + " %d / %d" % [o.cargo, u.get("cargo", 0)])
 	add.call(d.inside, t("H_INSIDE")); add.call(u.armor > 0, t("H_ARMOR") % u.armor); l.append_array(arms(u))
 	if g.mine():
-		add.call(p.foe and not g.sel.is_empty(), t("H_ATTACK"), SIDE[2]); add.call(p.own and int(d.kind) == 11 and not g.sel.is_empty() and p.id not in g.sel, t("H_BOARD"), SIDE[0]); add.call(p.own and u.squad > 1, t("H_PICK_%d" % int(App.opt.solo)))
+		add.call(p.foe and not g.sel.is_empty(), t("H_ATTACK"), SIDE[2]); add.call(p.own and u.get("cargo", 0) > 0 and not g.sel.is_empty() and p.id not in g.sel, t("H_BOARD"), SIDE[0]); add.call(p.own and u.squad > 1, t("H_PICK_%d" % int(App.opt.solo)))
 	return {"pic": (Icons.tex if int(d.owner) == int(g.hud.me) else Icons.gray).get(int(d.kind)), "title": t("U_" + u.id), "col": s[1], "pills": [pill("CAT_" + c, Color(CAT[c])), s], "hp": d.hp, "lines": l}
 static func _building(g: Game, p: Dictionary, d: Dictionary) -> Dictionary:
 	var s := _side(g, int(d.owner)); var l := []; var k := int(d.shape); var plan := int(d.plan); var n := t("ED_HOUSE")

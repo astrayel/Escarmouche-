@@ -1,9 +1,9 @@
 //! Navigation : grilles de coût par classe, champs de flux partagés par groupe.
 use crate::{fx::*, rules::Class};
 pub const BLOCK: u8 = 255;
-pub fn ci(c: Class) -> usize { match c { Class::Foot => 0, Class::Horse => 1, Class::Wheel | Class::Gun => 2, Class::Track => 3 } }
+pub fn ci(c: Class) -> usize { match c { Class::Foot | Class::Air => 0, Class::Horse => 1, Class::Wheel | Class::Gun => 2, Class::Track => 3, Class::Boat => 4 } }
 #[derive(Clone, Default)]
-pub struct Nav { pub w: i32, pub h: i32, pub cost: [Vec<u8>; 4], pub ver: u32, pub flows: Vec<Flow>, /* grandes cartes seulement */ pub wide: Option<Wide> }
+pub struct Nav { pub w: i32, pub h: i32, pub cost: [Vec<u8>; 5], pub ver: u32, pub flows: Vec<Flow>, /* grandes cartes seulement */ pub wide: Option<Wide> }
 /// Champ de flux calculé à la demande : l'onde s'arrête dès que la case interrogée est atteinte.
 /// `dist` vaut coût + 1, modulo 65536 (deux cases voisines diffèrent de 112 au plus), `dir` direction + 1 ; 0 = inconnu, ce qui laisse les pages vierges non allouées.
 #[derive(Clone)]
@@ -72,14 +72,14 @@ impl Flow {
 const TILE: i32 = 8; const POCKETS: usize = 8;
 /// Trajets grossiers des grandes cartes : un nœud par poche libre de chaque tuile de 8 m, relié aux poches voisines par les cases en vis-à-vis. La connexité est celle de la grille fine.
 #[derive(Clone, Default)]
-pub struct Wide { tw: i32, th: i32, /* poche + 1 par case ; 0 : bloquée ou poche en trop */ pocket: [Vec<u8>; 4], /* par nœud : coût de traversée, 0 si absent, et case la plus commode */ node: [Vec<(u16, u32)>; 4], /* change quand la connexité ou un coût change */ ver: [u32; 4], ways: Vec<Trek> }
+pub struct Wide { tw: i32, th: i32, /* poche + 1 par case ; 0 : bloquée ou poche en trop */ pocket: [Vec<u8>; 5], /* par nœud : coût de traversée, 0 si absent, et case la plus commode */ node: [Vec<(u16, u32)>; 5], /* change quand la connexité ou un coût change */ ver: [u32; 5], ways: Vec<Trek> }
 /// Distances de tous les nœuds à un but, calculées à la demande comme `Flow`.
 #[derive(Clone)]
 struct Trek { cl: usize, goal: u32, ver: u32, born: u32, used: u32, dist: Vec<u32>, next: Vec<u32>, open: std::collections::BinaryHeap<std::cmp::Reverse<(u32, u32)>> }
 const ETAPE: u32 = 4 * 5 * 96; // étape : environ 96 m de route
 impl Wide {
     /// Recalcule les tuiles touchées par un rectangle de cases.
-    fn update(&mut self, w: i32, h: i32, cost: &[Vec<u8>; 4], r: [i32; 4]) {
+    fn update(&mut self, w: i32, h: i32, cost: &[Vec<u8>; 5], r: [i32; 4]) {
         let tw = self.tw; let one = |cost: &[u8], pocket: &mut [u8], node: &mut [(u16, u32)], ver: &mut u32| { let mut chg = false; for ty in r[1] / TILE..=r[3] / TILE { for tx in r[0] / TILE..=r[2] / TILE {
             let (x0, y0, x1, y1) = (tx * TILE, ty * TILE, (tx * TILE + TILE).min(w), (ty * TILE + TILE).min(h)); let base = (ty * tw + tx) as usize * POCKETS; let old: Vec<u8> = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (y * w + x) as usize)).map(|c| std::mem::take(&mut pocket[c])).collect(); let was = node[base..base + POCKETS].to_vec(); node[base..base + POCKETS].fill((0, 0)); let mut n = 0;
             for y in y0..y1 { for x in x0..x1 { let c = (y * w + x) as usize; if cost[c] == BLOCK || pocket[c] > 0 || n == POCKETS { continue; } n += 1; pocket[c] = n as u8; let mut st = vec![(x, y)]; let (mut sum, mut num, mut low, mut best) = (0u32, 0u32, 255u32, (u32::MAX, 0));
@@ -102,7 +102,7 @@ impl Wide {
 impl Nav {
     /// À appeler après toute modification des coûts dans le rectangle.
     pub fn touch(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
-        let n = (self.w * self.h) as usize; if n <= 768 * 768 { return; } let (w, h) = (self.w, self.h); let q = self.wide.get_or_insert_with(|| { let (tw, th) = ((w + TILE - 1) / TILE, (h + TILE - 1) / TILE); Wide { tw, th, pocket: std::array::from_fn(|_| vec![0; n]), node: std::array::from_fn(|_| vec![(0, 0); (tw * th) as usize * POCKETS]), ver: [1; 4], ways: vec![] } }); q.update(w, h, &self.cost, [x0, y0, x1, y1]);
+        let n = (self.w * self.h) as usize; if n <= 768 * 768 { return; } let (w, h) = (self.w, self.h); let q = self.wide.get_or_insert_with(|| { let (tw, th) = ((w + TILE - 1) / TILE, (h + TILE - 1) / TILE); Wide { tw, th, pocket: std::array::from_fn(|_| vec![0; n]), node: std::array::from_fn(|_| vec![(0, 0); (tw * th) as usize * POCKETS]), ver: [1; 5], ways: vec![] } }); q.update(w, h, &self.cost, [x0, y0, x1, y1]);
     }
     /// Étape suivante vers un but lointain. `None` : pas de trajet grossier ici ; `Some(None)` : but inaccessible.
     fn trek(&mut self, cl: usize, x: i32, y: i32, gx: i32, gy: i32, tick: u32) -> Option<Option<(i32, i32)>> {

@@ -617,3 +617,71 @@ HEAD5|Gare russe|Russian station
 ED_WHEEL0|Roue de moulin|Mill wheel
 ED_WHEEL1|Roue de fonte|Cast-iron wheel
 ED_WHEEL2|Roue de pressoir|Press wheel
+ED_TAB_TERRAIN|Terrain|Terrain
+ED_TAB_ROADS|Routes|Roads
+ED_TAB_NATURE|Nature|Nature
+ED_TAB_BUILD|Bâti|Build
+ED_TAB_TOWN|Ville|Town
+ED_TAB_WORKS|Ouvrages|Works
+ED_TAB_PORT|Port|Port
+ED_TAB_RULES|Règles|Rules
+ED_PORT|Port et fleuve|Port and river
+ED_TREE5|Bouleau|Birch
+ED_TREE6|Pin|Pine
+ED_TREE7|Saule pleureur|Weeping willow
+ED_TREE8|Cyprès|Cypress
+ED_TREE9|Buisson|Bush
+ED_QUAY|Quai de pierre|Stone quay
+ED_PIER|Ponton bois|Wooden pier
+ED_CRANE|Grue portuaire|Harbour crane
+ED_BOLLARD|Bitte d'amarrage|Mooring bollard
+ED_CARGO|Caisses de fret|Cargo crates
+ED_BARGE|Péniche|Barge
+ED_BUOY|Bouée|Buoy
+ED_LIGHTHOUSE|Phare fluvial|River lighthouse
+ED_MARK|Marquage|Markings
+ED_MARK0|Aucun|None
+ED_MARK1|Axe discontinu|Dashed centreline
+ED_MARK2|Axe continu|Solid centreline
+ED_MARK3|Double axe|Double centreline
+ED_MARK4|Axe et rives|Centre and edge lines
+ED_MARK5|Passages piétons|Crosswalks
+ED_DEP|Largeur|Width
+ED_STEEPLE|Clocher|Steeple
+ED_SIGN_TXT|Texte libre|Custom sign
+ED_SIGN_PH|Texte de l'écriteau…|Sign text…
+CAT_boat|Fluvial|Naval
+CAT_air|Aviation|Air
+U_assault_boat|Vedette d'assaut|Assault boat
+UD_assault_boat|Embarcation rapide : transporte 10 fantassins sur les fleuves et appuie le débarquement à la mitrailleuse.|Fast river craft: carries 10 infantry across waterways and supports landings with a machine gun.
+U_gunboat|Canonnière fluviale|River gunboat
+UD_gunboat|Navire blindé léger : canon de tourelle et mitrailleuse lourde antiaérienne. Passe sous les ponts permanents.|Lightly armoured river vessel with turret cannon and anti-air heavy machine gun. Passes under permanent bridges.
+U_monitor|Monitor fluvial|River monitor
+UD_monitor|Cuirassé fluvial lourdement blindé, armé d'une pièce lourde à longue portée et de fumigènes.|Heavily armoured river ironclad armed with a long-range heavy cannon and smoke rounds.
+U_recon_plane|Avion de reconnaissance|Recon aircraft
+UD_recon_plane|Biplan d'observation rapide : immense champ de vision au-dessus des obstacles et repérage des troupes cachées.|Fast observation biplane with wide sight over terrain and spotting of hidden units.
+U_fighter|Chasseur|Fighter
+UD_fighter|Monoplan rapide armé de mitrailleuses lourdes : intercepte les avions ennemis et mitraille les cibles légères.|Fast monoplane armed with heavy machine guns: intercepts enemy aircraft and strafes light targets.
+U_bomber|Bombardier|Bomber
+UD_bomber|Bimoteur tactique : ses bombes dévastent blindés, artillerie et bâtiments. Mitrailleuse défensive.|Twin-engine tactical bomber: its bombs devastate armour, artillery and buildings. Defensive machine gun.
+B_shipyard|Chantier naval|Shipyard
+BD_shipyard|À poser sur la berge d'un fleuve : construit vedettes, canonnières et monitors.|Place on a riverbank: builds assault boats, gunboats and monitors.
+B_airfield|Aérodrome|Airfield
+BD_airfield|Produit avions de reconnaissance, chasseurs et bombardiers.|Produces recon planes, fighters and bombers.
+MODE_2|Siège|Siege
+MODE_3|Capture de drapeau|Capture the flag
+MODE_4|Assaut|Assault
+MODE_5|Vagues|Waves
+MODE_D2|L'équipe 1 tient la place fortifiée jusqu'au bout du compte à rebours ; les assaillants doivent capturer tous les points ou écraser la garnison.|Team 1 holds the fortified position until the timer ends; attackers must capture all zones or wipe out the garrison.
+MODE_D3|Saisissez le drapeau adverse et ramenez-le à votre camp (3 captures pour gagner).|Seize the enemy flag and bring it back to your base (3 captures to win).
+MODE_D4|L'équipe 2 attaque les secteurs les uns après les autres avec des renforts ; l'équipe 1 défend jusqu'à la fin du temps ou l'épuisement des assaillants.|Team 2 assaults sectors one after another with reinforcements; team 1 defends until time expires or attacker tickets run out.
+MODE_D5|L'équipe 1 bâtit ses défenses et survit à 10 vagues ennemies de plus en plus puissantes.|Team 1 builds defences and survives 10 increasingly powerful enemy waves.
+HUD_SIEGE|%s · %s|%s · %s
+SIEGE_DEF|Défense|Defence
+SIEGE_ATK|Siège|Siege
+HUD_CTF|Drapeaux %d - %d / %d|Flags %d - %d / %d
+HUD_ASSAULT|Secteur %d/%d · %s|Sector %d/%d · %s
+HUD_WAVE|Vague %d/%d|Wave %d/%d
+CTF_SCORED_OWN|Drapeau capturé !|Flag captured!
+CTF_SCORED_FOE|L'ennemi a capturé notre drapeau !|The enemy captured our flag!
+WAVE_CLEAR|Vague repoussée !|Wave repelled!

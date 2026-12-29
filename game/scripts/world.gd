@@ -11,7 +11,7 @@ var cam := Camera3D.new()
 var focus := Vector3(96, 0, 96); var yaw := 0.; var dist := 46.
 var _yaw := 0.; var _dist := 46.; var _focus := Vector3.ZERO; var shake := 0.; var _ground := 0.; var tilt := 0.  # inclinaison choisie, en degrés
 var env := Environment.new(); var sun := DirectionalLight3D.new(); var lens := CanvasLayer.new()
-var land := Node3D.new(); var vp := SubViewport.new(); var pen := Stamps.new(); var ground_mat: ShaderMaterial; var road_mat: ShaderMaterial; var ways := Node3D.new()
+var land := Node3D.new(); var vp := SubViewport.new(); var pen := Stamps.new(); var ground_mat: ShaderMaterial; var road_mat: ShaderMaterial; var ways := Node3D.new(); var signs_node := Node3D.new(); var _sign_sig := ""
 var t_h: ImageTexture; var t_f: ImageTexture; var t_g: ImageTexture; var _fog_t := 0.; var _land_t := 0.; var _reach := 0.; var lawn: ShaderMaterial; var hover := 0; var planes := []; var _late := 0; var turf := {}
 
 ## Dessine les empreintes accumulées dans la texture de traces (rouge : ornières, vert : brûlé, bleu : pas).
@@ -42,7 +42,7 @@ func _ready() -> void:
 	vp.disable_3d = true; vp.transparent_bg = true; vp.render_target_update_mode = SubViewport.UPDATE_DISABLED; vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE; vp.add_child(pen); add_child(vp)
 	ground_mat = Assets.smat("terrain", {"layers": Assets.soils(""), "reliefs": Assets.soils("_n")})
 	apply_options(); App.options_changed.connect(apply_options)
-	road_mat = Assets.smat("road", {"layers": Assets.soils(""), "reliefs": Assets.soils("_n")}); add_child(ways)
+	road_mat = Assets.smat("road", {"layers": Assets.soils(""), "reliefs": Assets.soils("_n")}); add_child(ways); add_child(signs_node)
 	Assets.batches(core, self, [.7, 1., 1.6][App.opt.detail]); _yaw = yaw; _dist = dist
 
 func apply_options() -> void:
@@ -68,7 +68,7 @@ func rebuild(marks := PackedByteArray()) -> void:
 		var l := w if i % 2 == 0 else h; var q := PlaneMesh.new(); q.orientation = PlaneMesh.FACE_Z; q.size = Vector2(l, 1); q.subdivide_width = int(l) - 1
 		var p := _part(q, em, [Vector3(w / 2, 0, h), Vector3(w, 0, h / 2), Vector3(w / 2, 0, 0), Vector3(0, 0, h / 2)][i]); p.rotation.y = [0, PI / 2, PI, -PI / 2][i]; p.custom_aabb = AABB(Vector3(-l / 2, -6, -1), Vector3(l, TOP + 6., 2)); p.cast_shadow = 0
 	var tm := PlaneMesh.new(); tm.size = Vector2.ONE * maxf(5000., maxf(w, h) * 4.); var tb := StandardMaterial3D.new(); tb.albedo_color = Color("3a2a1e"); tb.roughness = .75; _part(tm, tb, Vector3(w / 2, -4.5, h / 2)).cast_shadow = 0
-	_grass(); roads()
+	_grass(); roads(); refresh_signs()
 	focus = Vector3(w / 2, 0, h / 2)
 
 func _part(m: Mesh, mat: Material, p: Vector3) -> MeshInstance3D: var i := MeshInstance3D.new(); i.mesh = m; i.material_override = mat; i.position = p; land.add_child(i); return i
@@ -95,6 +95,28 @@ func _sow() -> void:
 		i.set_meta("c", c); i.multimesh = turf.ms[(x * 7 + y * 3 + k * 3) % 6]; i.position = Vector3((x + .5) * g, 0, (y + .5) * g); i.rotation.y = ((x * 5 + y) % 4) * PI / 2; i.visible = true
 ## Rubans des routes ; à rappeler quand leur tracé change.
 func roads() -> void: ribbon(ways, core.road_parts(), road_mat)
+## Écriteaux libres saisis sur les façades : panneau 3D et texte net.
+func refresh_signs() -> void:
+	var raw: String = core.custom_signs()
+	if raw == _sign_sig: return
+	_sign_sig = raw
+	for c in signs_node.get_children(): c.queue_free()
+	var list = JSON.parse_string(raw)
+	if not list is Array: return
+	var font: Font = load("res://fonts/Inter-Bold.otf")
+	var box := BoxMesh.new(); box.size = Vector3(3.6, .46, .08)
+	for s: Dictionary in list:
+		var m: Array = s.m; var c: Array = s.col
+		var root := Node3D.new()
+		root.transform = Transform3D(Basis(Vector3(m[0], m[4], m[8]), Vector3(m[1], m[5], m[9]), Vector3(m[2], m[6], m[10])), Vector3(m[3], m[7], m[11]))
+		var mi := MeshInstance3D.new(); mi.mesh = box
+		var mat := StandardMaterial3D.new(); mat.albedo_color = Color(c[0], c[1], c[2]); mat.roughness = .72; mi.material_override = mat; mi.cast_shadow = 0
+		root.add_child(mi)
+		var lb := Label3D.new(); lb.text = str(s.text); lb.font = font; lb.font_size = 64; lb.outline_size = 8; lb.outline_modulate = Color(.08, .06, .04)
+		lb.modulate = Color(.95, .90, .74); lb.shaded = true; lb.pixel_size = .0042; lb.position = Vector3(0, 0, .046)
+		var nlen := maxf(1., float(lb.text.length()))
+		if nlen > 14.: lb.scale = Vector3.ONE * clampf(14. / nlen, .45, 1.)
+		root.add_child(lb); signs_node.add_child(root)
 static func ribbon(root: Node3D, l: Array, mat: Material) -> void:
 	for c in root.get_children(): c.queue_free()
 	for a in l:
@@ -131,6 +153,7 @@ func frame(dt: float, evs: Array) -> void:
 			1:
 				if e[1] != 5: stamp(e[2], e[4], randf() * TAU, e[5] * 1.15, e[5] * 1.15, Color(0, .62, 0, 1)); for i in 7: var a := randf() * TAU; var r := e[5] * randf_range(.7, 1.7); stamp(e[2] + sin(a) * r, e[4] + cos(a) * r, a, .16 * e[5], e[5] * .42, Color(0, .3, 0, 1))
 				if e[6] > 0: shake = maxf(shake, clampf(e[5] * 9. / maxf(8., cam.position.distance_to(Vector3(e[2], e[3], e[4]))) - .25, 0., 1.4) * App.opt.shake)
+			3: refresh_signs()
 			7: _strike(e)
 			13: if e[1]: _shot_down(e)
 			16: refresh_ground()

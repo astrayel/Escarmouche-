@@ -2,12 +2,20 @@
 use crate::{build::*, catalog::catalog, fx::*, look::*, map::*, nav::*, rules::*};
 use serde::{Deserialize, Serialize};
 pub const NONE: u8 = 255;
+pub const MODE_FIXED: u8 = 0; // armée fixe
+pub const MODE_RES: u8 = 1; // ressources
+pub const MODE_SIEGE: u8 = 2; // siège
+pub const MODE_CTF: u8 = 3; // capture du drapeau
+pub const MODE_ASSAULT: u8 = 4; // assaut par secteurs
+pub const MODE_WAVES: u8 = 5; // défense par vagues
+pub const DRILL: u8 = 254; // mode exercice : ni armée ni base au départ, ni fin de partie
 pub const DRAFT: u8 = 255; // carte sans partie : navigation non calculée avant `ready`
-pub const DRILL: u8 = 2; // mode exercice : ni armée ni base au départ, ni fin de partie
+pub const CTF_GOAL: u8 = 3;
+pub const WAVE_MAX: u8 = 10;
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct PSetup { pub name: String, pub team: u8, pub ai: u8, /* 0 humain, 1..10 niveau */ pub color: u8, /* rang dans ARMIES, ou RECRUIT */ pub army: u8, pub start: u8 }
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
-pub struct Setup { pub mode: u8, /* 0 armée fixe, 1 ressources, 2 exercice */ pub players: Vec<PSetup>, pub size: u16, pub fog: bool, pub res: [i32; 2], pub seed: u64, pub minutes: u16, pub deploy: bool, /* phase de placement */ pub share: u8 /* 1 unités, 2 ressources */ }
+pub struct Setup { pub mode: u8, /* 0 armée fixe, 1 ressources, 2 siège, 3 CTF, 4 assaut, 5 vagues, 254 exercice */ pub players: Vec<PSetup>, pub size: u16, pub fog: bool, pub res: [i32; 2], pub seed: u64, pub minutes: u16, pub deploy: bool, /* phase de placement */ pub share: u8 /* 1 unités, 2 ressources */ }
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Debug, Default)]
 pub enum Ok_ { #[default] Idle, Move, AMove, Attack, AttackB, Ground, Hold, Patrol, Garrison, Board, Unload, Mine, Bridge, Charge, /* vers la base, sans tirer */ Retreat, Smoke, Dig }
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, Default, PartialEq)]
@@ -33,7 +41,7 @@ impl Prop {
     /// Hauteur (cm) qu'un empilement masque : une clôture laisse voir.
     fn screen(&self) -> i32 { let (mut h, mut s) = (0, 0); for k in std::iter::once(self.k).chain(self.rows()) { h += o::tall(k); if k != o::FENCE { s = h; } } if self.top() > 0 { s } else { 0 } }
 }
-fn toughness(k: u8) -> i16 { match k { o::WIRE => 60, o::SANDBAG => 160, o::WALL => 180, o::FENCE | o::LAMP => 40, o::HAY | o::CART | o::STALL => 90, o::LOGS | o::PLANKS => 320, o::COAL | o::CASTINGS => 600, o::FUEL => 60, o::BOULDER => 900, 32 => 700, _ => 500 } }
+fn toughness(k: u8) -> i16 { match k { o::WIRE => 60, o::SANDBAG => 160, o::WALL => 180, o::FENCE | o::LAMP => 40, o::HAY | o::CART | o::STALL => 90, o::LOGS | o::PLANKS => 320, o::COAL | o::CASTINGS => 600, o::FUEL => 60, o::BOULDER => 900, 32 => 700, o::QUAY => 1400, o::PIER => 450, o::CRANE => 900, o::BOLLARD => 800, o::CARGO => 300, o::BARGE => 600, o::BUOY => 200, o::LIGHTHOUSE => 1200, _ => 500 } }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Bridge { pub x: i32, pub y: i32, pub rot: u8, pub z: i32, pub spans: Vec<i16>, pub temp: bool }
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -52,6 +60,9 @@ pub struct Fall { pub b: u32, pub at: u32, pub owner: u8 }
 pub struct Smoke { pub x: i32, pub y: i32, pub end: u32 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Zone { pub k: u8, pub x: i32, pub y: i32, pub team: u8, pub owner: u8, pub prog: i32, pub by: u8 }
+/// Drapeau du mode Capture du drapeau (CTF).
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct CtfFlag { pub team: u8, pub home_x: i32, pub home_y: i32, pub x: i32, pub y: i32, pub carrier: u32, pub drop_tick: u32 }
 #[derive(Clone, Serialize, Deserialize, Default, Debug)]
 pub struct Player { pub team: u8, pub ai: u8, pub alive: bool, pub res: [i32; 2], pub pop: i32, pub popmax: i32, pub air_at: u32, pub air_left: i32, pub made: u32, pub lost: u32, pub kills: u32, pub razed: u32, pub mem: [i32; 8], pub ready: bool, /* obstacles offerts en armée fixe */ pub kit: i32, /* recrutement libre : reste à dépenser */ pub points: i32 }
 #[derive(Clone, Debug)]
@@ -63,7 +74,8 @@ pub enum Ev {
 pub struct World {
     pub setup: Setup, pub map: MapData, pub w: i32, pub h: i32, pub height: Vec<i16>, pub tick: u32, pub rng: Rng, pub units: Vec<Unit>, pub free: Vec<u32>, pub buildings: Vec<Building>, pub trees: Vec<Tree>, pub props: Vec<Prop>, pub bridges: Vec<Bridge>, pub shells: Vec<Shell>, pub mines: Vec<Mine>, pub charges: Vec<Charge>, pub strikes: Vec<Strike>, pub falls: Vec<Fall>, pub smokes: Vec<Smoke>, pub zones: Vec<Zone>, pub players: Vec<Player>,
     pub cover: Vec<u8>, pub vis: Vec<Vec<u8>>, pub winner: u8, pub next_squad: u32, pub hold: (u8, u32), /* tic du début des combats, 0 pendant le déploiement */ pub begun: u32, /* fin forcée du déploiement */ pub limit: u32,
-    #[serde(skip)] pub nav: Nav, #[serde(skip)] raw: [Vec<u8>; 4], #[serde(skip)] pub bcell: Vec<u16>, #[serde(skip)] tcell: Vec<u32>, #[serde(skip)] pcell: Vec<u32>, #[serde(skip)] deck: Vec<u16>, #[serde(skip)] pub ev: Vec<Ev>, /* par maille de 4 m : sol, sommet opaque, bâtiment, arbres */ #[serde(skip)] block: Vec<(i16, i16, u16, u8)>, #[serde(skip)] gs: Vec<u32>, #[serde(skip)] gi: Vec<u32>, #[serde(skip)] gt: Vec<u8>, #[serde(skip)] hits: Vec<(u32, i32, i32, u8, bool)>, pub ai_cmds: Vec<(u8, Cmd)>,
+    #[serde(default)] pub ctf_flags: Vec<CtfFlag>, #[serde(default)] pub ctf_score: [u8; 8], #[serde(default)] pub assault_stage: u8, #[serde(default)] pub assault_order: Vec<u8>, #[serde(default)] pub assault_tickets: i32, #[serde(default)] pub mode_end: u32, #[serde(default)] pub wave: u8, #[serde(default)] pub wave_at: u32, #[serde(default)] pub wave_left: u32,
+    #[serde(skip)] pub nav: Nav, #[serde(skip)] raw: [Vec<u8>; 5], #[serde(skip)] pub bcell: Vec<u16>, #[serde(skip)] tcell: Vec<u32>, #[serde(skip)] pcell: Vec<u32>, #[serde(skip)] deck: Vec<u16>, #[serde(skip)] pub ev: Vec<Ev>, /* par maille de 4 m : sol, sommet opaque, bâtiment, arbres */ #[serde(skip)] block: Vec<(i16, i16, u16, u8)>, #[serde(skip)] gs: Vec<u32>, #[serde(skip)] gi: Vec<u32>, #[serde(skip)] gt: Vec<u8>, #[serde(skip)] hits: Vec<(u32, i32, i32, u8, bool)>, pub ai_cmds: Vec<(u8, Cmd)>,
 }
 const G: i32 = 4 * M; // maille du voisinage et de la vision
 const B: i32 = 4; // maille grossière : B mailles de voisinage
@@ -73,29 +85,85 @@ const CRUSH: i32 = 350; // hauteur (cm) de mur qu'un char peut abattre
 pub const PUFF: i32 = 7 * M; // rayon d'un écran de fumée
 pub const FLY: i32 = 5 * M / 3; // course d'un avion par tic
 pub const FALL: u32 = 36; // chute d'un avion abattu, en tics
-/// Part de chaque type (%) : équilibrée, infanterie, blindée, cavalerie, artillerie.
+/// Part de chaque type (%) : équilibrée, infanterie, blindée, cavalerie, artillerie (fluvial & aérien dosés en cohérence).
 pub const ARMIES: [[i32; k::N]; 5] = [
-    [6, 27, 12, 8, 3, 9, 4, 5, 4, 2, 2, 1, 1, 2, 1, 2, 3, 2, 2, 2, 2, 1, 2, 1], [6, 29, 14, 10, 4, 11, 5, 0, 0, 1, 2, 2, 1, 3, 1, 3, 4, 2, 2, 3, 2, 0, 1, 1], [0, 30, 14, 8, 3, 10, 4, 0, 0, 5, 3, 1, 1, 2, 0, 1, 2, 3, 2, 2, 5, 1, 2, 1],
-    [6, 18, 8, 7, 4, 8, 4, 18, 16, 2, 3, 1, 1, 2, 0, 2, 2, 0, 2, 2, 3, 1, 3, 1], [0, 30, 9, 9, 4, 9, 6, 0, 5, 1, 1, 2, 1, 3, 2, 2, 5, 1, 2, 3, 1, 0, 2, 2]];
+    [6, 25, 11, 8, 3, 9, 4, 5, 4, 2, 2, 1, 1, 2, 1, 2, 3, 2, 2, 2, 2, 1, 2, 1, 1, 1, 0, 1, 1, 0],
+    [6, 28, 13, 10, 4, 11, 5, 0, 0, 1, 2, 2, 1, 3, 1, 3, 4, 2, 2, 3, 2, 0, 1, 1, 1, 0, 0, 1, 0, 0],
+    [0, 28, 13, 8, 3, 10, 4, 0, 0, 5, 3, 1, 1, 2, 0, 1, 2, 3, 2, 2, 5, 1, 2, 1, 0, 1, 1, 0, 1, 1],
+    [6, 17, 8, 7, 4, 8, 4, 17, 15, 2, 3, 1, 1, 2, 0, 2, 2, 0, 2, 2, 3, 1, 3, 1, 1, 1, 0, 1, 1, 0],
+    [0, 28, 9, 9, 4, 9, 6, 0, 5, 1, 1, 2, 1, 3, 2, 2, 5, 1, 2, 3, 1, 0, 2, 2, 0, 1, 1, 1, 0, 1]];
 /// Choix d'armée « recrutement libre », après les modèles.
 pub const RECRUIT: u8 = ARMIES.len() as u8;
 /// Recrutement libre, pour un effectif réglé : points (valeur moyenne des modèles) et nombre maximal d'unités.
 pub fn budget(size: u16) -> [i32; 2] { [size as i32 * 70, size as i32 * 5 / 4] }
 impl World {
+    pub fn has_econ(&self) -> bool { matches!(self.setup.mode, MODE_RES | MODE_WAVES) }
+    pub fn fixed_army(&self) -> bool { matches!(self.setup.mode, MODE_FIXED | MODE_SIEGE | MODE_CTF | MODE_ASSAULT) }
     pub fn new(setup: Setup, map: MapData) -> Self {
         let (w, h) = (map.w, map.h); let n = (w * h) as usize;
-        let mut s = Self { w, h, height: map.height.clone(), tick: 0, rng: Rng(setup.seed ^ 0x5DEECE66D), units: vec![], free: vec![], buildings: vec![], trees: vec![], props: vec![], bridges: vec![], shells: vec![], mines: vec![], charges: vec![], strikes: vec![], falls: vec![], smokes: vec![], zones: vec![], players: vec![], cover: vec![0; n], vis: vec![vec![0; ((w / 4 + 1) * (h / 4 + 1)) as usize]; 8], winner: NONE, next_squad: 1, hold: (NONE, 0), begun: 0, limit: 0, nav: Nav::default(), raw: Default::default(), bcell: vec![], tcell: vec![], pcell: vec![], deck: vec![], ev: vec![], block: vec![], gs: vec![], gi: vec![], gt: vec![], hits: vec![], ai_cmds: vec![], setup, map };
+        let mut s = Self { w, h, height: map.height.clone(), tick: 0, rng: Rng(setup.seed ^ 0x5DEECE66D), units: vec![], free: vec![], buildings: vec![], trees: vec![], props: vec![], bridges: vec![], shells: vec![], mines: vec![], charges: vec![], strikes: vec![], falls: vec![], smokes: vec![], zones: vec![], players: vec![], cover: vec![0; n], vis: vec![vec![0; ((w / 4 + 1) * (h / 4 + 1)) as usize]; 8], winner: NONE, next_squad: 1, hold: (NONE, 0), begun: 0, limit: 0, ctf_flags: vec![], ctf_score: [0; 8], assault_stage: 0, assault_order: vec![], assault_tickets: 0, mode_end: 0, wave: 0, wave_at: 0, wave_left: 0, nav: Nav::default(), raw: Default::default(), bcell: vec![], tcell: vec![], pcell: vec![], deck: vec![], ev: vec![], block: vec![], gs: vec![], gi: vec![], gt: vec![], hits: vec![], ai_cmds: vec![], setup, map };
         let mut piles = std::collections::BTreeMap::new();
         for ob in s.map.objs.clone() { let (x, y) = (cm(ob.x), cm(ob.y)); match ob.k {
-            0..=4 => s.trees.push(Tree { x, y, k: ob.k, hp: 60, fall: 0, down: 0 }), o::LOGS..=o::FUEL | o::WHEEL..=33 => match piles.get(&(ob.x, ob.y)).filter(|_| ob.v == 1 && o::tall(ob.k) > 0) { Some(&i) => { let p: &mut Prop = &mut s.props[i]; if p.up.len() + 1 < o::ROWS { p.up.push((ob.k, toughness(ob.k))); } } None => { if o::tall(ob.k) > 0 { piles.insert((ob.x, ob.y), s.props.len()); } s.add_prop(ob.k, x, y, ob.rot); } },
+            k if o::is_tree(k) => s.trees.push(Tree { x, y, k: o::tree(k).unwrap(), hp: 60, fall: 0, down: 0 }), o::LOGS..=o::FUEL | o::WHEEL..=33 | o::QUAY..=o::LIGHTHOUSE => match piles.get(&(ob.x, ob.y)).filter(|_| ob.v == 1 && o::tall(ob.k) > 0) { Some(&i) => { let p: &mut Prop = &mut s.props[i]; if p.up.len() + 1 < o::ROWS { p.up.push((ob.k, toughness(ob.k))); } } None => { if o::tall(ob.k) > 0 { piles.insert((ob.x, ob.y), s.props.len()); } s.add_prop(ob.k, x, y, ob.rot); } },
             o::HOUSE..=o::PLAN => { let id = s.buildings.len() as u32 + 1; let b = s.map.raise(id, &ob); s.buildings.push(b); }
             o::BRIDGE => { let r = (ob.rot >> 14) as u8 % 2; let l = ob.v.clamp(1, 12) as i32 * 2 * M; let (dx, dy) = if r == 0 { (l, 0) } else { (0, l) }; let z = (s.z(x - dx, y - dy) + s.z(x + dx, y + dy)) / 2; s.bridges.push(Bridge { x: x / M * M, y: y / M * M, rot: r, z: z.max(WATER + 90), spans: vec![700; ob.v.clamp(1, 12) as usize], temp: false }); }
             o::CRATER => s.crater(x, y, cm(150 + ob.v as i32 * 10)), _ => {} } }
         s.zones = s.map.zones.iter().map(|z| Zone { k: z.k, x: cm(z.x), y: cm(z.y), team: NONE, owner: NONE, prog: 0, by: NONE }).collect();
         s.rebuild(); let ps = s.setup.players.clone();
-        for (i, p) in ps.iter().enumerate() { s.players.push(Player { team: p.team, ai: p.ai, alive: true, res: [s.setup.res[0] * 10, s.setup.res[1] * 10], air_left: if s.setup.mode == 0 { rules().airstrike.fixed_count } else { 0 }, air_at: 1200, kit: if s.setup.mode == 0 { 6 + s.setup.size as i32 / 12 } else { 0 }, points: if s.setup.mode == 0 && p.army == RECRUIT { budget(s.setup.size)[0] } else { 0 }, ..Default::default() }); s.deploy(i as u8, p); }
+        for (i, p) in ps.iter().enumerate() {
+            let air_left = match s.setup.mode { MODE_FIXED | MODE_CTF => rules().airstrike.fixed_count, MODE_SIEGE => if p.team == 0 { 2 } else { 5 }, MODE_ASSAULT => if p.team == 0 { 2 } else { 4 }, _ => 0 };
+            let kit = match s.setup.mode { MODE_FIXED | MODE_CTF => 6 + s.setup.size as i32 / 12, MODE_SIEGE => if p.team == 0 { 14 + s.setup.size as i32 / 10 } else { 4 }, MODE_ASSAULT => if p.team == 0 { 12 + s.setup.size as i32 / 12 } else { 4 }, MODE_WAVES => if p.team == 0 { 10 } else { 0 }, _ => 0 };
+            let pts = if s.fixed_army() && p.army == RECRUIT { let b = budget(s.setup.size)[0]; if s.setup.mode == MODE_SIEGE { if p.team == 0 { b * 85 / 100 } else { b * 130 / 100 } } else { b } } else { 0 };
+            let res = if s.setup.mode == MODE_WAVES && p.team == 0 { [s.setup.res[0].max(600) * 10, s.setup.res[1].max(160) * 10] } else { [s.setup.res[0] * 10, s.setup.res[1] * 10] };
+            s.players.push(Player { team: p.team, ai: p.ai, alive: true, res, air_left, air_at: 1200, kit, points: pts, ..Default::default() });
+            s.deploy(i as u8, p);
+        }
+        s.setup_modes();
         // Recruter exige un déploiement, même s'il est désactivé.
-        s.setup.deploy |= (0..ps.len()).any(|p| ps[p].ai == 0 && s.recruits(p as u8)); if !s.setup.deploy { s.begun = 1; } s.index(); s.vision(); s.ev.clear(); s
+        s.setup.deploy |= (0..ps.len()).any(|p| ps[p].ai == 0 && s.recruits(p as u8)); if !s.setup.deploy { s.begun = 1; s.arm_mode_clocks(); } s.index(); s.vision(); s.ev.clear(); s
+    }
+    /// Initialise les éléments propres aux modes Siège, CTF, Assaut et Vagues.
+    fn setup_modes(&mut self) {
+        match self.setup.mode {
+            MODE_CTF => {
+                let mut seen = [false; 8];
+                for p in 0..self.players.len() as u8 {
+                    let t = self.players[p as usize].team & 7; if seen[t as usize] { continue; } seen[t as usize] = true;
+                    let st = self.start_of(p); let (hx, hy) = self.nav.snap(0, st.0, st.1);
+                    self.ctf_flags.push(CtfFlag { team: t, home_x: hx, home_y: hy, x: hx, y: hy, carrier: 0, drop_tick: 0 });
+                }
+            }
+            MODE_ASSAULT => {
+                let atk = (0..self.players.len() as u8).find(|&p| self.players[p as usize].team != 0).map_or((self.w * M / 4, self.h * M / 2), |p| self.start_of(p));
+                let def = (0..self.players.len() as u8).find(|&p| self.players[p as usize].team == 0).map_or((self.w * M * 3 / 4, self.h * M / 2), |p| self.start_of(p));
+                if self.zones.is_empty() {
+                    for f in [40, 75] { let (zx, zy) = self.nav.snap(0, atk.0 + (def.0 - atk.0) * f / 100, atk.1 + (def.1 - atk.1) * f / 100); self.zones.push(Zone { k: 0, x: zx, y: zy, team: 0, owner: 0, prog: 100, by: 0 }); }
+                }
+                let def_p = (0..self.players.len() as u8).find(|&p| self.players[p as usize].team == 0).unwrap_or(0);
+                for z in &mut self.zones { z.team = 0; z.owner = def_p; z.prog = 100; z.by = 0; }
+                let mut ord: Vec<(i64, u8)> = self.zones.iter().enumerate().map(|(i, z)| (d2(z.x, z.y, atk.0, atk.1), i as u8)).collect();
+                ord.sort_unstable();
+                self.assault_order = ord.into_iter().map(|a| a.1).collect();
+                self.assault_stage = 0;
+                self.assault_tickets = (self.setup.size as i32 * 3 / 2).max(90);
+                if let Some(&last_z) = self.assault_order.last() {
+                    let (zx, zy) = (self.zones[last_z as usize].x, self.zones[last_z as usize].y);
+                    let dir = heading(atk.0 - zx, atk.1 - zy); let (dx, dy) = polar(dir, 9 * M);
+                    self.place(4, zx + dx, zy + dy, dir, def_p, true);
+                }
+            }
+            _ => {}
+        }
+    }
+    /// Arme les chronos propres aux modes une fois le déploiement achevé.
+    fn arm_mode_clocks(&mut self) {
+        let mins = self.setup.minutes as u32;
+        match self.setup.mode {
+            MODE_SIEGE => self.mode_end = self.begun + (if mins > 0 { mins } else { 15 }) * 60 * TPS,
+            MODE_ASSAULT => self.mode_end = self.begun + (if mins > 0 { mins } else { 6 }) * 60 * TPS,
+            MODE_WAVES => self.wave_at = self.begun + 400,
+            _ => {}
+        }
     }
     /// Reconstruit les index non sérialisés.
     pub fn rebuild(&mut self) {
@@ -118,55 +186,119 @@ impl World {
         (((g(cx, cy) * (m - fx) + g(cx + 1, cy) * fx) * (m - fy) + (g(cx, cy + 1) * (m - fx) + g(cx + 1, cy + 1) * fx) * fy) / (m * m)) as i32
     }
     pub fn deck_at(&self, x: i32, y: i32) -> Option<(usize, usize)> { let c = self.cell(x, y)?; let b = self.deck[c]; if b == 0 { return None; } let br = &self.bridges[b as usize - 1]; let l = br.spans.len() as i32; let along = if br.rot == 0 { x - br.x } else { y - br.y }; let s = (along + l * 2 * M).div_euclid(4 * M); (s >= 0 && s < l && br.spans[s as usize] > 0).then(|| (b as usize - 1, s as usize)) }
-    pub fn foot_z(&self, x: i32, y: i32) -> i32 { match self.deck_at(x, y) { Some((b, _)) => self.bridges[b].z + 25, None => self.z(x, y).max(WATER - 45) } }
-    fn mark_prop(&mut self, i: usize) { let p = self.props[i].clone(); for t in [-M * 2 / 3, 0, M * 2 / 3] { let (dx, dy) = polar(p.rot, t); let k = if matches!(p.k, o::WIRE | o::SANDBAG | o::WALL | o::FENCE | o::LOGS | o::PLANKS) { 1 } else { 0 }; if let Some(c) = self.cell(p.x + dx * k, p.y + dy * k) { self.pcell[c] = if p.hp > 0 { i as u32 + 1 } else if self.pcell[c] == i as u32 + 1 { 0 } else { self.pcell[c] }; } } }
+    pub fn port_deck_z(&self, x: i32, y: i32) -> Option<i32> { let c = self.cell(x, y)?; let i = self.pcell[c]; if i == 0 { return None; } let p = &self.props[i as usize - 1]; if p.hp <= 0 { return None; } match p.k { o::QUAY => Some(WATER + 115), o::PIER => Some(WATER + 95), _ => None } }
+    pub fn foot_z(&self, x: i32, y: i32) -> i32 { match self.deck_at(x, y) { Some((b, _)) => self.bridges[b].z + 25, None => self.port_deck_z(x, y).map_or_else(|| self.z(x, y).max(WATER - 45), |h| h.max(self.z(x, y))) } }
+    /// Altitude (cm) d'une unité selon son domaine (sol, eau, ciel).
+    pub fn unit_z(&self, u: &Unit) -> i32 {
+        let d = unit(u.kind);
+        if d.class.boat() { return WATER; }
+        if d.class.air() { return self.z(u.x, u.y).max(WATER) + match u.kind { k::RECON => 2100, k::FIGHTER => 2400, _ => 2200 }; }
+        self.foot_z(u.x, u.y)
+    }
+    /// La carte offre-t-elle un plan d'eau navigable pour les unités fluviales ?
+    pub fn has_water(&self) -> bool { self.nav.cost[4].iter().filter(|&&c| c != BLOCK).take(60).count() >= 60 }
+    /// Point navigable en eau le plus proche de `(hx, hy)` (et côté départ de `p` si disponible).
+    pub fn water_spot(&self, _p: u8, hx: i32, hy: i32) -> Option<(i32, i32)> {
+        if self.nav.free(4, hx, hy) { return Some((hx, hy)); }
+        let s = self.nav.snap(4, hx, hy); if self.nav.free(4, s.0, s.1) { return Some(s); }
+        let mut best = (i64::MAX, 0, 0);
+        for cy in (1..self.h - 1).step_by(2) { for cx in (1..self.w - 1).step_by(2) {
+            if self.nav.cost[4][(cy * self.w + cx) as usize] != BLOCK {
+                let (wx, wy) = (cx * M + M / 2, cy * M + M / 2); let d = d2(wx, wy, hx, hy);
+                if d < best.0 { best = (d, wx, wy); }
+            }
+        } }
+        (best.0 != i64::MAX).then_some((best.1, best.2))
+    }
+    fn mark_prop(&mut self, i: usize) {
+        let p = self.props[i].clone();
+        if o::deck_prop(p.k) {
+            let q = Quad { x: p.x, y: p.y, hx: 2 * M, hy: if p.k == o::QUAY { 2 * M } else { M * 3 / 2 }, rot: p.rot };
+            for (cx, cy) in q.cells() { if let Some(c) = self.cell(cx * M + M / 2, cy * M + M / 2) { self.pcell[c] = if p.hp > 0 { i as u32 + 1 } else if self.pcell[c] == i as u32 + 1 { 0 } else { self.pcell[c] }; } }
+            return;
+        }
+        for t in [-M * 2 / 3, 0, M * 2 / 3] { let (dx, dy) = polar(p.rot, t); let k = if matches!(p.k, o::WIRE | o::SANDBAG | o::WALL | o::FENCE | o::LOGS | o::PLANKS | o::BARGE) { 1 } else { 0 }; if let Some(c) = self.cell(p.x + dx * k, p.y + dy * k) { self.pcell[c] = if p.hp > 0 { i as u32 + 1 } else if self.pcell[c] == i as u32 + 1 { 0 } else { self.pcell[c] }; } }
+    }
     fn mark_building(&mut self, i: usize) { let b = &self.buildings[i]; let down = b.down; for (x, y) in b.cells() { if let Some(c) = self.cell(x * M, y * M) { self.bcell[c] = i as u16 + 1; if down { self.cover[c] = 45; } } } }
     fn mark_bridge(&mut self, i: usize) { let b = self.bridges[i].clone(); let l = b.spans.len() as i32 * 2; let wd = if b.temp { 2 } else { 3 }; for a in -l..l { for t in -wd..wd { let (cx, cy) = if b.rot == 0 { (b.x / M + a, b.y / M + t) } else { (b.x / M + t, b.y / M + a) }; if cx >= 0 && cy >= 0 && cx < self.w && cy < self.h { self.deck[(cy * self.w + cx) as usize] = i as u16 + 1; } } } }
     pub fn renav(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
         let (x0, y0, x1, y1) = (x0.max(0), y0.max(0), x1.min(self.w - 1), y1.min(self.h - 1)); let w1 = self.w + 1;
         for y in y0..=y1 { for x in x0..=x1 { let c = (y * self.w + x) as usize; let h = [0, 1, w1, w1 + 1].map(|d| self.height[(y * w1 + x + d) as usize] as i32); let sl = h.iter().max().unwrap() - h.iter().min().unwrap(); let gr = self.map.ground[c];
-            let mut v = match gr { g::ROAD | g::COBBLE | g::PATH | g::TAR | g::SETT => [4; 4], g::MUD => [7, 7, 9, 7], g::FIELD => [6; 4], g::SAND => [6, 6, 9, 6], g::MARSH => [10, 12, 16, 14], g::ROCK => [6, 8, 9, 8], g::FORD => [22, 18, BLOCK, BLOCK], g::DEEP => [BLOCK; 4], _ => [5u8; 4] };
-            if v[0] != BLOCK { if sl > 60 { for q in &mut v { *q += 3; } } if sl > 150 { v[1] = BLOCK; v[2] = BLOCK; v[3] = BLOCK; } if sl > 260 { v[0] = BLOCK; } }
+            let mut v = match gr { g::ROAD | g::COBBLE | g::PATH | g::TAR | g::SETT => [4, 4, 4, 4, BLOCK], g::MUD => [7, 7, 9, 7, BLOCK], g::FIELD => [6, 6, 6, 6, BLOCK], g::SAND => [6, 6, 9, 6, BLOCK], g::MARSH => [10, 12, 16, 14, BLOCK], g::ROCK => [6, 8, 9, 8, BLOCK], g::FORD => [22, 18, BLOCK, BLOCK, 9], g::DEEP => [BLOCK, BLOCK, BLOCK, BLOCK, 4], _ => [5u8, 5, 5, 5, BLOCK] };
+            if v[0] != BLOCK { if sl > 60 { for q in &mut v[..4] { *q += 3; } } if sl > 150 { v[1] = BLOCK; v[2] = BLOCK; v[3] = BLOCK; } if sl > 260 { v[0] = BLOCK; } }
             let mut put = |a: [u8; 4]| for i in 0..4 { if v[i] != BLOCK { v[i] = v[i].max(a[i]); } };
             if self.tcell[c] > 0 { put([7, 10, BLOCK, 10]); }
-            if self.pcell[c] > 0 { put(match self.props[self.pcell[c] as usize - 1].k { o::WIRE => [16, BLOCK, BLOCK, 7], o::SANDBAG => [8, 10, BLOCK, 8], o::WALL => [10, 10, BLOCK, 8], o::FENCE => [8, 8, 8, 5], o::HAY | o::CART | o::STALL => [8, 10, BLOCK, 7], o::LOGS | o::PLANKS | o::COAL | o::CASTINGS => [12, BLOCK, BLOCK, BLOCK], o::LAMP => [5, 6, 9, 6], _ => [6, 8, BLOCK, BLOCK] }); if matches!(self.props[self.pcell[c] as usize - 1].k, o::BOULDER | o::WHEEL..=33) { v = [BLOCK; 4]; } /* trop haut pour être enjambé ; un char l'abat jusqu'à CRUSH */ let h = self.props[self.pcell[c] as usize - 1].top(); if h > 150 { for i in 0..4 { v[i] = if i < 3 || h > CRUSH { BLOCK } else { v[i].max(12) }; } } }
-            if self.deck_at(x * M + 512, y * M + 512).is_some() { v = [4; 4]; }
-            if self.bcell[c] > 0 { let b = &self.buildings[self.bcell[c] as usize - 1]; v = if b.down { [9, BLOCK, BLOCK, 9] } else { [BLOCK; 4] }; }
-            if x == 0 || y == 0 || x == self.w - 1 || y == self.h - 1 { v = [BLOCK; 4]; }
-            for i in 0..4 { self.raw[i][c] = v[i]; } } }
-        let mut chg = false; for y in (y0 - 1).max(0)..=(y1 + 1).min(self.h - 1) { for x in (x0 - 1).max(0)..=(x1 + 1).min(self.w - 1) { let c = (y * self.w + x) as usize; for i in 0..4 { let mut v = self.raw[i][c]; if i >= 2 && v != BLOCK { for (dx, dy) in D8 { let (a, b) = (x + dx, y + dy); if a >= 0 && b >= 0 && a < self.w && b < self.h && self.raw[i][(b * self.w + a) as usize] == BLOCK { v = BLOCK; } } } chg |= (self.nav.cost[i][c] == BLOCK) != (v == BLOCK); self.nav.cost[i][c] = v; } } }
+            if self.pcell[c] > 0 { let pk = self.props[self.pcell[c] as usize - 1].k;
+                if o::deck_prop(pk) { v[0] = 4; v[1] = 4; v[2] = 4; v[3] = 4; v[4] = BLOCK; }
+                else {
+                    put(match pk { o::WIRE => [16, BLOCK, BLOCK, 7], o::SANDBAG => [8, 10, BLOCK, 8], o::WALL => [10, 10, BLOCK, 8], o::FENCE => [8, 8, 8, 5], o::HAY | o::CART | o::STALL | o::CARGO | o::BOLLARD => [8, 10, BLOCK, 7], o::LOGS | o::PLANKS | o::COAL | o::CASTINGS => [12, BLOCK, BLOCK, BLOCK], o::LAMP => [5, 6, 9, 6], _ => [6, 8, BLOCK, BLOCK] });
+                    if matches!(pk, o::BOULDER | o::WHEEL..=33 | o::CRANE | o::LIGHTHOUSE | o::BARGE | o::BUOY) { v = [BLOCK; 5]; }
+                    /* trop haut pour être enjambé ; un char l'abat jusqu'à CRUSH */ let h = self.props[self.pcell[c] as usize - 1].top(); if h > 150 { for i in 0..4 { v[i] = if i < 3 || h > CRUSH { BLOCK } else { v[i].max(12) }; } }
+                }
+            }
+            if let Some((bi, _)) = self.deck_at(x * M + 512, y * M + 512) {
+                v[0] = 4; v[1] = 4; v[2] = 4; v[3] = 4;
+                if self.bridges[bi].temp { v[4] = BLOCK; } // pont roulant bas : bloque la rivière ; pont permanent : les bateaux passent dessous
+            }
+            if self.bcell[c] > 0 { let b = &self.buildings[self.bcell[c] as usize - 1]; v = if b.down { [9, BLOCK, BLOCK, 9, BLOCK] } else { [BLOCK; 5] }; }
+            if x == 0 || y == 0 || x == self.w - 1 || y == self.h - 1 { v = [BLOCK; 5]; }
+            for i in 0..5 { self.raw[i][c] = v[i]; } } }
+        let mut chg = false; for y in (y0 - 1).max(0)..=(y1 + 1).min(self.h - 1) { for x in (x0 - 1).max(0)..=(x1 + 1).min(self.w - 1) { let c = (y * self.w + x) as usize; for i in 0..5 { let mut v = self.raw[i][c]; if i >= 2 && v != BLOCK { for (dx, dy) in D8 { let (a, b) = (x + dx, y + dy); if a >= 0 && b >= 0 && a < self.w && b < self.h && self.raw[i][(b * self.w + a) as usize] == BLOCK { v = BLOCK; } } } chg |= (self.nav.cost[i][c] == BLOCK) != (v == BLOCK); self.nav.cost[i][c] = v; } } }
         self.nav.touch((x0 - 1).max(0), (y0 - 1).max(0), (x1 + 1).min(self.w - 1), (y1 + 1).min(self.h - 1)); if chg { self.nav.ver += 1; self.ev.push(Ev::Nav); }
         for gy in y0 / 4..=y1 / 4 { for gx in x0 / 4..=x1 / 4 { let z = self.z(gx * G + G / 2, gy * G + G / 2); let (mut t, mut n, mut b) = (0u8, 0, 0); for y in gy * 4..(gy * 4 + 4).min(self.h) { for x in gx * 4..(gx * 4 + 4).min(self.w) { let c = (y * self.w + x) as usize; t += (self.tcell[c] > 0) as u8; let i = self.bcell[c]; if i > 0 && !self.buildings[i as usize - 1].down { n += 1; b = i; } } }
             self.block[(gy * (self.w / 4 + 1) + gx) as usize] = (z as i16, if n > 5 { let q = &self.buildings[b as usize - 1]; (self.z(q.x, q.y) + q.height_cm()) as i16 } else { b = 0; z as i16 }, b, t); } }
     }
-    /// Les pieds dans l'eau : ni tir ni abri.
-    fn wet(&self, x: i32, y: i32) -> bool { self.cell(x, y).is_some_and(|c| self.map.ground[c] == g::FORD) && self.deck_at(x, y).is_none() }
+    /// Les pieds dans l'eau : ni tir ni abri (hors unités fluviales et aériennes).
+    fn wet(&self, u: &Unit) -> bool { !unit(u.kind).class.craft() && self.cell(u.x, u.y).is_some_and(|c| self.map.ground[c] == g::FORD) && self.deck_at(u.x, u.y).is_none() }
     fn renav_at(&mut self, x: i32, y: i32, r: i32) { self.renav((x - r) / M - 1, (y - r) / M - 1, (x + r) / M + 1, (y + r) / M + 1); }
     fn add_prop(&mut self, k: u8, x: i32, y: i32, rot: u16) { self.props.push(Prop { k, x, y, rot, hp: toughness(k), up: vec![] }); }
     // ---------------------------------------------------------------- création
     fn deploy(&mut self, p: u8, s: &PSetup) {
         if self.setup.mode == DRILL { return; }
         let st = self.map.starts.get(s.start as usize).copied().unwrap_or((self.w * 50, self.h * 50)); let (sx, sy) = (cm(st.0), cm(st.1)); let dir = heading(self.w * M / 2 - sx, self.h * M / 2 - sy);
+        if self.setup.mode == MODE_WAVES && s.team != 0 { return; } // vagues : l'ennemi arrive par vagues successives
+        let water = self.has_water();
+        if self.setup.mode == MODE_SIEGE && s.team == 0 {
+            let f = |a: u16, r: i32| { let (x, y) = polar(a, r); (sx + x, sy + y) };
+            let (hx, hy) = f(dir.wrapping_add(32768), 9 * M); self.place(0, hx, hy, 0, p, true);
+            for da in [-9000i32, 9000] { let a = dir.wrapping_add(da as u16); let (bx, by) = f(a, 18 * M); self.place(4, bx, by, a, p, true); }
+            for i in -3..=3 { let a = dir.wrapping_add((i * 3200) as u16); let (px, py) = f(a, 24 * M); if self.can_defend(px, py, p) { self.add_prop(if i % 2 == 0 { o::SANDBAG } else { o::WIRE }, px, py, a); let id = self.props.len() - 1; self.mark_prop(id); } }
+            self.renav_at(sx, sy, 28 * M);
+        }
         if self.recruits(p) { if s.ai > 0 { let l = &skill(s.ai).armies; self.muster(p, l[(self.setup.seed + p as u64) as usize % l.len()]); } return; }
         let mut squads: Vec<u8> = vec![];
-        if self.setup.mode == 0 { for (k, share) in ARMIES[s.army as usize % ARMIES.len()].iter().enumerate() { let q = unit(k as u8).squad; let n = (share * self.setup.size as i32 / 100 + q / 2) / q; for _ in 0..n.max((*share > 0 && self.setup.size >= 60) as i32) { squads.push(k as u8); } } }
-        else {
-            let f = |a: u16, r: i32| { let (x, y) = polar(a, r); (sx + x, sy + y) }; let (hx, hy) = f(dir.wrapping_add(32768), 9 * M); self.place(0, hx, hy, 0, p, true); let (bx, by) = f(dir.wrapping_add(16384), 17 * M); self.place(1, bx, by, 0, p, true); squads = vec![k::RIFLE, k::RIFLE, k::SMG, k::SAPPER, k::CAV_RIFLE];
+        if self.fixed_army() {
+            let eff = if self.setup.mode == MODE_SIEGE { if s.team == 0 { self.setup.size as i32 * 85 / 100 } else { self.setup.size as i32 * 135 / 100 } } else { self.setup.size as i32 };
+            for (k, share) in ARMIES[s.army as usize % ARMIES.len()].iter().enumerate() {
+                if unit(k as u8).class.boat() && !water { continue; }
+                let q = unit(k as u8).squad; let n = (share * eff / 100 + q / 2) / q;
+                for _ in 0..n.max((*share > 0 && eff >= 60) as i32) { squads.push(k as u8); }
+            }
+        } else {
+            let f = |a: u16, r: i32| { let (x, y) = polar(a, r); (sx + x, sy + y) }; let (hx, hy) = f(dir.wrapping_add(32768), 9 * M); self.place(0, hx, hy, 0, p, true); let (bx, by) = f(dir.wrapping_add(16384), 17 * M); self.place(1, bx, by, 0, p, true);
+            if self.setup.mode == MODE_WAVES { let (fx, fy) = f(dir.wrapping_sub(16384), 18 * M); self.place(3, fx, fy, 0, p, true); squads = vec![k::RIFLE, k::RIFLE, k::SMG, k::HMG, k::SAPPER, k::ATGUN]; }
+            else { squads = vec![k::RIFLE, k::RIFLE, k::SMG, k::SAPPER, k::CAV_RIFLE]; }
         }
-        squads.sort_by_key(|&k| match (unit(k).class, unit(k).crew) { (Class::Foot, 0) => 0, (Class::Horse, _) => 3, (_, 0) => 2, _ => 1 }); let (mut row, mut col) = (0, 0); let cols = isqrt(squads.len() as i64 * 3 / 2) as i32 + 1;
+        squads.sort_by_key(|&k| match (unit(k).class, unit(k).crew) { (Class::Foot, 0) => 0, (Class::Horse, _) => 3, (Class::Boat, _) => 4, (Class::Air, _) => 5, (_, 0) => 2, _ => 1 }); let (mut row, mut col) = (0, 0); let cols = isqrt(squads.len() as i64 * 3 / 2) as i32 + 1;
         for k in squads { let (x, y) = self.rank(p, dir, col - cols / 2, row); self.squad(k, p, x, y, dir); col += 1; if col >= cols { col = 0; row += 1; } }
     }
     /// Place d'une escouade dans l'armée rangée devant le départ.
     fn rank(&self, p: u8, dir: u16, col: i32, row: i32) -> (i32, i32) { let s = self.start_of(p); let a = polar(dir.wrapping_add(16384), col * 6 * M + 3 * M); let b = polar(dir, 10 * M - row * 5 * M); (s.0 + a.0 + b.0, s.1 + a.1 + b.1) }
     // ---------------------------------------------------------------- recrutement libre
-    pub fn recruits(&self, p: u8) -> bool { self.setup.mode == 0 && self.setup.players.get(p as usize).is_some_and(|s| s.army == RECRUIT) }
-    fn affords(&self, p: u8, k: u8) -> bool { let (d, q) = (unit(k), &self.players[p as usize]); q.points >= d.points() && q.pop + d.squad <= budget(self.setup.size)[1] }
+    pub fn recruits(&self, p: u8) -> bool { self.fixed_army() && self.setup.players.get(p as usize).is_some_and(|s| s.army == RECRUIT) }
+    fn affords(&self, p: u8, k: u8) -> bool { let (d, q) = (unit(k), &self.players[p as usize]); (!d.class.boat() || self.has_water()) && q.points >= d.points() && q.pop + d.squad <= budget(self.setup.size)[1] }
     /// Achète une escouade et la range à la première place libre de la zone.
     fn recruit(&mut self, p: u8, k: u8) -> bool {
-        if !self.affords(p, k) { return false; } let s = self.start_of(p); let dir = heading(self.w * M / 2 - s.0, self.h * M / 2 - s.1); let cl = ci(unit(k).class); let cols = isqrt(self.setup.size as i64 / 4) as i32 + 4;
+        if !self.affords(p, k) { return false; } let s = self.start_of(p); let dir = heading(self.w * M / 2 - s.0, self.h * M / 2 - s.1); let d = unit(k); let cl = ci(d.class); let cols = isqrt(self.setup.size as i64 / 4) as i32 + 4;
         let near: Vec<(i32, i32)> = self.units.iter().filter(|u| u.alive && u.in_u == 0 && dist(u.x, u.y, s.0, s.1) < self.zone_r() + 4 * M).map(|u| (u.x, u.y)).collect();
-        let at = (0..cols * cols * 2).map(|i| { let c = i % cols; self.rank(p, dir, (c + 1) / 2 * if c % 2 == 0 { 1 } else { -1 }, i / cols) }).find(|&(x, y)| self.zone(p, x, y) == (x, y) && self.nav.snap(cl, x, y) == (x, y) && near.iter().all(|u| d2(u.0, u.1, x, y) > (3 * M as i64).pow(2))).unwrap_or(s);
-        self.players[p as usize].points -= unit(k).points(); self.squad(k, p, at.0, at.1, dir); true
+        let at = if d.class.boat() {
+            let Some(w) = self.water_spot(p, s.0, s.1) else { return false }; w
+        } else if d.class.air() {
+            (0..cols * cols * 2).map(|i| { let c = i % cols; self.rank(p, dir, (c + 1) / 2 * if c % 2 == 0 { 1 } else { -1 }, i / cols) }).find(|&(x, y)| self.zone(p, x, y) == (x, y) && near.iter().all(|u| d2(u.0, u.1, x, y) > (4 * M as i64).pow(2))).unwrap_or(s)
+        } else {
+            (0..cols * cols * 2).map(|i| { let c = i % cols; self.rank(p, dir, (c + 1) / 2 * if c % 2 == 0 { 1 } else { -1 }, i / cols) }).find(|&(x, y)| self.zone(p, x, y) == (x, y) && self.nav.snap(cl, x, y) == (x, y) && near.iter().all(|u| d2(u.0, u.1, x, y) > (3 * M as i64).pow(2))).unwrap_or(s)
+        };
+        self.players[p as usize].points -= d.points(); self.squad(k, p, at.0, at.1, dir); true
     }
     /// Dépense le reste en suivant les proportions d'un modèle, recrues présentes comprises.
     fn muster(&mut self, p: u8, army: u8) {
@@ -183,15 +315,16 @@ impl World {
     /// Lance les combats ; un joueur pas prêt, ou sans troupe armée, reçoit le complément d'une armée équilibrée.
     fn open(&mut self) {
         for p in 0..self.players.len() as u8 { if self.players[p as usize].alive && self.recruits(p) && !(self.players[p as usize].ready && self.units.iter().any(|u| u.alive && u.owner == p && !unit(u.kind).w.is_empty())) { self.muster(p, 0); } }
-        self.begun = self.tick; self.ev.push(Ev::Msg { p: NONE, k: 5 });
+        self.begun = self.tick; self.arm_mode_clocks(); self.ev.push(Ev::Msg { p: NONE, k: 5 });
     }
     pub fn squad(&mut self, kind: u8, p: u8, x: i32, y: i32, dir: u16) -> Vec<u32> {
         let d = unit(kind); let sq = self.next_squad; self.next_squad += 1; let sp = if d.class == Class::Horse { 230 } else if d.crew > 0 { 300 } else { 130 }; let cols = isqrt(d.squad as i64 * 2) as i32;
-        (0..d.squad).map(|i| { let (a, b) = (cm((i % cols) * sp - (cols - 1) * sp / 2), cm(-(i / cols) * sp)); let (ax, ay) = polar(dir.wrapping_add(16384), a); let (bx, by) = polar(dir, b); let (ux, uy) = self.nav.snap(ci(d.class), x + ax + bx, y + ay + by); self.spawn(kind, p, sq, ux, uy, dir) }).collect()
+        let (x, y) = if d.class.boat() { self.water_spot(p, x, y).unwrap_or((x, y)) } else { (x, y) };
+        (0..d.squad).map(|i| { let (a, b) = (cm((i % cols) * sp - (cols - 1) * sp / 2), cm(-(i / cols) * sp)); let (ax, ay) = polar(dir.wrapping_add(16384), a); let (bx, by) = polar(dir, b); let (ux, uy) = if d.class.air() { ((x + ax + bx).clamp(3 * M, (self.w - 3) * M), (y + ay + by).clamp(3 * M, (self.h - 3) * M)) } else { self.nav.snap(ci(d.class), x + ax + bx, y + ay + by) }; self.spawn(kind, p, sq, ux, uy, dir) }).collect()
     }
     fn spawn(&mut self, kind: u8, owner: u8, squad: u32, x: i32, y: i32, dir: u16) -> u32 {
         let d = unit(kind); let slot = self.free.pop().unwrap_or_else(|| { self.units.push(Unit::default()); self.units.len() as u32 - 1 }) as usize; let gen = (self.units[slot].id >> 16) + 1; let id = gen << 16 | slot as u32;
-        self.units[slot] = Unit { id, alive: true, kind, owner, squad, x, y, px: x, py: y, dir, tdir: dir, pdir: dir, ptdir: dir, hp: d.hp, mines: d.mines, smk: d.smoke, mor: 100, mag: [d.w.first().map_or(0, |w| w.mag), d.w.get(1).map_or(0, |w| w.mag)], ..Default::default() };
+        self.units[slot] = Unit { id, alive: true, kind, owner, squad, x, y, px: x, py: y, wx: x, wy: y, dir, tdir: dir, pdir: dir, ptdir: dir, hp: d.hp, mines: d.mines, smk: d.smoke, mor: 100, mag: [d.w.first().map_or(0, |w| w.mag), d.w.get(1).map_or(0, |w| w.mag)], ..Default::default() };
         self.players[owner as usize].pop += 1; self.players[owner as usize].made += 1; self.ev.push(Ev::Spawn { id }); id
     }
     /// Retire une unité sans perte ni cadavre.
@@ -202,9 +335,20 @@ impl World {
     /// Bâtiment de `rules.buildings` prêt à poser : calé au mètre, sauf de biais.
     fn draft(id: u32, def: u8, x: i32, y: i32, rot: u16) -> Option<Building> { let d = rules().buildings.get(def as usize)?; let at = |v: i32| if square(rot) { v / M * M } else { v }; Some(Building::new(id, d.shape, at(x), at(y), rot, d.len, d.floors, d.skin, d.roof)) }
     pub fn can_place(&self, def: u8, x: i32, y: i32, rot: u16, p: u8) -> bool {
-        let Some(b) = Self::draft(0, def, x, y, rot).filter(|_| self.cell(x, y).is_some()) else { return false }; let (mut lo, mut hi) = (i32::MAX, i32::MIN);
+        let Some(b) = Self::draft(0, def, x, y, rot).filter(|_| self.cell(x, y).is_some()) else { return false };
+        if def == 5 && !self.has_water() { return false; }
+        let (mut lo, mut hi) = (i32::MAX, i32::MIN);
         for (cx, cy) in b.area().grow(2 * M).cells() { if cx < 3 || cy < 3 || cx > self.w - 4 || cy > self.h - 4 { return false; } let c = (cy * self.w + cx) as usize; if self.bcell[c] > 0 || self.deck[c] > 0 || self.tcell[c] > 0 || matches!(self.map.ground[c], g::FORD | g::DEEP | g::ROCK | g::MARSH) { return false; } let z = self.height[(cy * (self.w + 1) + cx) as usize] as i32; lo = lo.min(z); hi = hi.max(z); }
-        hi - lo < 260 && (p == NONE || self.buildings.iter().any(|b| b.owner == p && !b.down && d2(b.x, b.y, x, y) < (45 * M as i64).pow(2)))
+        if def == 5 { // chantier naval : proche d'une eau navigable
+            let (cx, cy) = (x / M, y / M);
+            let mut near_w = false;
+            'w: for dy in -14..=14 { for dx in -14..=14 {
+                if dx * dx + dy * dy <= 196 && self.nav.at(4, cx + dx, cy + dy) != BLOCK { near_w = true; break 'w; }
+            } }
+            if !near_w { return false; }
+        }
+        let max_d = if def == 5 { 120 * M as i64 } else { 45 * M as i64 };
+        hi - lo < 260 && (p == NONE || self.buildings.iter().any(|b| b.owner == p && !b.down && d2(b.x, b.y, x, y) < max_d.pow(2)))
     }
     /// Même point, ou celui qui serre ce bâtiment contre ses voisins : `can_place` impose 2 m de passage.
     pub fn snug(&self, def: u8, x: i32, y: i32, rot: u16, p: u8) -> (i32, i32) {
@@ -220,9 +364,9 @@ impl World {
     fn place(&mut self, def: u8, x: i32, y: i32, rot: u16, p: u8, done: bool) -> bool {
         let (mut x, mut y) = (x, y); if done { 'f: for r in 0..14 { for a in 0..16u16 { let (dx, dy) = polar(a * 4096, r * 3 * M); if self.can_place(def, x + dx, y + dy, rot, NONE) { x += dx; y += dy; break 'f; } } } } else if !self.can_place(def, x, y, rot, p) { return false; }
         let id = self.buildings.len() as u32 + 1; let (d, Some(mut b)) = (&rules().buildings[def as usize], Self::draft(id, def, x, y, rot)) else { return false }; b.def = def; b.owner = p; b.need = d.time; b.done = if done { d.time } else { 0 };
-        let (q, (hx, hy)) = (b.area(), b.half()); let z = self.z(b.x, b.y) as i16; let (a, f) = (q.grow(M * 3 / 2), q.foot()); for vy in f[1] - 2..=f[3] + 2 { for vx in f[0] - 2..=f[2] + 2 { if vx >= 0 && vy >= 0 && vx <= self.w && vy <= self.h && a.has(vx * M, vy * M) { self.height[(vy * (self.w + 1) + vx) as usize] = z; } } }
-        let (bx, by, r) = (b.x, b.y, hx.max(hy)); self.buildings.push(b); let i = self.buildings.len() - 1; self.mark_building(i); self.renav_at(bx, by, r + M);
-        for j in 0..self.units.len() { let u = &self.units[j]; if u.alive && q.has(u.x, u.y) { let p = self.nav.snap(ci(unit(u.kind).class), u.x, u.y); let u = &mut self.units[j]; u.x = p.0; u.y = p.1; } }
+        let (q, _) = (b.area(), b.half()); let z = self.z(b.x, b.y) as i16; let (a, f) = (q.grow(M * 3 / 2), q.foot()); for vy in f[1] - 2..=f[3] + 2 { for vx in f[0] - 2..=f[2] + 2 { if vx >= 0 && vy >= 0 && vx <= self.w && vy <= self.h && a.has(vx * M, vy * M) { self.height[(vy * (self.w + 1) + vx) as usize] = z; } } }
+        self.buildings.push(b); let i = self.buildings.len() - 1; self.mark_building(i); self.renav(f[0] - 3, f[1] - 3, f[2] + 3, f[3] + 3);
+        for j in 0..self.units.len() { let u = &self.units[j]; if u.alive && !unit(u.kind).class.air() && q.has(u.x, u.y) { let p = self.nav.snap(ci(unit(u.kind).class), u.x, u.y); let u = &mut self.units[j]; u.x = p.0; u.y = p.1; } }
         self.ev.push(Ev::Built { b: id }); true
     }
     // ---------------------------------------------------------------- ordres
@@ -238,14 +382,17 @@ impl World {
             Cmd::Produce { b, kind } => { let Some(d) = rules().units.get(kind as usize) else { return }; let ok = self.building(b).is_some_and(|b| self.may(p, b.owner) && !b.down && b.done >= b.need && b.queue.len() < 8 && (rules().buildings[b.def as usize].id == d.at || b.def == 0 && d.class.foot() && kind < 2)); let pl = &self.players[p as usize]; if ok && pl.pop + d.squad > pl.popmax { self.ev.push(Ev::Msg { p, k: 1 }); return; } if ok && pay(self, d.cost) { self.buildings[b as usize - 1].queue.push(kind); } }
             Cmd::Cancel { b } => if !self.building(b).is_some_and(|b| self.may(p, b.owner)) {} else if let Some(q) = self.buildings.get_mut(b.wrapping_sub(1) as usize) { if let Some(k) = q.queue.pop() { if q.queue.is_empty() { q.prog = 0; } let c = unit(k).cost; let r = &mut self.players[p as usize].res; r[0] += c[0] * 10; r[1] += c[1] * 10; } },
             Cmd::Rally { b, x, y } => { let (x, y) = (lim(x, self.w), lim(y, self.h)); if self.building(b).is_some_and(|b| self.may(p, b.owner)) { let q = &mut self.buildings[b as usize - 1]; q.rally = Some((x, y)); } }
-            Cmd::Build { def, x, y, rot } => { let Some(d) = rules().buildings.get(def as usize) else { return }; if self.setup.mode == 1 && self.can_place(def, x, y, rot, p) && pay(self, d.cost) { self.place(def, x, y, rot, p, false); } else { self.ev.push(Ev::Msg { p, k: 2 }); } }
-            Cmd::Defense { k, x, y, rot } => { let Some(d) = rules().defenses.get(k as usize) else { return }; let (x, y) = (lim(x, self.w), lim(y, self.h)); let kit = self.players[p as usize].kit > 0; if self.can_defend(x, y, p) && (kit || self.setup.mode == 1 && pay(self, d.cost)) { if kit { self.players[p as usize].kit -= 1; } self.add_prop(if k == 0 { o::WIRE } else { o::SANDBAG }, x, y, rot); let i = self.props.len() - 1; self.mark_prop(i); self.renav_at(x, y, 2 * M); self.ev.push(Ev::Obj { k: 0 }); } else { self.ev.push(Ev::Msg { p, k: 2 }); } }
-            Cmd::Air { x, y, dir } => { let a = &rules().airstrike; let pl = &self.players[p as usize]; if self.begun == 0 || self.tick < pl.air_at.max(self.begun + 600) || self.setup.mode != 1 && pl.air_left <= 0 { self.ev.push(Ev::Msg { p, k: 3 }); return; } if self.setup.mode == 0 || pay(self, a.cost) { let pl = &mut self.players[p as usize]; pl.air_left -= 1; pl.air_at = self.tick + a.cooldown; self.strike(p, lim(x, self.w), lim(y, self.h), dir); } }
+            Cmd::Build { def, x, y, rot } => { let Some(d) = rules().buildings.get(def as usize) else { return }; if self.has_econ() && !(self.setup.mode == MODE_WAVES && self.team(p) != 0) && self.can_place(def, x, y, rot, p) && pay(self, d.cost) { self.place(def, x, y, rot, p, false); } else { self.ev.push(Ev::Msg { p, k: 2 }); } }
+            Cmd::Defense { k, x, y, rot } => { let Some(d) = rules().defenses.get(k as usize) else { return }; let (x, y) = (lim(x, self.w), lim(y, self.h)); let kit = self.players[p as usize].kit > 0; if self.can_defend(x, y, p) && (kit || self.has_econ() && pay(self, d.cost)) { if kit { self.players[p as usize].kit -= 1; } self.add_prop(if k == 0 { o::WIRE } else { o::SANDBAG }, x, y, rot); let i = self.props.len() - 1; self.mark_prop(i); self.renav_at(x, y, 2 * M); self.ev.push(Ev::Obj { k: 0 }); } else { self.ev.push(Ev::Msg { p, k: 2 }); } }
+            Cmd::Air { x, y, dir } => { let a = &rules().airstrike; let pl = &self.players[p as usize]; if self.begun == 0 || self.tick < pl.air_at.max(self.begun + 600) || !self.has_econ() && pl.air_left <= 0 { self.ev.push(Ev::Msg { p, k: 3 }); return; } if !self.has_econ() || pay(self, a.cost) { let pl = &mut self.players[p as usize]; pl.air_left -= 1; pl.air_at = self.tick + a.cooldown; self.strike(p, lim(x, self.w), lim(y, self.h), dir); } }
             Cmd::Eject { id } => { if id < 65536 { let l = self.buildings.get(id.wrapping_sub(1) as usize).map(|b| b.inside.clone()).unwrap_or_default(); for u in l { if self.get(u).is_some_and(|u| self.may(p, u.owner)) { self.leave(u); } } } else if self.get(id).is_some_and(|u| self.may(p, u.owner)) { self.unload(id); } }
             Cmd::Surrender => { let ally = (0..self.players.len() as u8).find(|&q| q != p && self.players[q as usize].alive && self.team(q) == self.team(p)); if let Some(q) = ally { let l = self.units.iter().filter(|u| u.alive && u.owner == p).map(|u| u.id).collect(); self.apply(p, Cmd::GiveUnits { units: l, to: q }); } self.defeat(p); }
             Cmd::Place { units } => if self.begun == 0 { for (id, x, y, dir) in units.into_iter().take(4096) {
-                let Some(u) = self.get(id).filter(|u| self.may(p, u.owner) && u.in_u == 0) else { continue }; let cl = ci(unit(u.kind).class); let o = u.owner; self.leave(id); let (x, y) = self.zone(o, lim(x, self.w), lim(y, self.h)); let (x, y) = self.nav.snap(cl, x, y);
-                if self.zone(o, x, y) == (x, y) { let u = self.get_mut(id).unwrap(); (u.x, u.y, u.dir, u.tdir, u.wt, u.spd) = (x, y, dir, dir, 0, 0); u.q.clear(); }
+                let Some(u) = self.get(id).filter(|u| self.may(p, u.owner) && u.in_u == 0) else { continue }; let d = unit(u.kind); let cl = ci(d.class); let o = u.owner; self.leave(id); let (lx, ly) = (lim(x, self.w), lim(y, self.h));
+                let (x, y) = if d.class.air() { self.zone(o, lx, ly) } else if d.class.boat() { self.nav.snap(4, lx, ly) } else { let q = self.zone(o, lx, ly); self.nav.snap(cl, q.0, q.1) };
+                let st = self.start_of(o);
+                let ok = if d.class.boat() { self.nav.free(4, x, y) && d2(x, y, st.0, st.1) < (self.zone_r() as i64 * 2).pow(2) } else { self.zone(o, x, y) == (x, y) };
+                if ok { let u = self.get_mut(id).unwrap(); (u.x, u.y, u.wx, u.wy, u.dir, u.tdir, u.wt, u.spd) = (x, y, x, y, dir, dir, 0, 0); u.q.clear(); }
             } },
             Cmd::ToAi => self.players[p as usize].ai = LEVEL, Cmd::Back => self.players[p as usize].ai = 0, Cmd::Ready { on } => if self.begun == 0 { self.players[p as usize].ready = on; if on && self.limit == 0 { self.limit = self.tick + if self.setup.players.iter().any(|s| s.army == RECRUIT) { 3600 } else { 2400 }; } },
             Cmd::Recruit { .. } | Cmd::Dismiss { .. } | Cmd::Muster { .. } if self.begun > 0 || !self.recruits(p) => {}
@@ -285,15 +432,31 @@ impl World {
             while left > 0 { let c = left.min(cols); let s = i + (cnt - left) as usize; let mut row: Vec<_> = v[s..s + c as usize].to_vec(); row.sort_by_key(|a| (a.0, a.2)); for (j, a) in row.iter().enumerate() { slots.push((a.2, cm(j as i32 * sp - (c - 1) * sp / 2), cm(-depth))); } left -= c; depth += sp; } i += cnt as usize; }
         let off = cm(depth / 2 - 75); if k == Ok_::Smoke { for (j, s) in slots.iter_mut().enumerate() { s.1 = (j as i32 * 2 - n + 1) * PUFF * 2 / 3; s.2 = -off; } }
         for (uid, a, b) in slots {
-            let cl = ci(unit(self.get(uid).unwrap().kind).class); let (sx, sy) = if (posn || k == Ok_::Smoke) && n > 1 { let (p, q) = (polar(r, a), polar(dir, b + off)); (x + p.0 + q.0, y + p.1 + q.1) } else { (x, y) }; let (sx, sy) = if bound && posn { self.zone(self.get(uid).unwrap().owner, sx, sy) } else { (sx, sy) }; let (sx, sy) = if posn { self.nav.snap(cl, sx, sy) } else { (sx, sy) }; let g = self.nav.snap(cl, x, y);
+            let ud = unit(self.get(uid).unwrap().kind); let cl = ci(ud.class);
+            let (sx, sy) = if (posn || k == Ok_::Smoke) && n > 1 { let (p, q) = (polar(r, a), polar(dir, b + off)); (x + p.0 + q.0, y + p.1 + q.1) } else { (x, y) };
+            let (sx, sy) = if bound && posn && !ud.class.boat() { self.zone(self.get(uid).unwrap().owner, sx, sy) } else { (sx, sy) };
+            let (sx, sy) = if posn && !ud.class.air() { self.nav.snap(cl, sx, sy) } else { (sx.clamp(2 * M, (self.w - 2) * M), sy.clamp(2 * M, (self.h - 2) * M)) };
+            let g = if ud.class.air() { (x.clamp(2 * M, (self.w - 2) * M), y.clamp(2 * M, (self.h - 2) * M)) } else { self.nav.snap(cl, x, y) };
             let was = self.get(uid).unwrap().in_b; if was != 0 && !(k == Ok_::Garrison && id == was) && !matches!(k, Ok_::Attack | Ok_::AttackB | Ok_::Ground | Ok_::Idle) { self.leave(uid); }
-            let u = self.get_mut(uid).unwrap(); let old = (u.x, u.y); if !queue { u.q.clear(); u.tgt = 0; u.work = 0; } u.wt = 0; u.stuck = 0; let od = Order { k, x: sx, y: sy, gx: g.0, gy: g.1, id: if k == Ok_::Dig { dir as u32 } else { id } }; if k == Ok_::Idle { continue; } if u.q.len() < 16 { u.q.push(od); if k == Ok_::Patrol { let s = self.nav.snap(cl, old.0, old.1); self.units[(uid & 0xffff) as usize].q.push(Order { k, x: s.0, y: s.1, gx: s.0, gy: s.1, id: 0 }); } }
+            let u = self.get_mut(uid).unwrap(); let old = (u.x, u.y); if !queue { u.q.clear(); u.tgt = 0; u.work = 0; } u.wt = 0; u.stuck = 0; let od = Order { k, x: sx, y: sy, gx: g.0, gy: g.1, id: if k == Ok_::Dig { dir as u32 } else { id } }; if k == Ok_::Idle { continue; } if u.q.len() < 16 { u.q.push(od); if k == Ok_::Patrol { let s = if ud.class.air() { old } else { self.nav.snap(cl, old.0, old.1) }; self.units[(uid & 0xffff) as usize].q.push(Order { k, x: s.0, y: s.1, gx: s.0, gy: s.1, id: 0 }); } }
         }
     }
     /// Point de repli d'un joueur : son quartier général, sinon son départ.
     pub fn haven(&self, p: u8) -> (i32, i32) { self.buildings.iter().find(|b| b.owner == p && b.def == 0 && !b.down).map_or_else(|| self.start_of(p), |b| (b.x, b.y)) }
     pub fn leave(&mut self, id: u32) { let Some(b) = self.get(id).map(|u| u.in_b) else { return }; if b == 0 { return; } let bl = &mut self.buildings[b as usize - 1]; bl.inside.retain(|&u| u != id); if bl.inside.is_empty() && bl.def == 255 { bl.owner = 255; } let (dx, dy) = bl.exit(140); let j = self.rng.range(-M, M); let p = self.nav.snap(0, dx + j, dy + j / 2); let u = self.get_mut(id).unwrap(); u.in_b = 0; u.post = 0; u.x = p.0; u.y = p.1; u.px = p.0; u.py = p.1; }
-    fn unload(&mut self, id: u32) { let Some(u) = self.get(id) else { return }; let (l, x, y, d) = (u.cargo.clone(), u.x, u.y, u.dir); self.get_mut(id).unwrap().cargo.clear(); for (i, c) in l.iter().enumerate() { let (a, b) = (polar(d.wrapping_add(32768), 3 * M + (i as i32 / 3) * M), polar(d.wrapping_add(16384), (i as i32 % 3 - 1) * M)); let p = self.nav.snap(0, x + a.0 + b.0, y + a.1 + b.1); if let Some(u) = self.get_mut(*c) { u.in_u = 0; u.x = p.0; u.y = p.1; u.px = p.0; u.py = p.1; u.q.clear(); } } }
+    fn unload(&mut self, id: u32) {
+        let Some(u) = self.get(id) else { return }; let (l, x, y, d, boat) = (u.cargo.clone(), u.x, u.y, u.dir, unit(u.kind).class.boat()); self.get_mut(id).unwrap().cargo.clear();
+        for (i, c) in l.iter().enumerate() {
+            let p = if boat {
+                let mut shore = self.nav.snap(0, x, y);
+                for ang in [0u16, 16384, 49152, 32768] { let (dx, dy) = polar(d.wrapping_add(ang), 4 * M + (i as i32 / 3) * M); let q = self.nav.snap(0, x + dx, y + dy); if d2(x, y, q.0, q.1) < d2(x, y, shore.0, shore.1) { shore = q; } }
+                shore
+            } else {
+                let (a, b) = (polar(d.wrapping_add(32768), 3 * M + (i as i32 / 3) * M), polar(d.wrapping_add(16384), (i as i32 % 3 - 1) * M)); self.nav.snap(0, x + a.0 + b.0, y + a.1 + b.1)
+            };
+            if let Some(u) = self.get_mut(*c) { u.in_u = 0; u.x = p.0; u.y = p.1; u.px = p.0; u.py = p.1; u.q.clear(); }
+        }
+    }
     // ---------------------------------------------------------------- boucle
     pub fn step(&mut self, cmds: &[(u8, Cmd)]) {
         self.ev.clear(); self.tick += 1;
@@ -303,7 +466,7 @@ impl World {
         self.index(); for i in 0..self.units.len() { if self.units[i].alive { self.tick_unit(i); } }
         self.tick_shells(); self.tick_strikes(); self.tick_mines(); self.tick_charges(); self.tick_falls(); if self.tick % 20 == 7 { self.tick_fires(); } self.apply_hits();
         if self.tick % 2 == 0 { self.tick_buildings(); }
-        if self.tick % 10 == 0 { self.tick_zones(); self.vision(); }
+        if self.tick % 10 == 0 { self.tick_zones(); self.tick_modes(); self.vision(); }
         if self.tick % 20 == 0 { self.check_end(); }
         if self.begun == 0 { let l: Vec<bool> = self.players.iter().filter(|p| p.alive && p.ai == 0).map(|p| p.ready).collect(); if l.iter().all(|r| *r) || self.limit > 0 && self.tick >= self.limit { self.open(); } }
         else if self.winner == NONE { for p in 0..self.players.len() as u8 { if self.players[p as usize].ai > 0 && self.players[p as usize].alive { crate::ai::think(self, p); } } }
@@ -334,10 +497,10 @@ impl World {
                     if (hz.max(gz + 150) - eye) * 64 / i >= top { v[c] = 2; } top = top.max((hz - eye) * 64 / i); if eye < gz + 700 { wood += n as i32; if wood > WOOD || !fume.is_empty() && fume[c] { break; } } } } }
         // Camouflage : à couvert, immobile et silencieux, on n'est repéré que de près.
         for i in 0..self.units.len() { let u = &self.units[i]; if !u.alive || u.in_u != 0 { continue; } let c = ((u.y / G).clamp(0, gh - 1) * gw + (u.x / G).clamp(0, gw - 1)) as usize; let mut m = (0..8).fold(0u8, |m, q| m | ((self.vis[q][c] == 2) as u8) << q);
-            if m != 0 && self.hides(u) { let r = if unit(u.kind).class.vehicle() { 28 } else { 14 } * M; let mut n = 0u8; self.near_foe(self.team(u.owner), u.x, u.y, 2 * r, |q, d| if d < (r as i64).pow(2) || matches!(q.kind, k::SNIPER | k::OFFICER | k::SIDECAR | k::CAV_RIFLE) { n |= 1 << (self.team(q.owner) & 7); }); m &= n; } self.units[i].spot = m; }
+            if m != 0 && self.hides(u) { let r = if unit(u.kind).class.vehicle() { 28 } else { 14 } * M; let mut n = 0u8; self.near_foe(self.team(u.owner), u.x, u.y, 2 * r, |q, d| if d < (r as i64).pow(2) || matches!(q.kind, k::SNIPER | k::OFFICER | k::SIDECAR | k::CAV_RIFLE | k::RECON) { n |= 1 << (self.team(q.owner) & 7); }); m &= n; } self.units[i].spot = m; }
     }
     /// À couvert, immobile depuis 3 s et sans tir depuis 5 s.
-    pub fn hides(&self, u: &Unit) -> bool { u.still > 60 && (u.fire == 0 || self.tick > u.fire + 100) && (u.in_b != 0 || self.block[((u.y / G).clamp(0, self.h / 4) * (self.w / 4 + 1) + (u.x / G).clamp(0, self.w / 4)) as usize].3 > 1 || self.cell(u.x, u.y).is_some_and(|c| self.cover[c] >= TRENCH)) }
+    pub fn hides(&self, u: &Unit) -> bool { !unit(u.kind).class.craft() && u.still > 60 && (u.fire == 0 || self.tick > u.fire + 100) && (u.in_b != 0 || self.block[((u.y / G).clamp(0, self.h / 4) * (self.w / 4 + 1) + (u.x / G).clamp(0, self.w / 4)) as usize].3 > 1 || self.cell(u.x, u.y).is_some_and(|c| self.cover[c] >= TRENCH)) }
     /// Avantage de hauteur (cm) : relief et étage.
     fn high(&self, u: &Unit) -> i32 { (self.eye(u) - 150).clamp(0, 2400) }
     /// Ligne de tir : relief, bâtiments hors `skip`, bois et fumée.
@@ -353,17 +516,29 @@ impl World {
     fn faces(&self, u: &Unit, x: i32, y: i32) -> bool { u.in_b == 0 || u.post > 0 && adiff(self.buildings[u.in_b as usize - 1].post_dir(u.post as usize - 1), heading(x - u.x, y - u.y)) < 13800 }
     pub fn sees(&self, u: &Unit, t: &Unit) -> bool { u.in_b != 0 && u.in_b == t.in_b || self.faces(u, t.x, t.y) && self.faces(t, u.x, u.y) && self.los(u.x, u.y, self.eye(u), t.x, t.y, self.eye(t), [u.in_b, t.in_b]) }
     pub fn cover_of(&self, u: &Unit) -> i32 {
-        if u.in_b != 0 { return if u.post == 0 { 95 } else if self.buildings[u.in_b as usize - 1].shape == 4 { 90 } else { 82 }; } let d = unit(u.kind); if !d.class.foot() { return if d.class == Class::Gun { 20 } else { 0 }; } if self.wet(u.x, u.y) { return 0; } let mut c = 0; let (cx, cy) = (u.x.div_euclid(M), u.y.div_euclid(M));
-        for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { if let Some(i) = self.cell((cx + dx) * M, (cy + dy) * M) { if self.pcell[i] > 0 { c = c.max(match self.props[self.pcell[i] as usize - 1].k { o::SANDBAG => 58, o::WALL | o::BOULDER => 52, o::LOGS | o::PLANKS | o::COAL | o::CASTINGS => 50, o::HAY | o::CART => 36, o::STALL => 18, o::FENCE => 12, _ => 0 }); } if dx == 0 && dy == 0 { c = c.max(self.cover[i] as i32); if self.tcell[i] > 0 { c = c.max(32); } if self.map.ground[i] == g::ROCK { c = c.max(26); } } } }
+        if u.in_b != 0 { return if u.post == 0 { 95 } else if self.buildings[u.in_b as usize - 1].shape == 4 { 90 } else { 82 }; } let d = unit(u.kind); if !d.class.foot() { return if d.class == Class::Gun { 20 } else { 0 }; } if self.wet(u) { return 0; } let mut c = 0; let (cx, cy) = (u.x.div_euclid(M), u.y.div_euclid(M));
+        for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { if let Some(i) = self.cell((cx + dx) * M, (cy + dy) * M) { if self.pcell[i] > 0 { c = c.max(match self.props[self.pcell[i] as usize - 1].k { o::SANDBAG => 58, o::WALL | o::BOULDER => 52, o::LOGS | o::PLANKS | o::COAL | o::CASTINGS | o::CARGO => 50, o::CRANE | o::LIGHTHOUSE => 48, o::HAY | o::CART | o::BOLLARD => 36, o::STALL => 18, o::FENCE => 12, _ => 0 }); } if dx == 0 && dy == 0 { c = c.max(self.cover[i] as i32); if self.tcell[i] > 0 { c = c.max(32); } if self.map.ground[i] == g::ROCK { c = c.max(26); } } } }
         if u.still > 40 { c += 12; } if u.supp > 70 { c += 14; } c.min(80)
     }
     pub fn weapon_for(&self, u: &Unit, t: &Unit, d: i32) -> Option<usize> {
-        let (df, dt) = (unit(u.kind), unit(t.kind)); let mut b = None; let mut bs = 0;
-        for (i, w) in df.w.iter().enumerate() { if d > cm(w.range) + if w.k == Wk::Sabre { cm(dt.radius) } else { 0 } || d < cm(w.min) { continue; } let mut e = w.dmg * if w.pen >= dt.armor { 100 } else { w.pen * 50 / dt.armor.max(1) } * w.acc * 8 / w.reload.max(1) as i32; if w.splash > 0 && !dt.class.vehicle() { e = e * 3 / 2; } if dt.class.vehicle() && w.splash > 0 { e *= 3; } if u.cool[i] > 0 && w.reload > 20 { e = e * 2 / 3; } if e > bs { bs = e; b = Some(i); } } b
+        let (df, dt) = (unit(u.kind), unit(t.kind));
+        if dt.class.air() && !df.class.air() && df.aa == 0 { return None; }
+        let mut b = None; let mut bs = 0;
+        for (i, w) in df.w.iter().enumerate() {
+            if dt.class.air() && (w.arc || w.splash > 0 || matches!(w.k, Wk::Sabre | Wk::Flame)) { continue; }
+            let rng = if dt.class.air() && df.aa > 0 { cm(w.range).max(cm(df.aa_range)) } else { cm(w.range) };
+            if d > rng + if w.k == Wk::Sabre { cm(dt.radius) } else { 0 } || d < cm(w.min) { continue; }
+            let mut e = w.dmg * if w.pen >= dt.armor { 100 } else { w.pen * 50 / dt.armor.max(1) } * w.acc * 8 / w.reload.max(1) as i32;
+            if w.splash > 0 && !dt.class.vehicle() { e = e * 3 / 2; }
+            if (dt.class.vehicle() || dt.class.boat()) && w.splash > 0 { e *= 3; }
+            if u.cool[i] > 0 && w.reload > 20 { e = e * 2 / 3; }
+            if e > bs { bs = e; b = Some(i); }
+        }
+        b
     }
     /// Tir courbe : passe au-dessus des obstacles.
     fn lobs(&self, u: &Unit, t: &Unit, d: i32) -> bool { u.in_b == 0 && self.weapon_for(u, t, d).is_some_and(|i| unit(u.kind).w[i].arc) }
-    pub fn reach(u: &Unit) -> i32 { unit(u.kind).w.iter().map(|w| cm(w.range)).max().unwrap_or(0) }
+    pub fn reach(u: &Unit) -> i32 { let d = unit(u.kind); d.w.iter().map(|w| cm(w.range)).max().unwrap_or(0).max(if d.aa > 0 { cm(d.aa_range) } else { 0 }) }
     /// Voisins ennemis : les mailles grossières sans ennemi sont sautées.
     fn near_foe(&self, team: u8, x: i32, y: i32, r: i32, mut f: impl FnMut(&Unit, i64)) {
         let (gw, gh) = (self.w / 4 + 1, self.h / 4 + 1); let bw = gw / B + 1; let r2 = (r as i64).pow(2); let mask = !(1u8 << (team & 7)); let (x0, x1, y0, y1) = (((x - r) / G).max(0), ((x + r) / G).min(gw - 1), ((y - r) / G).max(0), ((y + r) / G).min(gh - 1));
@@ -372,13 +547,33 @@ impl World {
     /// Meilleure cible, sinon la meilleure des cibles masquées ; `any` : ignore l'orientation du poste de tir.
     fn acquire(&self, u: &Unit, r: i32, any: bool) -> (u32, u32) {
         let team = self.team(u.owner); let du = unit(u.kind); let mut best: Vec<(i64, u32)> = vec![]; let melee = du.w.first().is_some_and(|w| w.k == Wk::Sabre); let pen = du.w.iter().map(|w| w.pen).max().unwrap_or(0); let reach = Self::reach(u);
-        self.near_foe(team, u.x, u.y, r, |t, d| { if !self.spots(team, t) { return; } let td = unit(t.kind); let ds = isqrt(d) as i32; let mut s = d / 1024; if td.armor > pen * 2 { s = s * 6 + (1 << 22); } if u.kind == k::ATGUN && !td.class.vehicle() { if ds > 30 * M { return; } s = s * 4 + (1 << 21); } if u.kind == k::SNIPER && (td.crew > 0 || matches!(t.kind, k::OFFICER | k::MEDIC | k::SNIPER | k::FLAMER)) { s /= 3; } if melee && (t.in_b != 0 || td.armor > 20) { return; } if td.w.is_empty() { s *= 2; } if t.in_b != 0 { s = s * 3 / 2; } if !melee && r <= reach && self.weapon_for(u, t, ds).is_none() { return; } if t.id == u.tgt { s = s * 2 / 3; } best.push((s, t.id)); });
+        self.near_foe(team, u.x, u.y, r, |t, d| {
+            if !self.spots(team, t) { return; } let td = unit(t.kind); let ds = isqrt(d) as i32;
+            if td.class.air() && !du.class.air() && du.aa == 0 { return; }
+            let mut s = d / 1024;
+            if td.armor > pen * 2 { s = s * 6 + (1 << 22); }
+            if u.kind == k::ATGUN && !(td.class.vehicle() || td.class.boat()) { if ds > 30 * M { return; } s = s * 4 + (1 << 21); }
+            if matches!(u.kind, k::FLAK | k::FIGHTER) && td.class.air() { s /= 4; }
+            if u.kind == k::SNIPER && (td.crew > 0 || matches!(t.kind, k::OFFICER | k::MEDIC | k::SNIPER | k::FLAMER)) { s /= 3; }
+            if melee && (t.in_b != 0 || td.armor > 20 || td.class.craft()) { return; }
+            if td.w.is_empty() { s *= 2; }
+            if t.in_b != 0 { s = s * 3 / 2; }
+            if !melee && r <= reach && self.weapon_for(u, t, ds).is_none() { return; }
+            if t.id == u.tgt { s = s * 2 / 3; }
+            best.push((s, t.id));
+        });
         // Les huit meilleures, puis un échantillon des autres : un groupe masqué ne rend pas muet.
         best.sort_unstable(); let step = (best.len().saturating_sub(8) / 12).max(1); let mut l = best.iter().take(8).chain(best.iter().skip(8).step_by(step)); (l.find(|(_, id)| { let t = self.get(*id).unwrap(); melee || any || self.lobs(u, t, dist(u.x, u.y, t.x, t.y)) || self.sees(u, t) }).map_or(0, |a| a.1), best.first().map_or(0, |a| a.1))
     }
     /// Altitude du rez-de-chaussée, cm.
     pub fn bz(&self, b: &Building) -> i32 { b.free.as_ref().map_or_else(|| self.z(b.x, b.y), |p| p.z as i32) }
-    pub fn eye(&self, u: &Unit) -> i32 { if u.in_b != 0 { let b = &self.buildings[u.in_b as usize - 1]; return self.bz(b) + if u.post > 0 { b.elems[u.post as usize - 1].f as i32 * b.fh() } else { 0 } + 150; } self.foot_z(u.x, u.y) + if unit(u.kind).class == Class::Foot { 150 } else { 220 } }
+    pub fn eye(&self, u: &Unit) -> i32 {
+        if u.in_b != 0 { let b = &self.buildings[u.in_b as usize - 1]; return self.bz(b) + if u.post > 0 { b.elems[u.post as usize - 1].f as i32 * b.fh() } else { 0 } + 150; }
+        let d = unit(u.kind);
+        if d.class.air() { return self.unit_z(u); }
+        if d.class.boat() { return WATER + 180; }
+        self.foot_z(u.x, u.y) + if d.class == Class::Foot { 150 } else { 220 }
+    }
     // ---------------------------------------------------------------- garnisons
     /// Ouverture libre la plus haute et la plus proche, tournée vers `to` si précisé.
     fn free_post(&self, u: &Unit, to: Option<(i32, i32)>, more: u8) -> u16 {
@@ -396,8 +591,29 @@ impl World {
         for id in self.buildings[b as usize - 1].inside.clone() { let Some(mut u) = self.get(id).cloned() else { continue }; if u.post == 0 { continue; } let bl = &self.buildings[b as usize - 1]; let i = u.post as usize - 1; if bl.post_ok(i) { continue; }
             let f = bl.elems[i].f as i32; let v = if bl.fell(i) { self.rng.range(110, 210) + f * 70 } else { self.rng.range(20, 110) }; self.hits.push((id, v, 90, p, true)); let n = self.free_post(&u, None, 0); self.take_post(&mut u, n); self.units[(id & 0xffff) as usize] = u; }
     }
+    /// Vol continu d'un aéronef vers `(tx, ty)`, ou en orbite circulaire autour si `orbit`.
+    fn fly(&mut self, u: &mut Unit, tx: i32, ty: i32, orbit: bool) {
+        let d = unit(u.kind);
+        let (gx, gy) = if orbit {
+            let a = if dist(u.x, u.y, tx, ty) < 2 * M { u.dir } else { heading(u.x - tx, u.y - ty) };
+            let (ox, oy) = polar(a.wrapping_add(10000), 22 * M);
+            (tx + ox, ty + oy)
+        } else { (tx, ty) };
+        let want = heading(gx - u.x, gy - u.y);
+        u.dir = turn(u.dir, want, 1150);
+        let v = cm(d.speed) / TPS as i32 * if self.begun == 0 { 2 } else { 1 } * if orbit { 80 } else { 100 } / 100;
+        let (dx, dy) = polar(u.dir, v);
+        u.x = (u.x + dx).clamp(2 * M, (self.w - 2) * M);
+        u.y = (u.y + dy).clamp(2 * M, (self.h - 2) * M);
+        u.moving = true; u.still = 0;
+    }
     /// Déplacement ; vrai à l'arrivée.
     fn go(&mut self, u: &mut Unit, x: i32, y: i32, gx: i32, gy: i32, tol: i32) -> bool {
+        if unit(u.kind).class.air() {
+            let d = dist(u.x, u.y, x, y);
+            if d <= tol.max(8 * M) { u.wx = x; u.wy = y; return true; }
+            self.fly(u, x, y, false); return false;
+        }
         let d = dist(u.x, u.y, x, y); if d <= tol || u.stuck > 60 && d < 9 * M { return true; } if u.stuck > 220 { u.stuck = 0; return true; }
         let cl = ci(unit(u.kind).class);
         if u.wt <= self.tick || d2(u.x, u.y, u.wx, u.wy) < (M as i64 * 5 / 4).pow(2) { let (tx, ty) = if d > 15 * M && d2(x, y, gx, gy) < (40 * M as i64).pow(2) { (gx, gy) } else { (x, y) }; match self.nav.way(cl, u.x, u.y, tx, ty, self.tick) { Some(p) => { u.wx = p.0; u.wy = p.1; } None => return true } u.wt = self.tick + 8 + (u.id % 5); }
@@ -406,11 +622,15 @@ impl World {
     fn drive(&mut self, u: &mut Unit, want: u16, left: i32) {
         let d = unit(u.kind); let cl = ci(d.class); let c = self.cell(u.x, u.y).unwrap_or(0); let cost = self.raw[cl][c]; let mut v = cm(d.speed) / TPS as i32 * if self.begun == 0 { 3 } else { 1 };
         v = v * match cost { 0..=4 => 115, 5 | 6 => 100, 7..=8 => 85, 9..=12 => 62, BLOCK => 60, _ => 28 } / 100; let flee = u.rout || u.q.first().is_some_and(|o| o.k == Ok_::Retreat); if flee { v = v * 118 / 100; } else if d.class.foot() { v = v * (100 - u.supp.min(110) * 7 / 10) / 100; if u.led > self.tick { v = v * 108 / 100; } }
-        let rate = match d.class { Class::Foot => 5000, Class::Horse => 2200, Class::Wheel => 1000, Class::Track => 700, Class::Gun => 600 }; u.dir = turn(u.dir, want, rate); let off = adiff(u.dir, want);
-        if d.class.rolls() { let (ax, ay) = polar(u.dir, 2 * M); let up = (self.foot_z(u.x + ax, u.y + ay) - self.foot_z(u.x, u.y)) / 2; /* pente en % */ v = v * (100 - up.clamp(-12, 40) * 5 / 4) / 100; let m = if off > 12000 { 0 } else if off > 5000 { v / 3 } else { v }; let m = m.min(left / 6 + 14); u.spd += (m - u.spd).clamp(-4, 2); v = u.spd; } else if off > 14000 { v /= 3; }
+        let rate = match d.class { Class::Foot => 5000, Class::Horse => 2200, Class::Wheel => 1000, Class::Track => 700, Class::Gun => 600, Class::Boat => 550, Class::Air => 1150 }; u.dir = turn(u.dir, want, rate); let off = adiff(u.dir, want);
+        if d.class.rolls() || d.class.boat() {
+            if d.class.rolls() { let (ax, ay) = polar(u.dir, 2 * M); let up = (self.foot_z(u.x + ax, u.y + ay) - self.foot_z(u.x, u.y)) / 2; /* pente en % */ v = v * (100 - up.clamp(-12, 40) * 5 / 4) / 100; }
+            let m = if off > 12000 { 0 } else if off > 5000 { v / 3 } else { v }; let m = m.min(left / 6 + 14); u.spd += (m - u.spd).clamp(-4, 2); v = u.spd;
+        } else if off > 14000 { v /= 3; }
         let (dx, dy) = polar(u.dir, v); self.shift(u, dx, dy); u.moving = v > 3; u.still = 0;
     }
     fn shift(&mut self, u: &mut Unit, dx: i32, dy: i32) {
+        if unit(u.kind).class.air() { u.x = (u.x + dx).clamp(2 * M, (self.w - 2) * M); u.y = (u.y + dy).clamp(2 * M, (self.h - 2) * M); return; }
         let cl = ci(unit(u.kind).class); let cur = self.nav.free(cl, u.x, u.y); let lim = |v: i32, m: i32| v.clamp(M, m * M - M - 1); let (nx, ny) = (lim(u.x + dx, self.w), lim(u.y + dy, self.h)); let (ox, oy) = (u.x, u.y);
         if !cur || self.nav.free(cl, nx, ny) { u.x = nx; u.y = ny; } else if self.nav.free(cl, nx, u.y) { u.x = nx; } else if self.nav.free(cl, u.x, ny) { u.y = ny; }
         if d2(ox, oy, u.x, u.y) * 9 < (dx as i64 * dx as i64 + dy as i64 * dy as i64) { u.stuck += 1; }
@@ -419,30 +639,40 @@ impl World {
         let mut u = std::mem::take(&mut self.units[i]); let d = unit(u.kind); let t = self.tick;
         for w in 0..2 { u.cool[w] = u.cool[w].saturating_sub(1); } u.supp = (u.supp - 1 - ((t + u.id) % 2) as i32 * if u.led > t { 2 } else { 0 }).max(0); u.moving = false; u.still = u.still.saturating_add(1);
         if u.in_u != 0 { if let Some(c) = self.get(u.in_u) { u.x = c.x; u.y = c.y; } else { u.in_u = 0; } self.units[i] = u; return; }
-        if d.class.rolls() && u.spd > 0 { u.spd -= 1; }
+        if (d.class.rolls() || d.class.boat()) && u.spd > 0 { u.spd -= 1; }
         if (t + u.id) % 10 == 0 { self.nerve(&mut u); }
         let od = u.q.first().copied().unwrap_or_default(); let mut done = false; let staggered = (t + u.id * 7) % 10 == 0; let reach = Self::reach(&u); let mut hid = 0; let melee = d.w.first().is_some_and(|w| w.k == Wk::Sabre);
         if u.tgt != 0 && self.get(u.tgt).is_none_or(|q| q.in_u != 0 || !self.foe(u.owner, q.owner)) { u.tgt = 0; }
         if staggered && u.in_b != 0 { self.man_post(&mut u); } if staggered && (d.aura > 0 || d.heal > 0) && self.begun > 0 { self.assist(&mut u, od.k); }
-        let fighting = self.begun > 0 && !u.mute && !matches!(od.k, Ok_::Attack | Ok_::Garrison | Ok_::Board | Ok_::Bridge | Ok_::Charge | Ok_::Retreat | Ok_::Smoke) && !self.wet(u.x, u.y); if staggered && fighting && !d.w.is_empty() { let t = self.acquire(&u, if melee { cm(if od.k == Ok_::Move { 300 } else if od.k == Ok_::Hold { 400 } else { 2600 }) } else { reach }, false); (u.tgt, hid) = t; } if !fighting && u.mute && !matches!(od.k, Ok_::Attack | Ok_::Ground | Ok_::AttackB) { u.tgt = 0; }
+        let fighting = self.begun > 0 && !u.mute && !matches!(od.k, Ok_::Attack | Ok_::Garrison | Ok_::Board | Ok_::Bridge | Ok_::Charge | Ok_::Retreat | Ok_::Smoke) && !self.wet(&u); if staggered && fighting && !d.w.is_empty() { let t = self.acquire(&u, if melee { cm(if od.k == Ok_::Move { 300 } else if od.k == Ok_::Hold { 400 } else { 2600 }) } else { reach }, false); (u.tgt, hid) = t; } if !fighting && u.mute && !matches!(od.k, Ok_::Attack | Ok_::Ground | Ok_::AttackB) { u.tgt = 0; }
         // Au repos, une cible à portée mais masquée : quelques pas pour dégager la ligne de tir.
-        if hid != 0 && u.tgt == 0 && u.q.is_empty() && u.in_b == 0 && !melee && u.still > if d.setup > 0 { 300 } else { 60 } && u.kind != k::SNIPER && self.cover_of(&u) < 50 { let q = self.get(hid).unwrap(); let l = dist(u.x, u.y, q.x, q.y); if l < if d.setup > 0 { reach } else { 45 * M } { let (dx, dy) = polar(heading(q.x - u.x, q.y - u.y), 5 * M); let g = self.nav.snap(ci(d.class), u.x + dx, u.y + dy); u.q.push(Order { k: Ok_::AMove, x: g.0, y: g.1, gx: g.0, gy: g.1, id: 0 }); } }
+        if hid != 0 && u.tgt == 0 && u.q.is_empty() && u.in_b == 0 && !melee && !d.class.air() && u.still > if d.setup > 0 { 300 } else { 60 } && u.kind != k::SNIPER && self.cover_of(&u) < 50 { let q = self.get(hid).unwrap(); let l = dist(u.x, u.y, q.x, q.y); if l < if d.setup > 0 { reach } else { 45 * M } { let (dx, dy) = polar(heading(q.x - u.x, q.y - u.y), 5 * M); let g = self.nav.snap(ci(d.class), u.x + dx, u.y + dy); u.q.push(Order { k: Ok_::AMove, x: g.0, y: g.1, gx: g.0, gy: g.1, id: 0 }); } }
         match od.k {
-            Ok_::Idle | Ok_::Hold => { let mut m = false; if od.k == Ok_::Hold && !(u.in_b != 0) && u.still < 65535 && u.work == 0 { if self.go(&mut u, od.x, od.y, od.gx, od.gy, M * 3 / 5) { u.work = 1; } else { m = true; } } if !m { if u.tgt != 0 { self.engage(&mut u, melee && od.k == Ok_::Idle); } else { self.yield_(&mut u); } } }
+            Ok_::Idle | Ok_::Hold => {
+                if d.class.air() {
+                    if self.begun > 0 {
+                        let (ox, oy) = if od.k == Ok_::Hold { (od.x, od.y) } else { (u.wx, u.wy) };
+                        if u.tgt != 0 { self.engage(&mut u, true); } else { self.fly(&mut u, ox, oy, true); }
+                    }
+                } else {
+                    let mut m = false; if od.k == Ok_::Hold && !(u.in_b != 0) && u.still < 65535 && u.work == 0 { if self.go(&mut u, od.x, od.y, od.gx, od.gy, M * 3 / 5) { u.work = 1; } else { m = true; } } if !m { if u.tgt != 0 { self.engage(&mut u, melee && od.k == Ok_::Idle); } else { self.yield_(&mut u); } }
+                }
+            }
             Ok_::Retreat => done = u.in_b != 0 || self.go(&mut u, od.x, od.y, od.gx, od.gy, 3 * M),
             Ok_::Move => { done = u.in_b != 0 || self.go(&mut u, od.x, od.y, od.gx, od.gy, M * 3 / 5); if u.tgt != 0 && (u.moving || unit(u.kind).turret) { self.fire(&mut u); } /* à l'arrêt, viser contrarierait le demi-tour */ }
             Ok_::AMove | Ok_::Patrol => if u.tgt != 0 { self.engage(&mut u, true); u.wt = 0; } else if self.go(&mut u, od.x, od.y, od.gx, od.gy, M * 3 / 5) { done = true; if od.k == Ok_::Patrol && u.q.len() < 16 { u.q.push(od); } },
-            Ok_::Attack => if od.id < 65536 { done = true; } else if let Some((x, y, vis)) = self.get(od.id).filter(|q| q.in_u == 0 && self.foe(u.owner, q.owner)).map(|q| (q.x, q.y, self.spots(self.team(u.owner), q))) { if vis { (u.q[0].x, u.q[0].y) = (x, y); u.tgt = od.id; self.engage(&mut u, true); if u.in_b != 0 && u.tgt == 0 { let p = self.free_post(&u, Some((x, y)), 2); if p > 0 { self.take_post(&mut u, p); } } } else { u.tgt = 0; let g = self.nav.snap(ci(d.class), od.x, od.y); done = u.in_b != 0 || self.go(&mut u, g.0, g.1, g.0, g.1, 3 * M); } } else { done = true; u.tgt = 0; },
-            Ok_::AttackB => { let b = self.building(od.id).filter(|b| !b.down && (b.owner == NONE || self.foe(u.owner, b.owner))).map(|b| (b.edge(u.x, u.y), if b.free.is_some() { b.edge(u.x, u.y) } else { (b.x, b.y) })); if let Some(((px, py), (bx, by))) = b { let w = d.w.iter().position(|w| w.splash > 0); let r = if melee { cm(260) } else { w.map_or(reach, |w| cm(d.w[w].range)) * 9 / 10 }; let men = if d.w.is_empty() { done = true; 0 } else if staggered && !melee { let mut l: Vec<(i64, u32)> = self.buildings[od.id as usize - 1].inside.iter().filter_map(|&i| self.get(i)).filter(|q| self.foe(u.owner, q.owner) && dist(u.x, u.y, q.x, q.y) < reach && self.sees(&u, q)).map(|q| (d2(u.x, u.y, q.x, q.y), q.id)).collect(); l.sort_unstable(); l.first().map_or(0, |a| a.1) } else { u.tgt }; u.tgt = men; if done {} else if men != 0 && w.is_none() { self.fire(&mut u); } else if u.in_b == 0 && dist(u.x, u.y, px, py) > r { let p = self.nav.snap(ci(d.class), px, py); self.go(&mut u, p.0, p.1, p.0, p.1, M); } else if u.in_b != 0 && !self.face(&mut u, bx, by, r) { done = true; } else { self.fire_at(&mut u, w.unwrap_or(0), bx, by, Some(od.id)); } } else { done = true; } }
+            Ok_::Attack => if od.id < 65536 { done = true; } else if let Some((x, y, vis)) = self.get(od.id).filter(|q| q.in_u == 0 && self.foe(u.owner, q.owner)).map(|q| (q.x, q.y, self.spots(self.team(u.owner), q))) { if vis { (u.q[0].x, u.q[0].y) = (x, y); u.tgt = od.id; self.engage(&mut u, true); if u.in_b != 0 && u.tgt == 0 { let p = self.free_post(&u, Some((x, y)), 2); if p > 0 { self.take_post(&mut u, p); } } } else { u.tgt = 0; let g = if d.class.air() { (od.x, od.y) } else { self.nav.snap(ci(d.class), od.x, od.y) }; done = u.in_b != 0 || self.go(&mut u, g.0, g.1, g.0, g.1, 3 * M); } } else { done = true; u.tgt = 0; },
+            Ok_::AttackB => { let b = self.building(od.id).filter(|b| !b.down && (b.owner == NONE || self.foe(u.owner, b.owner))).map(|b| (b.edge(u.x, u.y), if b.free.is_some() { b.edge(u.x, u.y) } else { (b.x, b.y) })); if let Some(((px, py), (bx, by))) = b { let w = d.w.iter().position(|w| w.splash > 0); let r = if melee { cm(260) } else { w.map_or(reach, |w| cm(d.w[w].range)) * 9 / 10 }; let men = if d.w.is_empty() { done = true; 0 } else if staggered && !melee { let mut l: Vec<(i64, u32)> = self.buildings[od.id as usize - 1].inside.iter().filter_map(|&i| self.get(i)).filter(|q| self.foe(u.owner, q.owner) && dist(u.x, u.y, q.x, q.y) < reach && self.sees(&u, q)).map(|q| (d2(u.x, u.y, q.x, q.y), q.id)).collect(); l.sort_unstable(); l.first().map_or(0, |a| a.1) } else { u.tgt }; u.tgt = men; if d.class.air() { let orb = dist(u.x, u.y, bx, by) < 26 * M; self.fly(&mut u, bx, by, orb); } if done {} else if men != 0 && w.is_none() { self.fire(&mut u); } else if u.in_b == 0 && dist(u.x, u.y, px, py) > r { if !d.class.air() { let p = self.nav.snap(ci(d.class), px, py); self.go(&mut u, p.0, p.1, p.0, p.1, M); } } else if u.in_b != 0 && !self.face(&mut u, bx, by, r) { done = true; } else { self.fire_at(&mut u, w.unwrap_or(0), bx, by, Some(od.id)); } } else { done = true; } }
             Ok_::Ground => { let w = d.w.iter().position(|w| w.splash > 0).unwrap_or(0); if d.w.is_empty() || melee { done = true; } else { let far = dist(u.x, u.y, od.x, od.y) > cm(d.w[w].range);
+                if d.class.air() { self.fly(&mut u, od.x, od.y, !far); }
                 if u.in_b != 0 { // en garnison : secteur tenu jusqu'à nouvel ordre, l'ennemi proche du point d'abord
                     if !self.face(&mut u, od.x, od.y, cm(d.w[w].range)) { done = true; } else { if staggered { let mut b = (i64::MAX, 0); self.near_foe(self.team(u.owner), od.x, od.y, 12 * M, |q, r| if r < b.0 && self.spots(self.team(u.owner), q) && self.sees(&u, q) { b = (r, q.id); }); u.tgt = b.1; } if self.get(u.tgt).is_some_and(|q| self.weapon_for(&u, q, dist(u.x, u.y, q.x, q.y)).is_some()) { self.fire(&mut u); } else { self.fire_at(&mut u, w, od.x, od.y, None); } } }
-                else if far { self.go(&mut u, od.x, od.y, od.gx, od.gy, M); } else if self.fire_at(&mut u, w, od.x, od.y, None) { u.work += 1; done = u.work >= if d.w[w].splash == 0 { 60 / (d.w[w].reload / 6).max(1) } else if u.kind == k::GRENADIER { 2 } else { 6 }; } } }
+                else if far { if !d.class.air() { self.go(&mut u, od.x, od.y, od.gx, od.gy, M); } } else if self.fire_at(&mut u, w, od.x, od.y, None) { u.work += 1; done = u.work >= if d.w[w].splash == 0 { 60 / (d.w[w].reload / 6).max(1) } else if u.kind == k::GRENADIER { 2 } else { 6 }; } } }
             Ok_::Smoke => if u.smk == 0 { done = true; } else if dist(u.x, u.y, od.x, od.y) > cm(d.smoke_range) { done = u.in_b != 0 || self.go(&mut u, od.x, od.y, od.gx, od.gy, M); } else { let h = heading(od.x - u.x, od.y - u.y); if d.turret { u.tdir = turn(u.tdir, h, 900); } else { u.dir = turn(u.dir, h, d.aim()); } u.work += 1; if u.work > 20 && u.still >= d.setup { u.smk -= 1; u.fire = t; u.fk = 0; done = true; let (z, sz) = (self.foot_z(od.x, od.y), self.eye(&u)); self.shell(&u, &Weapon { k: if d.crew > 0 { Wk::Mortar } else { Wk::Grenade }, dmg: 0, splash: 0, arc: true, ..d.w[0].clone() }, od.x, od.y, z, sz, 0); self.shells.last_mut().unwrap().smoke = true; } },
             Ok_::Dig => if !d.class.foot() { done = true; } else if self.go(&mut u, od.x, od.y, od.gx, od.gy, M * 3 / 5) { let c = self.cell(u.x, u.y).unwrap(); if self.cover[c] >= TRENCH || self.bcell[c] > 0 || self.deck[c] > 0 || matches!(self.map.ground[c], g::FORD | g::ROCK | g::COBBLE | g::ROAD) { done = true; } else { u.work += if self.begun == 0 { 8 } else if u.kind == k::SAPPER { 3 } else { 1 }; if u.work > 400 { self.trench(u.x, u.y, od.id as u16); done = true; } } },
             Ok_::Garrison => { let b = self.building(od.id).filter(|b| !b.down && b.inside.len() < b.cap() && d.enters(u.kind) && b.done >= b.need && (b.owner == NONE || b.owner == u.owner)).map(|b| b.edge(u.x, u.y)); if let Some((px, py)) = b { if dist(u.x, u.y, px, py) < 2 * M { let id = u.id; let bl = &mut self.buildings[od.id as usize - 1]; bl.inside.push(id); if bl.def == 255 { bl.owner = u.owner; } u.in_b = od.id; let p = self.free_post(&u, None, 0); self.take_post(&mut u, p); u.wt = 0; done = true; } else { let p = self.nav.snap(0, px, py); if self.go(&mut u, p.0, p.1, p.0, p.1, M / 3) { done = true; } } } else { done = true; } }
-            Ok_::Board => { let c = self.get(od.id).filter(|c| c.owner == u.owner && c.cargo.iter().filter_map(|&i| self.get(i)).map(|q| unit(q.kind).load()).sum::<usize>() + d.load() <= unit(c.kind).cargo as usize).map(|c| (c.x, c.y)); if let Some((x, y)) = c { if dist(u.x, u.y, x, y) < 4 * M { let id = u.id; self.get_mut(od.id).unwrap().cargo.push(id); u.in_u = od.id; done = true; } else { self.go(&mut u, x, y, x, y, M); } } else { done = true; } }
-            Ok_::Unload => if self.go(&mut u, od.x, od.y, od.gx, od.gy, 2 * M) { done = true; u.work = 9999; },
+            Ok_::Board => { let c = self.get(od.id).filter(|c| c.owner == u.owner && c.cargo.iter().filter_map(|&i| self.get(i)).map(|q| unit(q.kind).load()).sum::<usize>() + d.load() <= unit(c.kind).cargo as usize).map(|c| (c.x, c.y, unit(c.kind).class.boat())); if let Some((x, y, boat)) = c { let rad = if boat { 8 * M } else { 4 * M }; if dist(u.x, u.y, x, y) < rad { let id = u.id; self.get_mut(od.id).unwrap().cargo.push(id); u.in_u = od.id; done = true; } else { let p = self.nav.snap(ci(d.class), x, y); self.go(&mut u, p.0, p.1, p.0, p.1, M); } } else { done = true; } }
+            Ok_::Unload => if self.go(&mut u, od.x, od.y, od.gx, od.gy, if d.class.boat() { 4 * M } else { 2 * M }) { done = true; u.work = 9999; },
             Ok_::Mine => if u.mines == 0 { done = true; } else if self.go(&mut u, od.x, od.y, od.gx, od.gy, M * 3 / 5) { u.work += if self.begun == 0 { 6 } else { 1 }; if u.work > 50 { u.work = 0; u.mines -= 1; done = true; if self.mines.iter().all(|m| d2(m.x, m.y, u.x, u.y) > (M as i64 * 3 / 2).pow(2)) { self.mines.push(Mine { x: u.x, y: u.y, owner: u.owner, armed: t + 60, seen: 1 << self.team(u.owner) }); self.ev.push(Ev::Obj { k: 1 }); } } },
             Ok_::Bridge => done = self.lay(&mut u, od),
             Ok_::Charge => { // sapeur : bâtiment ou tablier de pont
@@ -451,8 +681,8 @@ impl World {
         }
         if d.class == Class::Track && u.moving { self.crush(&u); }
         if d.turret { let point = matches!(od.k, Ok_::Ground | Ok_::AttackB | Ok_::Smoke) && !u.q.is_empty(); let want = if let Some(q) = self.get(u.tgt).filter(|_| !point || d.w.iter().all(|w| w.splash == 0)) { heading(q.x - u.x, q.y - u.y) } else if point { heading(od.x - u.x, od.y - u.y) } else { u.dir }; u.tdir = turn(u.tdir, want, 650); } else { u.tdir = u.dir; }
-        if u.in_b == 0 { // écartement
-            let (mut px, mut py) = (0, 0); let ra = cm(d.radius); self.near(u.x, u.y, ra + cm(210), |_, q, dd| { if q.in_b != 0 { return; } let qd = unit(q.kind); let s = ra + cm(qd.radius); if dd >= (s as i64).pow(2) { return; } if d.class.rolls() && !qd.class.rolls() { return; } let l = isqrt(dd) as i32; let push = ((s - l) / 3).min(if qd.class.rolls() && !d.class.rolls() { 160 } else { 70 }); let (dx, dy) = if l < 8 { polar((u.id.wrapping_mul(40503) >> 3) as u16, push) } else { (((u.x - q.x) as i64 * push as i64 / l as i64) as i32, ((u.y - q.y) as i64 * push as i64 / l as i64) as i32) }; px += dx; py += dy; });
+        if u.in_b == 0 { // écartement par domaine (sol / eau / air)
+            let (mut px, mut py) = (0, 0); let ra = cm(d.radius); self.near(u.x, u.y, ra + cm(230), |_, q, dd| { if q.in_b != 0 { return; } let qd = unit(q.kind); if d.class.air() != qd.class.air() || d.class.boat() != qd.class.boat() { return; } let s = ra + cm(qd.radius); if dd >= (s as i64).pow(2) { return; } if d.class.rolls() && !qd.class.rolls() { return; } let l = isqrt(dd) as i32; let push = ((s - l) / 3).min(if qd.class.rolls() && !d.class.rolls() { 160 } else { 70 }); let (dx, dy) = if l < 8 { polar((u.id.wrapping_mul(40503) >> 3) as u16, push) } else { (((u.x - q.x) as i64 * push as i64 / l as i64) as i32, ((u.y - q.y) as i64 * push as i64 / l as i64) as i32) }; px += dx; py += dy; });
             if px != 0 || py != 0 { let s = u.stuck; self.shift(&mut u, px.clamp(-170, 170), py.clamp(-170, 170)); u.stuck = s; }
         }
         if !u.moving && u.stuck > 0 && u.q.is_empty() { u.stuck = 0; }
@@ -462,41 +692,75 @@ impl World {
     /// Officier : commandement alentour. Infirmier et sapeur : soins, réparations ; ils rejoignent seuls les blessés proches.
     fn assist(&mut self, u: &mut Unit, k: Ok_) {
         let d = unit(u.kind); let team = self.team(u.owner); if d.aura > 0 { let mut l = vec![]; self.near(u.x, u.y, cm(d.aura), |i, q, _| if self.team(q.owner) == team { l.push(i); }); for i in l { self.units[i].led = self.tick + 15; } u.led = self.tick + 15; }
-        if d.heal == 0 || u.supp > 60 { return; } let fix = u.kind == k::SAPPER; let mut best = (0, 0u32, 0i64); self.near(u.x, u.y, 25 * M, |_, q, r| { let dq = unit(q.kind); let miss = dq.hp * 9 / 10 - q.hp; if self.team(q.owner) == team && q.in_b == u.in_b && dq.class.rolls() == fix && miss > 0 && miss * 1000 / dq.hp > best.0 { best = (miss * 1000 / dq.hp, q.id, r); } });
+        if d.heal == 0 || u.supp > 60 { return; } let fix = u.kind == k::SAPPER; let mut best = (0, 0u32, 0i64); self.near(u.x, u.y, 25 * M, |_, q, r| { let dq = unit(q.kind); let miss = dq.hp * 9 / 10 - q.hp; if self.team(q.owner) == team && q.in_b == u.in_b && (dq.class.rolls() || dq.class.boat()) == fix && !dq.class.air() && miss > 0 && miss * 1000 / dq.hp > best.0 { best = (miss * 1000 / dq.hp, q.id, r); } });
         let Some(q) = self.get(best.1) else { return }; let (qx, qy, r) = (q.x, q.y, cm(unit(q.kind).radius + 250)); if best.2 < (r as i64).pow(2) { if !u.moving { u.fire = self.tick; u.fk = 9; self.get_mut(best.1).unwrap().hp += d.heal; } } else if k == Ok_::Idle && u.in_b == 0 && u.q.is_empty() { let (gx, gy) = self.nav.snap(0, qx, qy); u.q.push(Order { k: Ok_::Move, x: gx, y: gy, gx, gy, id: 0 }); }
     }
     /// Laisse passer les véhicules amis et sort des obstacles.
-    fn yield_(&mut self, u: &mut Unit) { if u.in_b == 0 && !self.nav.free(ci(unit(u.kind).class), u.x, u.y) && (self.tick + u.id) % 4 == 0 { let p = self.nav.snap(ci(unit(u.kind).class), u.x, u.y); let (dx, dy) = ((p.0 - u.x).clamp(-120, 120), (p.1 - u.y).clamp(-120, 120)); u.x += dx; u.y += dy; } }
+    fn yield_(&mut self, u: &mut Unit) { if u.in_b == 0 && !unit(u.kind).class.air() && !self.nav.free(ci(unit(u.kind).class), u.x, u.y) && (self.tick + u.id) % 4 == 0 { let p = self.nav.snap(ci(unit(u.kind).class), u.x, u.y); let (dx, dy) = ((p.0 - u.x).clamp(-120, 120), (p.1 - u.y).clamp(-120, 120)); u.x += dx; u.y += dy; } }
     fn engage(&mut self, u: &mut Unit, chase: bool) {
-        let Some(t) = self.get(u.tgt) else { return }; let (tx, ty) = (t.x, t.y); let d = dist(u.x, u.y, tx, ty); let melee = unit(u.kind).w.first().is_some_and(|w| w.k == Wk::Sabre);
+        let Some(t) = self.get(u.tgt) else { return }; let (tx, ty) = (t.x, t.y); let d = dist(u.x, u.y, tx, ty); let du = unit(u.kind); let melee = du.w.first().is_some_and(|w| w.k == Wk::Sabre);
+        if du.class.air() {
+            let air_t = unit(t.kind).class.air();
+            self.fly(u, tx, ty, d < if air_t { 10 * M } else { 14 * M });
+            if self.get(u.tgt).is_some_and(|t| self.weapon_for(u, t, dist(u.x, u.y, tx, ty)).is_some()) { self.fire(u); }
+            return;
+        }
         if self.weapon_for(u, t, d).is_some() && (melee || self.lobs(u, t, d) || self.sees(u, t)) { self.fire(u); return; } if !chase || u.in_b != 0 { u.tgt = 0; return; }
         // Trop près pour l'arme : recul.
-        if let Some(w) = unit(u.kind).w.first().filter(|w| d < cm(w.min) && unit(u.kind).w.len() == 1) { let (dx, dy) = polar(heading(u.x - tx, u.y - ty), cm(w.min) - d + 4 * M); let g = self.nav.snap(ci(unit(u.kind).class), u.x + dx, u.y + dy); self.go(u, g.0, g.1, g.0, g.1, M); return; }
-        let g = if d > 12 * M { (tx / (4 * M) * 4 * M + 2 * M, ty / (4 * M) * 4 * M + 2 * M) } else { (tx, ty) }; let g = self.nav.snap(ci(unit(u.kind).class), g.0, g.1); if self.go(u, g.0, g.1, g.0, g.1, M / 2) && !melee { u.tgt = 0; }
+        if let Some(w) = du.w.first().filter(|w| d < cm(w.min) && du.w.len() == 1) { let (dx, dy) = polar(heading(u.x - tx, u.y - ty), cm(w.min) - d + 4 * M); let g = self.nav.snap(ci(du.class), u.x + dx, u.y + dy); self.go(u, g.0, g.1, g.0, g.1, M); return; }
+        let g = if d > 12 * M { (tx / (4 * M) * 4 * M + 2 * M, ty / (4 * M) * 4 * M + 2 * M) } else { (tx, ty) }; let g = self.nav.snap(ci(du.class), g.0, g.1); if self.go(u, g.0, g.1, g.0, g.1, M / 2) && !melee { u.tgt = 0; }
     }
     fn fire(&mut self, u: &mut Unit) {
-        let Some(t) = self.get(u.tgt).cloned() else { return }; if self.wet(u.x, u.y) { return; } let d = unit(u.kind); let ds = dist(u.x, u.y, t.x, t.y); let Some(wi) = self.weapon_for(u, &t, ds) else { return }; let h = heading(t.x - u.x, t.y - u.y);
-        if !d.turret && !u.moving { u.dir = turn(u.dir, h, d.aim()); if adiff(u.dir, h) > if d.setup > 0 { 900 } else { 7000 } { return; } } if d.turret && adiff(u.tdir, h) > 2500 { return; }
-        let w = &d.w[wi]; if u.cool[wi] > 0 || u.still < d.setup { return; } if u.moving && !d.turret && (d.class.foot() && !matches!(w.k, Wk::Sabre | Wk::Smg | Wk::Flame | Wk::Rifle) || w.k != Wk::Sabre && adiff(u.dir, h) > 13000) { return; }
+        let Some(t) = self.get(u.tgt).cloned() else { return }; if self.wet(u) { return; } let d = unit(u.kind); let ds = dist(u.x, u.y, t.x, t.y); let Some(wi) = self.weapon_for(u, &t, ds) else { return }; let h = heading(t.x - u.x, t.y - u.y);
+        if !d.turret && !u.moving && !d.class.air() { u.dir = turn(u.dir, h, d.aim()); if adiff(u.dir, h) > if d.setup > 0 { 900 } else { 7000 } { return; } }
+        if d.turret && adiff(u.tdir, h) > 2500 { return; }
+        let w = &d.w[wi]; if u.cool[wi] > 0 || u.still < d.setup { return; }
+        if d.class.air() {
+            if !w.arc && !(u.kind == k::BOMBER && wi == 1) && adiff(u.dir, h) > 15500 { return; }
+        } else if u.moving && !d.turret && (d.class.foot() && !matches!(w.k, Wk::Sabre | Wk::Smg | Wk::Flame | Wk::Rifle) || w.k != Wk::Sabre && adiff(u.dir, h) > 13000) { return; }
         let led = u.led > self.tick; u.cool[wi] = w.reload + self.rng.below(w.reload as i32 / 4 + 1) as u16; if led { u.cool[wi] -= u.cool[wi] / 7; } if w.mag > 0 { u.mag[wi] = u.mag[wi].saturating_sub(1); if u.mag[wi] == 0 { u.mag[wi] = w.mag; u.cool[wi] = w.magreload; } }
         u.fire = self.tick; u.fk = wi as u8; let (sx, sy, sz) = (u.x, u.y, self.eye(u)); let tz = self.eye(&t) - 40;
-        if w.splash > 0 { let mut e = cm(60 + ds / M * 3) * (130 - w.acc) / 60; if u.moving { e *= 2; } let (ex, ey) = polar(self.rng.next() as u16, self.rng.below(e)); let lead = if t.moving { polar(t.dir, cm(unit(t.kind).speed) / 20 * (ds / w.shell_speed())) } else { (0, 0) }; self.shell(u, w, t.x + ex + lead.0, t.y + ey + lead.1, if t.in_b != 0 { tz } else { self.foot_z(t.x, t.y) + 30 }, sz, t.id); return; }
+        if w.splash > 0 { let mut e = cm(60 + ds / M * 3) * (130 - w.acc) / 60; if u.moving && !d.class.air() { e *= 2; } let (ex, ey) = polar(self.rng.next() as u16, self.rng.below(e)); let lead = if t.moving { polar(t.dir, cm(unit(t.kind).speed) / 20 * (ds / w.shell_speed())) } else { (0, 0) }; self.shell(u, w, t.x + ex + lead.0, t.y + ey + lead.1, if t.in_b != 0 { tz } else { self.unit_z(&t) + 30 }, sz, t.id); return; }
         // Précision en pour mille.
-        let td = unit(t.kind); let mut acc = w.acc * 10; if !matches!(w.k, Wk::Sabre | Wk::Flame) { acc = acc * (100 - ds / (cm(w.range) / 45).max(1)) / 100; acc = acc * (100 - self.cover_of(&t)) / 100; if t.moving { acc = acc * 82 / 100; } if u.moving { acc = acc * if w.k == Wk::Rifle { 40 } else { 60 } / 100; } if sz > tz + 260 { acc = acc * 115 / 100; } if led { acc = acc * 115 / 100; } acc = acc * (100 - u.supp.min(110) * 6 / 10) / 100; if td.class.vehicle() { acc = acc * 3 / 2; } }
-        let hit = self.rng.below(1000) < acc; if hit { let mut dm = w.dmg; if w.pen < td.armor { dm = dm * w.pen / td.armor.max(1) / 2; } if w.k == Wk::Sabre && d.class == Class::Horse && u.moving { dm = dm * 3 / 2; } self.hits.push((t.id, dm * self.rng.range(80, 120) / 100, w.supp, u.owner, w.k == Wk::Flame)); } else if w.supp > 0 { self.hits.push((t.id, 0, w.supp / 2 + 1, u.owner, false)); }
+        let td = unit(t.kind); let mut acc = w.acc * 10;
+        if td.class.air() && !d.class.air() && d.aa > 0 {
+            acc = (d.aa * 16).min(650) * (100 - ds / (cm(d.aa_range) / 35).max(1)).max(40) / 100;
+            if led { acc = acc * 115 / 100; }
+        } else if !matches!(w.k, Wk::Sabre | Wk::Flame) {
+            let rng = if td.class.air() && d.aa > 0 { cm(d.aa_range).max(cm(w.range)) } else { cm(w.range) };
+            acc = acc * (100 - ds / (rng / 45).max(1)) / 100; acc = acc * (100 - self.cover_of(&t)) / 100;
+            if t.moving { acc = acc * 82 / 100; }
+            if u.moving && !d.class.air() { acc = acc * if w.k == Wk::Rifle { 40 } else { 60 } / 100; }
+            if sz > tz + 260 { acc = acc * 115 / 100; }
+            if led { acc = acc * 115 / 100; }
+            acc = acc * (100 - u.supp.min(110) * 6 / 10) / 100;
+            if td.class.vehicle() || td.class.boat() { acc = acc * 3 / 2; }
+            if td.class.air() && d.class.air() { acc = acc * 5 / 2; }
+        }
+        let hit = self.rng.below(1000) < acc;
+        if hit {
+            let mut dm = if td.class.air() && !d.class.air() && d.aa > 0 { w.dmg.max(d.aa * 3) } else { w.dmg };
+            if w.pen < td.armor { dm = dm * w.pen / td.armor.max(1) / 2; }
+            if w.k == Wk::Sabre && d.class == Class::Horse && u.moving { dm = dm * 3 / 2; }
+            self.hits.push((t.id, dm * self.rng.range(80, 120) / 100, w.supp, u.owner, w.k == Wk::Flame));
+        } else if w.supp > 0 && !td.class.air() { self.hits.push((t.id, 0, w.supp / 2 + 1, u.owner, false)); }
         // Tir de saturation et flammes : les voisins de la cible subissent aussi.
-        if matches!(w.k, Wk::Lmg | Wk::Hmg | Wk::Flame) { let v = if w.k == Wk::Flame { w.dmg / 2 } else { 0 }; let mut l = vec![]; self.near(t.x, t.y, cm(if v > 0 { 190 } else { 330 }), |_, q, _| if q.id != t.id && q.in_b == t.in_b && self.team(q.owner) == self.team(t.owner) { l.push((q.id, v, w.supp / 3, u.owner, v > 0)); }); self.hits.extend(l); if v > 0 && t.in_b != 0 && t.post > 0 { if self.rng.pct(6) { self.ignite(t.in_b); } self.damage_elem(t.in_b, t.post as usize - 1, 2, u.owner); self.settle(t.in_b, u.owner); } }
+        if matches!(w.k, Wk::Lmg | Wk::Hmg | Wk::Flame) && !td.class.air() { let v = if w.k == Wk::Flame { w.dmg / 2 } else { 0 }; let mut l = vec![]; self.near(t.x, t.y, cm(if v > 0 { 190 } else { 330 }), |_, q, _| if q.id != t.id && q.in_b == t.in_b && !unit(q.kind).class.air() && self.team(q.owner) == self.team(t.owner) { l.push((q.id, v, w.supp / 3, u.owner, v > 0)); }); self.hits.extend(l); if v > 0 && t.in_b != 0 && t.post > 0 { if self.rng.pct(6) { self.ignite(t.in_b); } self.damage_elem(t.in_b, t.post as usize - 1, 2, u.owner); self.settle(t.in_b, u.owner); } }
         self.ev.push(Ev::Shot { id: u.id, k: w.k, x: sx, y: sy, z: sz, tx: t.x, ty: t.y, tz, hit });
     }
     fn shell(&mut self, u: &Unit, w: &Weapon, tx: i32, ty: i32, tz: i32, sz: i32, id: u32) { let ds = dist(u.x, u.y, tx, ty); let n = (ds / w.shell_speed()).max(3) as u16; self.shells.push(Shell { x: u.x, y: u.y, z: sz, tx, ty, tz, t: 0, n, dmg: w.dmg, pen: w.pen, splash: cm(w.splash), owner: u.owner, arc: w.arc, id, smoke: false }); self.ev.push(Ev::Shot { id: u.id, k: w.k, x: u.x, y: u.y, z: sz, tx, ty, tz, hit: true }); }
     /// Tir sur un point ou un bâtiment.
     fn fire_at(&mut self, u: &mut Unit, wi: usize, x: i32, y: i32, b: Option<u32>) -> bool {
-        let d = unit(u.kind); if d.w.is_empty() { return false; } let h = heading(x - u.x, y - u.y); if d.turret { u.tdir = turn(u.tdir, h, 650); if adiff(u.tdir, h) > 1500 { return false; } } else { u.dir = turn(u.dir, h, d.aim()); if adiff(u.dir, h) > if d.setup > 0 { 700 } else { 5000 } { return false; } } if u.cool[wi] > 0 || u.still < d.setup { return false; }
+        let d = unit(u.kind); if d.w.is_empty() { return false; } let h = heading(x - u.x, y - u.y);
+        if d.class.air() { if !d.w[wi].arc && adiff(u.dir, h) > 13000 { return false; } }
+        else if d.turret { u.tdir = turn(u.tdir, h, 650); if adiff(u.tdir, h) > 1500 { return false; } }
+        else { u.dir = turn(u.dir, h, d.aim()); if adiff(u.dir, h) > if d.setup > 0 { 700 } else { 5000 } { return false; } }
+        if u.cool[wi] > 0 || u.still < d.setup { return false; }
         let w = &d.w[wi]; u.cool[wi] = w.reload; u.fire = self.tick; u.fk = wi as u8; let sz = self.eye(u);
         if let Some(b) = b { let bl = &self.buildings[b as usize - 1]; let mut c: Vec<(i64, usize)> = (0..bl.elems.len()).filter(|&i| bl.elems[i].st < 2 && !matches!(bl.elems[i].k, Ek::Slab)).map(|i| { let p = bl.elem_pos(i); (d2(u.x, u.y, p.0, p.1) + (p.2 as i64 * M as i64 / 100).pow(2) / 2, i) }).collect(); c.sort_unstable(); if c.is_empty() { return true; } let i = c[self.rng.below(c.len().min(7) as i32) as usize].1; let p = bl.elem_pos(i); let tz = self.bz(bl) + p.2;
             if w.splash > 0 { self.shell(u, w, p.0, p.1, tz, sz, 0); } else { let dm = if w.k == Wk::Sabre { 10 } else { w.dmg / 8 }; if w.k == Wk::Flame && self.rng.pct(12) { self.ignite(b); } self.damage_elem(b, i, dm, u.owner); self.settle(b, u.owner); self.ev.push(Ev::Shot { id: u.id, k: w.k, x: u.x, y: u.y, z: sz, tx: p.0, ty: p.1, tz, hit: false }); } return true; }
         if w.splash > 0 { let e = self.rng.below(cm(90)); let (ex, ey) = polar(self.rng.next() as u16, e); let z = self.foot_z(x, y); self.shell(u, w, x + ex, y + ey, z, sz, 0); } else { // saturation du point visé
-            if w.mag > 0 { u.mag[wi] = u.mag[wi].saturating_sub(1); if u.mag[wi] == 0 { u.mag[wi] = w.mag; u.cool[wi] = w.magreload; } } let (ex, ey) = polar(self.rng.next() as u16, self.rng.below(5 * M / 2)); let (x, y) = (x + ex, y + ey); let z = self.foot_z(x, y) + 60; if self.los(u.x, u.y, sz, x, y, z, [u.in_b, 0]) { let mut l = vec![]; self.near_foe(self.team(u.owner), x, y, 5 * M / 2, |q, r| if q.in_b == 0 { l.push((q.id, if r < (M as i64).pow(2) && !unit(q.kind).class.vehicle() { w.dmg * (100 - self.cover_of(q)) / 100 } else { 0 }, w.supp / 2 + 1, u.owner, false)); }); self.hits.extend(l); } self.ev.push(Ev::Shot { id: u.id, k: w.k, x: u.x, y: u.y, z: sz, tx: x, ty: y, tz: z, hit: false }); } true
+            if w.mag > 0 { u.mag[wi] = u.mag[wi].saturating_sub(1); if u.mag[wi] == 0 { u.mag[wi] = w.mag; u.cool[wi] = w.magreload; } } let (ex, ey) = polar(self.rng.next() as u16, self.rng.below(5 * M / 2)); let (x, y) = (x + ex, y + ey); let z = self.foot_z(x, y) + 60; if self.los(u.x, u.y, sz, x, y, z, [u.in_b, 0]) { let mut l = vec![]; self.near_foe(self.team(u.owner), x, y, 5 * M / 2, |q, r| if q.in_b == 0 && !unit(q.kind).class.air() { l.push((q.id, if r < (M as i64).pow(2) && !unit(q.kind).class.vehicle() { w.dmg * (100 - self.cover_of(q)) / 100 } else { 0 }, w.supp / 2 + 1, u.owner, false)); }); self.hits.extend(l); } self.ev.push(Ev::Shot { id: u.id, k: w.k, x: u.x, y: u.y, z: sz, tx: x, ty: y, tz: z, hit: false }); } true
     }
     /// Prend un poste tourné vers le point ; faux si aucun ne convient ou s'il est hors de portée.
     fn face(&mut self, u: &mut Unit, x: i32, y: i32, r: i32) -> bool { if dist(u.x, u.y, x, y) > r { return false; } if self.faces(u, x, y) { return true; } let p = [0, 2].into_iter().map(|m| self.free_post(u, Some((x, y)), m)).find(|p| *p > 0).unwrap_or(0); if p > 0 { self.take_post(u, p); } p > 0 }
@@ -527,7 +791,7 @@ impl World {
         let n = ((len + 6) / 4).max(1); let l = n * 2 * M; let (dx, dy) = if r == 0 { (l, 0) } else { (0, l) }; let z = ((self.z(x - dx, y - dy) + self.z(x + dx, y + dy)) / 2).max(WATER + 70); self.bridges.push(Bridge { x: x / M * M, y: y / M * M, rot: r, z, spans: vec![420; n as usize], temp: true }); let i = self.bridges.len() - 1; self.mark_bridge(i); self.renav_at(x, y, l + 3 * M); u.mines = 99; self.ev.push(Ev::Obj { k: 2 }); true
     }
     fn crush(&mut self, u: &Unit) {
-        for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { let (x, y) = (u.x + dx * M, u.y + dy * M); let Some(c) = self.cell(x, y) else { continue }; if self.tcell[c] > 0 { let i = self.tcell[c] as usize - 1; self.fell(i, u.dir); } if self.pcell[c] > 0 && self.props[self.pcell[c] as usize - 1].k != o::HEDGEHOG && self.props[self.pcell[c] as usize - 1].top() <= CRUSH { let i = self.pcell[c] as usize - 1; self.kill_prop(i); } }
+        for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { let (x, y) = (u.x + dx * M, u.y + dy * M); let Some(c) = self.cell(x, y) else { continue }; if self.tcell[c] > 0 { let i = self.tcell[c] as usize - 1; self.fell(i, u.dir); } if self.pcell[c] > 0 { let pk = self.props[self.pcell[c] as usize - 1].k; if !matches!(pk, o::HEDGEHOG | o::BOULDER | o::WHEEL..=33 | o::QUAY | o::PIER | o::CRANE | o::BOLLARD | o::BARGE | o::BUOY | o::LIGHTHOUSE) && self.props[self.pcell[c] as usize - 1].top() <= CRUSH { let i = self.pcell[c] as usize - 1; self.kill_prop(i); } } }
     }
     fn fell(&mut self, i: usize, dir: u16) { if self.trees[i].hp <= 0 { return; } let t = &mut self.trees[i]; t.hp = 0; t.fall = dir; t.down = self.tick; let (x, y) = (t.x, t.y); if let Some(c) = self.cell(x, y) { self.tcell[c] = 0; } self.renav_at(x, y, 0); self.ev.push(Ev::TreeFall { i: i as u32 }); }
     fn kill_prop(&mut self, i: usize) { if self.props[i].hp <= 0 { return; } let p = &mut self.props[i]; p.hp = 0; for c in &mut p.up { c.1 = 0; } self.mark_prop(i); let (x, y, k) = (self.props[i].x, self.props[i].y, self.props[i].k); self.renav_at(x, y, M); self.ev.push(Ev::Prop { i: i as u32 }); if k == o::FUEL { let z = self.foot_z(x, y) + 50; self.explode(x, y, z, cm(480), 210, 70, NONE, 4); } }
@@ -551,7 +815,7 @@ impl World {
             for c in &mut p.up[..n] { c.1 -= dv(far(c.0)); cut |= c.1 <= 0; if cut { c.1 = 0; } }
             if cut { let (x, y) = (p.x, p.y); self.renav_at(x, y, M); self.ev.push(Ev::Prop { i: i as u32 }); } }
         for b in self.around(&self.bcell, x, y, r + 2 * M) { let bl = &self.buildings[b]; let bz = self.bz(bl); let l: Vec<(usize, i32)> = (0..bl.elems.len()).filter(|&i| bl.elems[i].st < 2).filter_map(|i| { let p = bl.elem_pos(i); let dz = (p.2 + bz - z) as i64 * M as i64 / 100; let d = isqrt(d2(p.0, p.1, x, y) + dz * dz) as i32; let rr = r + cm(80); (d < rr).then(|| (i, dmg * (rr - d) / rr * pen.min(100) / 60)) }).collect(); let id = b as u32 + 1; if !l.is_empty() { let heat = match kind { 2 => 20, 4 => 40, 5 => 0, _ => 3 } * if crate::catalog::family(bl.skin) == "wood" { 3 } else { 1 }; for (i, v) in l { self.damage_elem(id, i, v, owner); } if self.rng.pct(heat) { self.ignite(id); } self.settle(id, owner); } }
-        for b in 0..self.bridges.len() { let br = self.bridges[b].clone(); for s in 0..br.spans.len() { if br.spans[s] <= 0 { continue; } let a = (s as i32 * 4 + 2) * M - br.spans.len() as i32 * 2 * M; let (sx, sy) = if br.rot == 0 { (br.x + a, br.y) } else { (br.x, br.y + a) }; let l = dist(sx, sy, x, y); if l < r + 2 * M { self.bridges[b].spans[s] -= (dmg * (r + 2 * M - l) / (r + 2 * M) * pen.min(100) / 100) as i16; if self.bridges[b].spans[s] <= 0 { self.ev.push(Ev::Span { b: b as u16, s: s as u8 }); self.renav_at(sx, sy, 5 * M); let mut dead = vec![]; self.near(sx, sy, 3 * M, |_, u, _| if u.in_b == 0 && self.cell(u.x, u.y).is_some_and(|c| self.map.ground[c] == g::DEEP) && self.deck_at(u.x, u.y).is_none() { dead.push((u.id, 9999, 0, owner, true)); }); self.hits.extend(dead); } } } }
+        for b in 0..self.bridges.len() { let br = self.bridges[b].clone(); for s in 0..br.spans.len() { if br.spans[s] <= 0 { continue; } let a = (s as i32 * 4 + 2) * M - br.spans.len() as i32 * 2 * M; let (sx, sy) = if br.rot == 0 { (br.x + a, br.y) } else { (br.x, br.y + a) }; let l = dist(sx, sy, x, y); if l < r + 2 * M { self.bridges[b].spans[s] -= (dmg * (r + 2 * M - l) / (r + 2 * M) * pen.min(100) / 100) as i16; if self.bridges[b].spans[s] <= 0 { self.ev.push(Ev::Span { b: b as u16, s: s as u8 }); self.renav_at(sx, sy, 5 * M); let mut dead = vec![]; self.near(sx, sy, 3 * M, |_, u, _| if u.in_b == 0 && !unit(u.kind).class.craft() && self.cell(u.x, u.y).is_some_and(|c| self.map.ground[c] == g::DEEP) && self.deck_at(u.x, u.y).is_none() { dead.push((u.id, 9999, 0, owner, true)); }); self.hits.extend(dead); } } } }
         if r >= cm(250) && self.deck_at(x, y).is_none() && self.cell(x, y).is_some_and(|c| self.bcell[c] == 0 && !matches!(self.map.ground[c], g::DEEP | g::FORD | g::ROCK)) && z - self.z(x, y) < 120 { self.crater(x, y, r * 2 / 3); self.renav_at(x, y, r); }
     }
     /// Un bâtiment debout s'interpose-t-il entre l'explosion et l'unité ?
@@ -575,7 +839,7 @@ impl World {
     fn tick_falls(&mut self) {
         let t = self.tick; let (now, l): (Vec<Fall>, Vec<Fall>) = std::mem::take(&mut self.falls).into_iter().partition(|f| f.at <= t); self.falls = l;
         for f in now { let b = &self.buildings[f.b as usize - 1]; let (bx, by, dir, len) = (b.x, b.y, b.lean, cm(b.height_cm())); let mut r = b.len.min(b.dep) as i32 * M + M;
-            while r < len { let (dx, dy) = polar(dir, r); r += 2 * M; let (x, y) = (bx + dx, by + dy); if self.cell(x, y).is_none() { break; } let z = self.foot_z(x, y) + 40; let mut l = vec![]; self.near(x, y, 3 * M / 2, |_, u, _| if u.in_b == 0 { l.push((u.id, if unit(u.kind).class.vehicle() { 220 } else { 600 }, 100, f.owner, true)); }); self.hits.extend(l); self.explode(x, y, z, cm(230), 260, 55, f.owner, 5); } self.ev.push(Ev::Elem { b: f.b, e: 0, dead: false }); }
+            while r < len { let (dx, dy) = polar(dir, r); r += 2 * M; let (x, y) = (bx + dx, by + dy); if self.cell(x, y).is_none() { break; } let z = self.foot_z(x, y) + 40; let mut l = vec![]; self.near(x, y, 3 * M / 2, |_, u, _| if u.in_b == 0 && !unit(u.kind).class.air() { l.push((u.id, if unit(u.kind).class.vehicle() { 220 } else { 600 }, 100, f.owner, true)); }); self.hits.extend(l); self.explode(x, y, z, cm(230), 260, 55, f.owner, 5); } self.ev.push(Ev::Elem { b: f.b, e: 0, dead: false }); }
     }
     fn crater(&mut self, x: i32, y: i32, r: i32) {
         let q = r * 3 / 2; let w1 = self.w + 1;
@@ -587,7 +851,7 @@ impl World {
         let i = b as usize - 1; let was = self.buildings[i].down; let f = self.buildings[i].settle(); for e in &f { self.ev.push(Ev::Elem { b, e: *e as u16, dead: true }); }
         if self.buildings[i].down && !was { let ins = std::mem::take(&mut self.buildings[i].inside); for u in ins { let v = self.rng.range(110, 520); self.buildings[i].inside.push(u); self.leave_force(u, i); self.hits.push((u, v, 100, p, true)); } self.buildings[i].queue.clear(); self.mark_building(i); let (x, y, (hx, hy)) = (self.buildings[i].x, self.buildings[i].y, self.buildings[i].half()); self.renav_at(x, y, hx.max(hy)); if let Some(q) = self.players.get_mut(p as usize) { q.razed += 1; }
             // gravats projetés sur les abords
-            let q = &self.buildings[i]; if q.wreck == ruin::TOPPLE { self.falls.push(Fall { b, at: self.tick + q.topple(), owner: p }); } let side = (q.wreck == ruin::SPREAD).then_some(q.lean); let edge = q.area().grow(5 * M / 2); let mut l = vec![]; self.near(x, y, hx.max(hy) * 3 / 2 + 3 * M, |_, u, _| { let (dx, dy) = (u.x - x, u.y - y); if u.in_b == 0 && edge.has(u.x, u.y) { l.push((u.id, side.is_some_and(|s| adiff(s, heading(dx, dy)) < 9000))); } }); for (u, hard) in l { let v = self.rng.range(30, 130) * if hard { 2 } else { 1 }; self.hits.push((u, v, 70, p, true)); }
+            let q = &self.buildings[i]; if q.wreck == ruin::TOPPLE { self.falls.push(Fall { b, at: self.tick + q.topple(), owner: p }); } let side = (q.wreck == ruin::SPREAD).then_some(q.lean); let edge = q.area().grow(5 * M / 2); let mut l = vec![]; self.near(x, y, hx.max(hy) * 3 / 2 + 3 * M, |_, u, _| { let (dx, dy) = (u.x - x, u.y - y); if u.in_b == 0 && !unit(u.kind).class.air() && edge.has(u.x, u.y) { l.push((u.id, side.is_some_and(|s| adiff(s, heading(dx, dy)) < 9000))); } }); for (u, hard) in l { let v = self.rng.range(30, 130) * if hard { 2 } else { 1 }; self.hits.push((u, v, 70, p, true)); }
             self.ev.push(Ev::Collapse { b }); } else if !was { self.fallout(b, p); }
     }
     fn leave_force(&mut self, id: u32, b: usize) { let q = &self.buildings[b]; let at = q.free.is_some().then(|| { let i = self.rng.below(q.elems.len() as i32) as usize; q.elem_pos(i) }); self.buildings[b].inside.retain(|&u| u != id); let q = self.buildings[b].area(); let (a, c) = (self.rng.range(-q.hx, q.hx), self.rng.range(-q.hy, q.hy)); let (x, y) = at.map_or_else(|| self.buildings[b].to_world(a, c), |p| (p.0, p.1)); if let Some(u) = self.get_mut(id) { u.in_b = 0; u.post = 0; u.x = x; u.y = y; u.px = u.x; u.py = u.y; } }
@@ -602,47 +866,239 @@ impl World {
         for (x, y, o) in b { let (ex, ey) = polar(self.rng.next() as u16, self.rng.below(5 * M / 2)); let (x, y) = ((x + ex).clamp(M, self.w * M - M), (y + ey).clamp(M, self.h * M - M)); let mut z = self.foot_z(x, y); if let Some(c) = self.cell(x, y) { if self.bcell[c] > 0 && !self.buildings[self.bcell[c] as usize - 1].down { let b = &self.buildings[self.bcell[c] as usize - 1]; z += b.floors as i32 * b.fh() * 2 / 3; } } self.explode(x, y, z, cm(520), 330, 110, o, 2); }
     }
     fn tick_mines(&mut self) {
-        let mut boom = vec![]; for i in 0..self.mines.len() { let m = self.mines[i].clone(); if self.tick < m.armed || (self.tick + i as u32) % 3 != 0 { continue; } let mut hit = false; let mut seen = 0u8; let mut def = false; self.near_foe(self.team(m.owner), m.x, m.y, 9 * M, |u, d| if u.in_b == 0 { if u.kind == k::SAPPER { seen |= 1 << self.team(u.owner); if d < (2 * M as i64).pow(2) { def = true; } } else if d < (cm(unit(u.kind).radius + 60) as i64).pow(2) { hit = true; } }); self.mines[i].seen |= seen; if hit { boom.push((i, true)); } else if def { boom.push((i, false)); } }
+        let mut boom = vec![]; for i in 0..self.mines.len() { let m = self.mines[i].clone(); if self.tick < m.armed || (self.tick + i as u32) % 3 != 0 { continue; } let mut hit = false; let mut seen = 0u8; let mut def = false; self.near_foe(self.team(m.owner), m.x, m.y, 9 * M, |u, d| if u.in_b == 0 && !unit(u.kind).class.craft() { if u.kind == k::SAPPER { seen |= 1 << self.team(u.owner); if d < (2 * M as i64).pow(2) { def = true; } } else if d < (cm(unit(u.kind).radius + 60) as i64).pow(2) { hit = true; } }); self.mines[i].seen |= seen; if hit { boom.push((i, true)); } else if def { boom.push((i, false)); } }
         for (i, e) in boom.into_iter().rev() { let m = self.mines.remove(i); if e { let z = self.foot_z(m.x, m.y); self.explode(m.x, m.y, z, cm(300), 260, 90, m.owner, 3); } }
     }
     /// Charges de démolition : ennemi à l'intérieur ou sur le tablier, sinon mise à feu commandée.
     fn tick_charges(&mut self) {
         let mut boom = vec![]; for i in 0..self.charges.len() { let c = self.charges[i].clone(); if c.at <= self.tick || c.b > 0 && self.buildings[c.b as usize - 1].down { boom.push(i); continue; } if (self.tick + i as u32) % 10 != 0 || c.at != u32::MAX { continue; }
-            let trap = if c.b > 0 { let b = &self.buildings[c.b as usize - 1]; b.inside.len() > 1 && self.foe(b.owner, c.owner) } else { let mut n = 0; self.near_foe(self.team(c.owner), c.x, c.y, 3 * M, |_, _| n += 1); n > 0 }; if trap { self.charges[i].at = self.tick + 30; } }
+            let trap = if c.b > 0 { let b = &self.buildings[c.b as usize - 1]; b.inside.len() > 1 && self.foe(b.owner, c.owner) } else { let mut n = 0; self.near_foe(self.team(c.owner), c.x, c.y, 3 * M, |u, _| if !unit(u.kind).class.craft() { n += 1; }); n > 0 }; if trap { self.charges[i].at = self.tick + 30; } }
         for i in boom.into_iter().rev() { let c = self.charges.remove(i); if c.b > 0 { let b = &self.buildings[c.b as usize - 1]; if b.down { continue; } let (r, z, f) = (b.half().0.max(b.half().1).min(9 * M), self.bz(b), (b.floors as i32).min(6)); let fh = b.fh(); for s in 0..f { self.explode(c.x, c.y, z + 60 + s * fh, r + 3 * M, 900 - s * 120, 100, c.owner, 2); } } else { let z = self.foot_z(c.x, c.y); self.explode(c.x, c.y, z, cm(450), 1500, 100, c.owner, 2); } }
     }
     fn apply_hits(&mut self) {
-        for (id, v, sup, o, blast) in std::mem::take(&mut self.hits) { let Some(dug) = self.get(id).map(|u| u.in_b == 0 && self.cell(u.x, u.y).is_some_and(|c| self.cover[c] >= TRENCH)) else { continue }; let u = self.get_mut(id).unwrap(); u.hp -= v; u.supp = (u.supp + if sup > 1 && dug { sup / 2 } else { sup }).min(130); if u.hp > 0 { continue; } let (squad, kind, ow, x, y, dir, b, cargo) = (u.squad, u.kind, u.owner, u.x, u.y, u.dir, u.in_b, std::mem::take(&mut u.cargo)); u.alive = false; u.in_b = 0; u.post = 0; self.free.push(id & 0xffff); if b != 0 { let bl = &mut self.buildings[b as usize - 1]; bl.inside.retain(|&q| q != id); if bl.inside.is_empty() && bl.def == 255 { bl.owner = NONE; } }
+        for (id, v, sup, o, blast) in std::mem::take(&mut self.hits) { let Some((dug, uz)) = self.get(id).map(|u| (u.in_b == 0 && self.cell(u.x, u.y).is_some_and(|c| self.cover[c] >= TRENCH), self.unit_z(u))) else { continue }; let u = self.get_mut(id).unwrap(); u.hp -= v; u.supp = (u.supp + if sup > 1 && dug { sup / 2 } else { sup }).min(130); if u.hp > 0 { continue; } let (squad, kind, ow, x, y, dir, b, cargo) = (u.squad, u.kind, u.owner, u.x, u.y, u.dir, u.in_b, std::mem::take(&mut u.cargo)); u.alive = false; u.in_b = 0; u.post = 0; self.free.push(id & 0xffff); if b != 0 { let bl = &mut self.buildings[b as usize - 1]; bl.inside.retain(|&q| q != id); if bl.inside.is_empty() && bl.def == 255 { bl.owner = NONE; } }
             let mut l = vec![]; let t = self.team(ow); self.near(x, y, 14 * M, |i, q, _| if self.team(q.owner) == t { l.push((i, if q.squad == squad { 13 } else if kind == k::OFFICER { 12 } else { 3 })); }); for (i, v) in l { let q = &mut self.units[i]; q.mor -= if q.led > self.tick { v / 2 } else { v }; }
-            let p = &mut self.players[ow as usize]; p.pop -= 1; p.lost += 1; if self.foe(o, ow) { self.players[o as usize].kills += 1; } self.ev.push(Ev::Death { id, kind, owner: ow, x, y, dir, blast }); for (i, c) in cargo.iter().enumerate() { if let Some(u) = self.get_mut(*c) { u.in_u = 0; u.x = x + (i as i32 % 4 - 2) * 500; u.y = y + (i as i32 / 4 - 1) * 900; u.px = u.x; u.py = u.y; u.hp -= 45; if u.hp <= 0 { u.hp = 5; } } } if unit(kind).class.vehicle() { self.ev.push(Ev::Boom { x, y, z: 100 + self.foot_z(x, y), r: cm(250), k: 4 }); } }
+            let p = &mut self.players[ow as usize]; p.pop -= 1; p.lost += 1; if self.foe(o, ow) { self.players[o as usize].kills += 1; }
+            if self.setup.mode == MODE_ASSAULT && self.team(ow) != 0 { self.assault_tickets = (self.assault_tickets - 1).max(0); }
+            self.ev.push(Ev::Death { id, kind, owner: ow, x, y, dir, blast });
+            let boat = unit(kind).class.boat();
+            for (i, c) in cargo.iter().enumerate() {
+                if boat {
+                    let shore = self.nav.snap(0, x, y);
+                    if dist(x, y, shore.0, shore.1) <= 9 * M { if let Some(u) = self.get_mut(*c) { u.in_u = 0; u.x = shore.0; u.y = shore.1; u.px = u.x; u.py = u.y; u.hp = (u.hp - 80).max(5); } }
+                    else { if let Some(u) = self.get_mut(*c) { u.in_u = 0; u.x = x; u.y = y; } self.hits.push((*c, 9999, 0, o, true)); }
+                } else if let Some(u) = self.get_mut(*c) { u.in_u = 0; u.x = x + (i as i32 % 4 - 2) * 500; u.y = y + (i as i32 / 4 - 1) * 900; u.px = u.x; u.py = u.y; u.hp -= 45; if u.hp <= 0 { u.hp = 5; } }
+            }
+            if unit(kind).class.vehicle() || unit(kind).class.craft() { self.ev.push(Ev::Boom { x, y, z: uz + 80, r: cm(260), k: 4 }); } }
     }
     // ---------------------------------------------------------------- bases, zones, fin
     fn tick_buildings(&mut self) {
         let mut cap = vec![0; self.players.len()];
-        for i in 0..self.buildings.len() { let b = &mut self.buildings[i]; if b.def == 255 || b.down || b.owner == NONE { continue; } let id = b.id; if b.done < b.need { b.done += 2; if b.done >= b.need { self.ev.push(Ev::Built { b: id }); } continue; } cap[b.owner as usize] += rules().buildings[b.def as usize].pop; if let Some(&k) = b.queue.first() { b.prog += 2; if b.prog >= unit(k).time { b.prog = 0; b.queue.remove(0); let (o, r) = (b.owner, b.rally); let (x, y) = b.exit(350); let (cx, cy) = (b.x, b.y); let p = self.nav.snap(ci(unit(k).class), x, y); let l = self.squad(k, o, p.0, p.1, heading(x - cx, y - cy)); let (rx, ry) = r.unwrap_or_else(|| { let d = polar(heading(x - cx, y - cy), 6 * M); (p.0 + d.0, p.1 + d.1) }); self.order(&l, Ok_::AMove, rx, ry, 0, false, 0, None); self.ev.push(Ev::Msg { p: o, k: 4 }); } } }
-        for (p, c) in self.players.iter_mut().zip(cap) { p.popmax = if self.setup.mode == 0 { 9999 } else { c.min(self.setup.size as i32) }; }
+        for i in 0..self.buildings.len() { let b = &mut self.buildings[i]; if b.def == 255 || b.down || b.owner == NONE { continue; } let id = b.id; if b.done < b.need { b.done += 2; if b.done >= b.need { self.ev.push(Ev::Built { b: id }); } continue; } cap[b.owner as usize] += rules().buildings[b.def as usize].pop; if let Some(&k) = b.queue.first() { b.prog += 2; if b.prog >= unit(k).time { b.prog = 0; b.queue.remove(0); let (o, r) = (b.owner, b.rally); let (x, y) = b.exit(350); let (cx, cy) = (b.x, b.y); let ud = unit(k); let p = if ud.class.boat() { self.water_spot(o, x, y).unwrap_or((x, y)) } else if ud.class.air() { (x, y) } else { self.nav.snap(ci(ud.class), x, y) }; let l = self.squad(k, o, p.0, p.1, heading(x - cx, y - cy)); let (rx, ry) = r.unwrap_or_else(|| { let d = polar(heading(x - cx, y - cy), if ud.class.air() { 24 * M } else { 6 * M }); (p.0 + d.0, p.1 + d.1) }); self.order(&l, Ok_::AMove, rx, ry, 0, false, 0, None); self.ev.push(Ev::Msg { p: o, k: 4 }); } } }
+        let econ = self.has_econ();
+        for (p, c) in self.players.iter_mut().zip(cap) { p.popmax = if !econ { 9999 } else { c.min(self.setup.size as i32) }; }
     }
     fn tick_zones(&mut self) {
         if self.begun == 0 { return; }
-        for i in 0..self.zones.len() { let z = self.zones[i].clone(); let mut n = [0i32; 8]; let mut who = [NONE; 8]; self.near(z.x, z.y, 12 * M, |_, u, _| { if u.in_b != 0 { return; } let t = self.team(u.owner) as usize & 7; n[t] += 1; if who[t] == NONE || u.owner < who[t] { who[t] = u.owner; } }); let present: Vec<usize> = (0..8).filter(|&t| n[t] > 0).collect(); let zz = &mut self.zones[i]; if present.len() == 1 { let t = present[0] as u8; let v = 4 + n[t as usize].min(12) / 2; if zz.team == t { zz.prog = (zz.prog + v).min(100); } else if zz.by == t || zz.prog == 0 { zz.by = t; if zz.team != NONE { zz.prog -= v; if zz.prog <= 0 { zz.team = NONE; zz.owner = NONE; zz.prog = 0; } } else { zz.prog += v; if zz.prog >= 100 { zz.prog = 100; zz.team = t; zz.owner = who[t as usize]; self.ev.push(Ev::Capture { z: i as u8, team: t }); } } } else { zz.prog -= v; if zz.prog <= 0 { zz.prog = 0; zz.by = t; if zz.team != NONE { zz.team = NONE; zz.owner = NONE; } } } } }
-        if self.setup.mode == 1 && self.tick % 20 == 0 { for p in 0..self.players.len() { if !self.players[p].alive { continue; } let hq = self.buildings.iter().any(|b| b.def == 0 && b.owner == p as u8 && !b.down); let t = self.players[p].team; let mates = self.players.iter().filter(|q| q.alive && q.team == t).count().max(1) as i32; let mut r = if hq { [50, 12] } else { [10, 0] }; for z in &self.zones { if z.team == t { match z.k { 1 => r[0] += 36 / mates, 2 => r[1] += 22 / mates, _ => { r[0] += 14 / mates; r[1] += 4 / mates; } } } } self.players[p].res[0] += r[0]; self.players[p].res[1] += r[1]; } }
+        let active_assault = (self.setup.mode == MODE_ASSAULT).then(|| self.assault_order.get(self.assault_stage as usize).copied()).flatten();
+        for i in 0..self.zones.len() {
+            if let Some(act) = active_assault { if i != act as usize { continue; } }
+            let z = self.zones[i].clone(); let mut n = [0i32; 8]; let mut who = [NONE; 8]; self.near(z.x, z.y, 12 * M, |_, u, _| { if u.in_b != 0 || unit(u.kind).class.air() { return; } let t = self.team(u.owner) as usize & 7; n[t] += 1; if who[t] == NONE || u.owner < who[t] { who[t] = u.owner; } }); let present: Vec<usize> = (0..8).filter(|&t| n[t] > 0).collect(); let zz = &mut self.zones[i]; if present.len() == 1 { let t = present[0] as u8; let v = 4 + n[t as usize].min(12) / 2; if zz.team == t { zz.prog = (zz.prog + v).min(100); } else if zz.by == t || zz.prog == 0 { zz.by = t; if zz.team != NONE { zz.prog -= v; if zz.prog <= 0 { zz.team = NONE; zz.owner = NONE; zz.prog = 0; } } else { zz.prog += v; if zz.prog >= 100 { zz.prog = 100; zz.team = t; zz.owner = who[t as usize]; self.ev.push(Ev::Capture { z: i as u8, team: t }); } } } else { zz.prog -= v; if zz.prog <= 0 { zz.prog = 0; zz.by = t; if zz.team != NONE { zz.team = NONE; zz.owner = NONE; } } } }
+        }
+        if self.has_econ() && self.tick % 20 == 0 { for p in 0..self.players.len() { if !self.players[p].alive || self.setup.mode == MODE_WAVES && self.players[p].team != 0 { continue; } let hq = self.buildings.iter().any(|b| b.def == 0 && b.owner == p as u8 && !b.down); let t = self.players[p].team; let mates = self.players.iter().filter(|q| q.alive && q.team == t).count().max(1) as i32; let mut r = if hq { [50, 12] } else { [10, 0] }; for z in &self.zones { if z.team == t { match z.k { 1 => r[0] += 36 / mates, 2 => r[1] += 22 / mates, _ => { r[0] += 14 / mates; r[1] += 4 / mates; } } } } self.players[p].res[0] += r[0]; self.players[p].res[1] += r[1]; } }
+    }
+    /// Règles propres aux modes CTF, Assaut et Vagues.
+    fn tick_modes(&mut self) {
+        if self.begun == 0 || self.winner != NONE { return; }
+        match self.setup.mode {
+            MODE_CTF => {
+                // Mise à jour des drapeaux (porteur, ramassage, retour, point)
+                let home_ok: Vec<(u8, bool, i32, i32)> = self.ctf_flags.iter().map(|f| (f.team, f.carrier == 0 && f.x == f.home_x && f.y == f.home_y, f.home_x, f.home_y)).collect();
+                for fi in 0..self.ctf_flags.len() {
+                    let mut f = self.ctf_flags[fi].clone();
+                    if f.carrier != 0 {
+                        if let Some(u) = self.get(f.carrier).filter(|u| u.in_b == 0 && u.in_u == 0 && !u.rout) {
+                            f.x = u.x; f.y = u.y;
+                            let ct = self.team(u.owner);
+                            if let Some(&(_, true, hx, hy)) = home_ok.iter().find(|h| h.0 == ct) {
+                                if dist(f.x, f.y, hx, hy) <= 5 * M {
+                                    self.ctf_score[ct as usize & 7] += 1;
+                                    f.carrier = 0; f.x = f.home_x; f.y = f.home_y; f.drop_tick = 0;
+                                    self.ev.push(Ev::Capture { z: 250, team: ct });
+                                    if self.ctf_score[ct as usize & 7] >= CTF_GOAL { self.winner = ct; }
+                                }
+                            }
+                        } else { f.carrier = 0; f.drop_tick = self.tick; }
+                    } else {
+                        let at_home = f.x == f.home_x && f.y == f.home_y;
+                        if !at_home && self.tick >= f.drop_tick + 600 { f.x = f.home_x; f.y = f.home_y; f.drop_tick = 0; }
+                        else {
+                            let mut ret = false; let mut pick = 0u32; let mut best = i64::MAX;
+                            self.near(f.x, f.y, 4 * M, |_, u, d| {
+                                if u.in_b != 0 || u.in_u != 0 || u.rout || unit(u.kind).class.air() { return; }
+                                if self.team(u.owner) == f.team { if !at_home { ret = true; } }
+                                else if d < best { best = d; pick = u.id; }
+                            });
+                            if ret { f.x = f.home_x; f.y = f.home_y; f.drop_tick = 0; }
+                            else if pick != 0 { f.carrier = pick; f.drop_tick = 0; self.ev.push(Ev::Obj { k: 3 }); }
+                        }
+                    }
+                    self.ctf_flags[fi] = f;
+                }
+                // Renforts légers toutes les 45 s si sous 70 % de l'effectif
+                if self.tick > self.begun && (self.tick - self.begun) % 900 == 0 {
+                    let cap = (self.setup.size as i32 * 7 / 10).max(20);
+                    let kinds = [k::RIFLE, k::SMG, k::CAV_RIFLE];
+                    let k = kinds[((self.tick - self.begun) / 900) as usize % kinds.len()];
+                    for p in 0..self.players.len() as u8 {
+                        if self.players[p as usize].alive && self.players[p as usize].pop < cap {
+                            let st = self.start_of(p); let dir = heading(self.w * M / 2 - st.0, self.h * M / 2 - st.1);
+                            self.squad(k, p, st.0, st.1, dir);
+                        }
+                    }
+                }
+            }
+            MODE_ASSAULT => {
+                if let Some(&zi) = self.assault_order.get(self.assault_stage as usize) {
+                    let z = &self.zones[zi as usize];
+                    if z.team != 0 && z.team != NONE && z.prog >= 100 {
+                        let win_t = z.team;
+                        self.assault_stage += 1;
+                        if self.assault_stage as usize >= self.assault_order.len() { self.winner = win_t; return; }
+                        self.mode_end = self.mode_end.max(self.tick) + 3600; // +3 min par secteur pris
+                        self.ev.push(Ev::Capture { z: zi, team: win_t });
+                        // Renforts d'assaut sur le secteur conquis
+                        for p in 0..self.players.len() as u8 {
+                            if self.players[p as usize].alive && self.players[p as usize].team != 0 && self.assault_tickets > 0 {
+                                let st = self.start_of(p); let dir = heading(self.w * M / 2 - st.0, self.h * M / 2 - st.1);
+                                for &rk in &[k::RIFLE, k::SMG, k::GRENADIER] { self.squad(rk, p, st.0, st.1, dir); }
+                            }
+                        }
+                    }
+                }
+                // Renforts continus de l'attaquant tant qu'il a des tickets
+                if self.assault_tickets > 0 && self.tick > self.begun && (self.tick - self.begun) % 600 == 0 {
+                    let cap = (self.setup.size as i32 * 6 / 10).max(24);
+                    for p in 0..self.players.len() as u8 {
+                        if self.players[p as usize].alive && self.players[p as usize].team != 0 && self.players[p as usize].pop < cap {
+                            let st = self.start_of(p); let dir = heading(self.w * M / 2 - st.0, self.h * M / 2 - st.1);
+                            let rk = if (self.tick / 600) % 3 == 0 { k::LTANK } else { k::RIFLE };
+                            self.squad(rk, p, st.0, st.1, dir);
+                        }
+                    }
+                }
+            }
+            MODE_WAVES => {
+                let left = self.units.iter().filter(|u| u.alive && self.team(u.owner) != 0).count() as u32;
+                self.wave_left = left;
+                if left == 0 {
+                    if self.wave >= WAVE_MAX { self.winner = 0; return; }
+                    if self.wave_at == 0 {
+                        // Vague repoussée : prime de ressources et pause de 16 s
+                        let sup = (180 + self.wave as i32 * 45) * 10; let fuel = (50 + self.wave as i32 * 22) * 10;
+                        for p in &mut self.players { if p.alive && p.team == 0 { p.res[0] += sup; p.res[1] += fuel; } }
+                        self.wave_at = self.tick + 320;
+                        self.ev.push(Ev::Capture { z: 251, team: 0 });
+                    } else if self.tick >= self.wave_at {
+                        self.wave += 1; self.wave_at = 0;
+                        self.spawn_wave(self.wave);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    /// Fait apparaître la vague `num` (1..=10) du mode Vagues et la lance vers la base des défenseurs.
+    fn spawn_wave(&mut self, num: u8) {
+        let foe_ps: Vec<u8> = (0..self.players.len() as u8).filter(|&p| self.players[p as usize].alive && self.players[p as usize].team != 0).collect();
+        if foe_ps.is_empty() { return; }
+        let target = self.buildings.iter().find(|b| !b.down && b.owner != NONE && self.team(b.owner) == 0).map(|b| (b.x, b.y)).unwrap_or_else(|| self.start_of(0));
+        let water = self.has_water();
+        let mut comp: Vec<u8> = match num {
+            1 => vec![k::RIFLE, k::RIFLE, k::SABRE],
+            2 => vec![k::RIFLE, k::RIFLE, k::SMG, k::GRENADIER],
+            3 => vec![k::CAV_SABRE, k::CAV_RIFLE, k::SIDECAR, k::RIFLE],
+            4 => vec![k::RIFLE, k::SMG, k::LMG, k::HMG, k::MORTAR],
+            5 => vec![k::RIFLE, k::SMG, k::ACAR, k::LTANK, k::RECON],
+            6 => vec![k::RIFLE, k::GRENADIER, k::FLAMER, k::TANK, k::LTANK, k::FIGHTER],
+            7 => vec![k::RIFLE, k::SMG, k::TANK, k::TANK, k::MORTAR, k::FIGHTER, k::BOMBER],
+            8 => vec![k::RIFLE, k::GRENADIER, k::HTANK, k::TANK, k::GUN, k::FLAK, k::FIGHTER],
+            9 => vec![k::RIFLE, k::SMG, k::GRENADIER, k::HTANK, k::TANK, k::TANK, k::GUN, k::FIGHTER, k::BOMBER],
+            _ => vec![k::RIFLE, k::SMG, k::GRENADIER, k::FLAMER, k::HTANK, k::HTANK, k::TANK, k::GUN, k::MORTAR, k::FIGHTER, k::FIGHTER, k::BOMBER],
+        };
+        if water && num >= 6 { comp.push(if num >= 9 { k::MONITOR } else { k::GUNBOAT }); }
+        let scale = ((self.setup.size as usize).max(60) + 40) / 100;
+        let mut spawned = vec![];
+        for (idx, &p) in foe_ps.iter().enumerate() {
+            let st = self.start_of(p); let dir = heading(target.0 - st.0, target.1 - st.1);
+            for rep in 0..scale.max(1) {
+                for (j, &kd) in comp.iter().enumerate() {
+                    if idx > 0 && (j + rep) % foe_ps.len() != idx { continue; }
+                    let off = polar(dir.wrapping_add(16384), ((j as i32 % 5) - 2) * 5 * M);
+                    let ids = self.squad(kd, p, st.0 + off.0, st.1 + off.1, dir);
+                    spawned.extend(ids);
+                }
+            }
+        }
+        self.wave_left = self.units.iter().filter(|u| u.alive && self.team(u.owner) != 0).count() as u32;
+        if !spawned.is_empty() { self.order(&spawned, Ok_::AMove, target.0, target.1, 0, false, 0, None); }
     }
     fn defeat(&mut self, p: u8) { if !self.players[p as usize].alive { return; } self.players[p as usize].alive = false; self.ev.push(Ev::Defeat { p }); for i in 0..self.units.len() { if self.units[i].alive && self.units[i].owner == p { let id = self.units[i].id; self.hits.push((id, 9999, 0, NONE, false)); } } for b in &mut self.buildings { if b.owner == p && b.def != 255 { b.queue.clear(); b.owner = NONE; } } }
     fn check_end(&mut self) {
         if self.winner != NONE || self.setup.mode == DRILL || self.begun == 0 || self.tick < 40 { return; }
-        for p in 0..self.players.len() as u8 { if !self.players[p as usize].alive { continue; } let ok = if self.setup.mode == 0 { self.units.iter().any(|u| u.alive && u.owner == p && !unit(u.kind).w.is_empty()) } else { self.buildings.iter().any(|b| b.owner == p && !b.down && rules().buildings.get(b.def as usize).is_some_and(|d| d.pop > 0)) }; let me = &self.players[p as usize]; let foe: i32 = self.players.iter().filter(|q| q.alive && q.team != me.team).map(|q| q.pop).sum(); let mates: i32 = self.players.iter().filter(|q| q.alive && q.team == me.team).map(|q| q.pop).sum();
-            /* déroute : moins de 8 % de l'armée face à un ennemi moitié plus nombreux, ou moins de 4 % sans supériorité */ let left = me.pop * 100 / (me.made as i32).max(1); if !ok || self.setup.mode == 0 && me.made > 20 && (left < 8 && foe * 2 > mates * 3 || left < 4 && foe >= mates) { self.defeat(p); } }
+        let mode = self.setup.mode;
+        for p in 0..self.players.len() as u8 {
+            if !self.players[p as usize].alive { continue; }
+            if mode == MODE_WAVES && self.players[p as usize].team != 0 { continue; } // l'IA des vagues ne peut perdre que vague 10 achevée
+            let has_units = self.units.iter().any(|u| u.alive && u.owner == p && !unit(u.kind).w.is_empty());
+            let has_prod = self.buildings.iter().any(|b| b.owner == p && !b.down && rules().buildings.get(b.def as usize).is_some_and(|d| d.pop > 0));
+            let has_hq = self.buildings.iter().any(|b| b.owner == p && !b.down && b.def == 0);
+            let ok = match mode {
+                MODE_FIXED | MODE_CTF => has_units,
+                MODE_SIEGE => if self.players[p as usize].team == 0 { has_hq } else { has_units },
+                MODE_ASSAULT => if self.players[p as usize].team == 0 { has_units } else { has_units || self.assault_tickets > 0 },
+                MODE_WAVES => has_prod || has_units,
+                _ => has_prod,
+            };
+            let me = &self.players[p as usize]; let foe: i32 = self.players.iter().filter(|q| q.alive && q.team != me.team).map(|q| q.pop).sum(); let mates: i32 = self.players.iter().filter(|q| q.alive && q.team == me.team).map(|q| q.pop).sum();
+            /* déroute : moins de 8 % de l'armée face à un ennemi moitié plus nombreux, ou moins de 4 % sans supériorité */
+            let left = me.pop * 100 / (me.made as i32).max(1);
+            if !ok || mode == MODE_FIXED && me.made > 20 && (left < 8 && foe * 2 > mates * 3 || left < 4 && foe >= mates) { self.defeat(p); }
+        }
         let mut t: Vec<u8> = self.players.iter().filter(|p| p.alive).map(|p| p.team).collect(); t.sort_unstable(); t.dedup(); let teams = { let mut a: Vec<u8> = self.players.iter().map(|p| p.team).collect(); a.sort_unstable(); a.dedup(); a.len() };
         if t.len() == 1 && teams > 1 { self.winner = t[0]; return; } if t.is_empty() { self.winner = 254; return; }
-        let top = t.iter().copied().max_by_key(|&q| (self.zones.iter().filter(|z| z.team == q).count(), 255 - q)).unwrap(); let n = self.zones.iter().filter(|z| z.team == top).count(); /* trois quarts des zones pendant 3 min */ if teams > 1 && n > 0 && n * 4 >= self.zones.len() * 3 { let q = top; if self.hold.0 == q { self.hold.1 += 20; if self.hold.1 >= 3600 { self.winner = q; } } else { self.hold = (q, 0); } } else { self.hold = (NONE, 0); }
-        if self.setup.minutes > 0 && self.tick >= self.begun + self.setup.minutes as u32 * 60 * TPS { let mut b: Vec<(i64, u8)> = t.iter().map(|&q| (self.score(q), q)).collect(); b.sort_unstable(); self.winner = b.last().unwrap().1; }
+        match mode {
+            MODE_SIEGE | MODE_ASSAULT => {
+                if self.mode_end > 0 && self.tick >= self.mode_end { self.winner = 0; return; } // défenseurs tiennent jusqu'à la fin du chrono
+            }
+            MODE_CTF => {
+                if self.setup.minutes > 0 && self.tick >= self.begun + self.setup.minutes as u32 * 60 * TPS {
+                    let best = t.iter().copied().max_by_key(|&q| (self.ctf_score[q as usize & 7] as i64, self.score(q), 255 - q)).unwrap();
+                    self.winner = best; return;
+                }
+            }
+            MODE_WAVES => {}
+            _ => {
+                let top = t.iter().copied().max_by_key(|&q| (self.zones.iter().filter(|z| z.team == q).count(), 255 - q)).unwrap(); let n = self.zones.iter().filter(|z| z.team == top).count(); /* trois quarts des zones pendant 3 min */ if teams > 1 && n > 0 && n * 4 >= self.zones.len() * 3 { let q = top; if self.hold.0 == q { self.hold.1 += 20; if self.hold.1 >= 3600 { self.winner = q; } } else { self.hold = (q, 0); } } else { self.hold = (NONE, 0); }
+                if self.setup.minutes > 0 && self.tick >= self.begun + self.setup.minutes as u32 * 60 * TPS { let mut b: Vec<(i64, u8)> = t.iter().map(|&q| (self.score(q), q)).collect(); b.sort_unstable(); self.winner = b.last().unwrap().1; }
+            }
+        }
     }
     /// Diagnostic : (unités à l'arrêt sans tirer depuis 10 s, unités à l'arrêt) parmi celles qui ont un ennemi visible à portée.
     pub fn mute(&self) -> (u32, u32) {
         let mut r = (0, 0); for u in &self.units { if !u.alive || u.in_u != 0 || u.moving || unit(u.kind).w.is_empty() { continue; } let mut any = false; self.near_foe(self.team(u.owner), u.x, u.y, Self::reach(u), |t, d| any |= t.in_b == 0 && self.spots(self.team(u.owner), t) && self.weapon_for(u, t, isqrt(d) as i32).is_some()); if any { r.1 += 1; r.0 += (u.still > 200 && self.tick > u.fire + 200 + unit(u.kind).w[0].reload as u32 * 5 / 4) as u32; } } r
     }
     pub fn score(&self, team: u8) -> i64 { let mut s = 0i64; for u in &self.units { if u.alive && self.team(u.owner) == team { let d = unit(u.kind); s += ((d.cost[0] + d.cost[1] * 2) / d.squad) as i64; } } for z in &self.zones { if z.team == team { s += 300; } } for b in &self.buildings { if b.def != 255 && !b.down && self.team(b.owner) == team { s += 300; } } s }
-    pub fn hash(&self) -> u64 { let mut h = 0xcbf29ce484222325u64; let mut a = |v: u64| { h = (h ^ v).wrapping_mul(0x100000001b3); }; a(self.rng.0); for u in &self.units { if u.alive { a(u.id as u64); a((u.x as u64) << 32 | u.y as u32 as u64); a((u.hp as u64) << 16 | u.dir as u64); } } for p in &self.players { a(p.res[0] as u64 ^ (p.res[1] as u64) << 32); } for b in &self.buildings { a(b.integrity() as u64); } h }
+    pub fn hash(&self) -> u64 {
+        let mut h = 0xcbf29ce484222325u64; let mut a = |v: u64| { h = (h ^ v).wrapping_mul(0x100000001b3); };
+        a(self.rng.0);
+        for u in &self.units { if u.alive { a(u.id as u64); a((u.x as u64) << 32 | u.y as u32 as u64); a((u.hp as u64) << 16 | u.dir as u64); } }
+        for p in &self.players { a(p.res[0] as u64 ^ (p.res[1] as u64) << 32); }
+        for b in &self.buildings { a(b.integrity() as u64); }
+        for f in &self.ctf_flags { a((f.x as u64) << 32 | f.y as u32 as u64); a(f.carrier as u64); }
+        a(u64::from_le_bytes(self.ctf_score)); a((self.assault_stage as u64) << 32 | self.wave as u64);
+        h
+    }
     pub fn save(&self) -> Vec<u8> { postcard::to_stdvec(self).unwrap() }
     pub fn restore(b: &[u8]) -> Option<Self> { postcard::from_bytes::<Self>(b).ok().filter(|w| w.sane()).map(|w| w.load()) }
     /// Cohérence d'un état reçu ou relu : tailles et indices.
@@ -650,6 +1106,7 @@ impl World {
         let (w, h, np) = (self.w, self.h, self.players.len()); let c = (w.max(0) * h.max(0)) as usize; let own = |o: u8| o == NONE || (o as usize) < np; let at = |x: i32, y: i32| x >= 0 && y >= 0 && x < w * M && y < h * M;
         self.map.w == w && self.map.h == h && MapData::from_bytes(&self.map.to_bytes()).is_some() && self.height.len() == self.map.height.len() && self.cover.len() == c && self.vis.len() == 8 && self.vis.iter().all(|v| v.len() == ((w / 4 + 1) * (h / 4 + 1)) as usize) && np <= 8 && self.setup.players.len() == np
             && self.units.len() < 65536 && self.units.iter().all(|u| !u.alive || (u.kind as usize) < k::N && (u.owner as usize) < np && at(u.x, u.y) && u.in_b as usize <= self.buildings.len() && (u.in_b == 0 || u.post as usize <= self.buildings[u.in_b as usize - 1].elems.len())) && self.free.iter().all(|f| (*f as usize) < self.units.len())
-            && self.buildings.len() < 65535 && self.buildings.iter().enumerate().all(|(i, b)| b.id as usize == i + 1 && own(b.owner) && (b.free.as_ref().map_or(b.shape != 12 && b.len <= LEN && b.floors <= FLOORS, |p| b.shape == 12 && p.sane() && b.held.len() == b.elems.len() && (b.face.is_empty() || b.face.len() <= b.elems.len()) && b.elems.iter().all(|e| (e.side as usize) < b.dirs.len().max(2)))) && (b.coat.is_empty() || b.coat.len() == b.elems.len()) && b.signs.iter().all(|s| signed(s.2)) && b.plan as usize <= catalog().len() && b.elems.iter().all(|e| e.f <= 40) && (b.def == 255 || (b.def as usize) < rules().buildings.len()) && b.queue.iter().all(|k| (*k as usize) < k::N)) && self.trees.len() <= OBJS && self.props.len() <= OBJS && self.props.iter().all(|p| p.up.len() < o::ROWS) && self.bridges.len() < 65535 && self.zones.iter().all(|z| own(z.owner)) && self.charges.iter().all(|c| c.b as usize <= self.buildings.len() && own(c.owner)) && self.mines.iter().all(|m| own(m.owner)) && self.falls.iter().all(|f| f.b > 0 && f.b as usize <= self.buildings.len() && own(f.owner))
+            && self.buildings.len() < 65535 && self.buildings.iter().enumerate().all(|(i, b)| b.id as usize == i + 1 && own(b.owner) && (b.free.as_ref().map_or(b.shape != 12 && b.len <= LEN && b.dep <= 10 && b.floors <= FLOORS, |p| b.shape == 12 && p.sane() && b.held.len() == b.elems.len() && (b.face.is_empty() || b.face.len() <= b.elems.len()) && b.elems.iter().all(|e| (e.side as usize) < b.dirs.len().max(2)))) && (b.coat.is_empty() || b.coat.len() == b.elems.len()) && b.signs.iter().all(|s| signed(s.2)) && b.plan as usize <= catalog().len() && b.elems.iter().all(|e| e.f <= 40) && (b.def == 255 || (b.def as usize) < rules().buildings.len()) && b.queue.iter().all(|k| (*k as usize) < k::N)) && self.trees.len() <= OBJS && self.props.len() <= OBJS && self.props.iter().all(|p| p.up.len() < o::ROWS) && self.bridges.len() < 65535 && self.zones.iter().all(|z| own(z.owner)) && self.charges.iter().all(|c| c.b as usize <= self.buildings.len() && own(c.owner)) && self.mines.iter().all(|m| own(m.owner)) && self.falls.iter().all(|f| f.b > 0 && f.b as usize <= self.buildings.len() && own(f.owner))
+            && self.ctf_flags.len() <= 8 && self.assault_order.iter().all(|&z| (z as usize) < self.zones.len())
     }
 }

@@ -224,5 +224,38 @@
   {"text": ["Ses obus percent {pen}, assez contre un véhicule léger, pas contre un char ({tank.armor}). Repliez-la au repère.", "Its shells pierce {pen}: enough for a light vehicle, not for a tank ({tank.armor}). Pull it back to the marker."], "ok": "at a 14 66 6", "go": "move a 14 66", "add": ["B tank 126 64 hp=60 amove=30,64"]},
   {"text": ["Laissez faire les canons antichars.", "Leave it to the anti-tank guns."], "ok": "gone B"}]}],
  "plus":[["Abat ou disperse les avions à {aa_range} m", "Downs or disrupts aircraft at {aa_range} m"], ["Au sol, perce {pen} à {range} m : camions, side-cars, automitrailleuses", "On the ground, pierces {pen} at {range} m: trucks, sidecars, armoured cars"]],
- "minus":[["{setup} s de mise en batterie, {speed} m/s", "{setup} s to set up, {speed} m/s"], ["Impuissante contre les chars, prise par toute infanterie qui l'approche", "Powerless against tanks, overrun by any infantry that gets close"]]}
+ "minus":[["{setup} s de mise en batterie, {speed} m/s", "{setup} s to set up, {speed} m/s"], ["Impuissante contre les chars, prise par toute infanterie qui l'approche", "Powerless against tanks, overrun by any infantry that gets close"]]},
+{"unit":"assault_boat","parts":[
+ {"title":["Traverser le fleuve", "Cross the river"],"map":["river 50 28"],"units":["a assault_boat 55 64", "b rifle 44 64"],"steps":[
+  {"text": ["Une vedette embarque jusqu'à {cargo} places d'infanterie depuis la berge. Sélectionnez les fusiliers et cliquez droit sur la vedette.", "An assault boat carries up to {cargo} infantry seats from the bank. Select the riflemen and right click the boat."], "ok": "aboard b", "go": "board b a"},
+  {"text": ["Débarquez sur l'autre rive : sélectionnez la vedette, {k_unload} puis clic près de la berge est.", "Land on the far bank: select the boat, {k_unload} then click near the east bank."], "ok": "out b & at b 82 64 14", "go": "unload a 74 64", "mark": [74, 64]}]},
+ {"title":["Appui fluvial", "River support"],"map":["river 50 28"],"units":["a assault_boat 56 44", "B rifle 46 76 n=3 hp=5"],"steps":[
+  {"text": ["Sa mitrailleuse de proue porte à {range} m. Descendez le fleuve en combattant : Ctrl + clic droit.", "Its bow machine gun reaches {range} m. Attack-move down the river: Ctrl + right click."], "ok": "gone B", "go": "amove a 56 76", "mark": [56, 76]}]}],
+ "plus":[["Franchit les fleuves sans pont et transporte {cargo} places", "Crosses rivers without bridges and carries {cargo} seats"], ["Rapide sur l'eau ({speed} m/s) avec mitrailleuse d'appui", "Fast on water ({speed} m/s) with support machine gun"]],
+ "minus":[["Blindage {armor} : fragile face aux canons", "Armour {armor}: fragile against cannons"], ["Limitée aux cours d'eau navigables", "Limited to navigable waterways"]]},
+{"unit":"gunboat","parts":[
+ {"title":["Canonnière fluviale", "River gunboat"],"map":["river 50 28"],"units":["a gunboat 64 36", "B acar 86 76 hp=35"],"steps":[
+  {"text": ["Son canon perce {pen} à {range} m et sa tourelle tire en naviguant. Engagez l'automitrailleuse sur la rive : Ctrl + clic droit.", "Its cannon pierces {pen} at {range} m and its turret fires underway. Engage the armoured car on the bank: Ctrl + right click."], "ok": "gone B", "go": "amove a 64 76", "mark": [64, 76]}]}],
+ "plus":[["Canon de tourelle ({range} m) et mitrailleuse lourde antiaérienne", "Turret cannon ({range} m) and anti-air heavy machine gun"], ["Passe sous les ponts permanents et contrôle les berges", "Passes under permanent bridges and controls the banks"]],
+ "minus":[["Bloquée par les ponts roulants et les hauts-fonds étroits", "Blocked by pontoon bridges and narrow shallows"], ["Exposée aux canons antichars embusqués", "Exposed to ambushed anti-tank guns"]]},
+{"unit":"monitor","parts":[
+ {"title":["Artillerie flottante", "Floating artillery"],"map":["river 46 30"],"units":["a monitor 60 36", "B htank 92 78 hp=20"],"steps":[
+  {"text": ["Blindage {armor}, canon lourd à {range} m et {smoke} fumigènes. Avancez sur le fleuve pour pilonner le char lourd.", "Armour {armor}, heavy cannon at {range} m and {smoke} smoke rounds. Advance along the river to shell the heavy tank."], "ok": "gone B", "go": "amove a 60 76", "mark": [60, 76]}]}],
+ "plus":[["Puissance de feu et blindage ({armor}) d'un cuirassé fluvial", "Firepower and armour ({armor}) of a river ironclad"], ["Portée {range} m, défense antiaérienne et fumigènes", "Range {range} m, anti-air defence and smoke rounds"]],
+ "minus":[["Très lent ({speed} m/s) et coûteux", "Very slow ({speed} m/s) and expensive"], ["Confiné aux grands cours d'eau", "Confined to wide waterways"]]},
+{"unit":"recon_plane","parts":[
+ {"title":["Observation aérienne", "Aerial reconnaissance"],"map":["thicket 88 64 6"],"units":["a recon_plane 24 64", "B mortar 88 64"],"steps":[
+  {"text": ["{sight} m de vision au-dessus des bois et des collines. Survolez le fourré pour démasquer le mortier caché.", "{sight} m sight over woods and hills. Overfly the thicket to unmask the hidden mortar."], "ok": "seen B", "go": "move a 86 64", "mark": [86, 64]}]}],
+ "plus":[["Vision {sight} m, survole tous les obstacles et repère les unités cachées", "Sight {sight} m, overflies all obstacles and spots hidden units"], ["Rapide ({speed} m/s) et peu coûteux", "Fast ({speed} m/s) and inexpensive"]],
+ "minus":[["Armement léger ({dmg} dégâts) et cellule fragile ({hp} vie)", "Light armament ({dmg} damage) and fragile airframe ({hp} health)"], ["Vulnérable aux chasseurs et à la DCA", "Vulnerable to fighters and anti-air guns"]]},
+{"unit":"fighter","parts":[
+ {"title":["Supériorité aérienne", "Air superiority"],"map":[],"units":["a fighter 24 64", "B recon_plane 96 64 hp=40"],"steps":[
+  {"text": ["{speed} m/s et mitrailleuses lourdes. Interceptez l'avion de reconnaissance ennemi : clic droit.", "{speed} m/s and heavy machine guns. Intercept the enemy recon plane: right click."], "ok": "gone B", "go": "attack a B"}]}],
+ "plus":[["L'aéronef le plus rapide ({speed} m/s), chasse les avions ennemis", "Fastest aircraft ({speed} m/s), hunts enemy planes"], ["Mitraille aussi l'infanterie et les véhicules légers", "Also strafes infantry and light vehicles"]],
+ "minus":[["Impuissant contre les blindés lourds", "Ineffective against heavy armour"], ["Exposé aux canons antiaériens (DCA)", "Exposed to anti-air flak guns"]]},
+{"unit":"bomber","parts":[
+ {"title":["Bombardement tactique", "Tactical bombing"],"map":[],"units":["a bomber 20 64", "B gun 88 64 hp=45"],"steps":[
+  {"text": ["Ses bombes frappent sur {splash} m de rayon en perçant {pen}. Attaquez la pièce d'artillerie ennemie : clic droit.", "Its bombs strike a {splash} m radius piercing {pen}. Attack the enemy artillery gun: right click."], "ok": "gone B", "go": "attack a B"}]}],
+ "plus":[["Bombes dévastatrices contre blindés, artillerie et bâtiments", "Devastating bombs against armour, artillery and buildings"], ["Mitrailleuse défensive contre les chasseurs", "Defensive machine gun against fighters"]],
+ "minus":[["Plus lent ({speed} m/s) qu'un chasseur : escorte conseillée", "Slower ({speed} m/s) than a fighter: escort advised"], ["Cible prioritaire de la DCA", "Prime target for anti-air guns"]]}
 ]

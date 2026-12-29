@@ -16,7 +16,8 @@ var press := Vector2.INF; var rpress := Vector2.INF; var rground := Vector3.ZERO
 var ui := Control.new(); var box := Control.new(); var mm: Minimap; var cards := []; var log_box := VBoxContainer.new(); var chat := LineEdit.new(); var info := HBoxContainer.new(); var top := HBoxContainer.new(); var lab := {}; var veil: Control; var score: Control; var wait := Label.new(); var info_sig := ""; var bar_build: Button; var wheel := Wheel.new(); var rpick := {}; var rtime := 0.; var ready_box: VBoxContainer; var ready_btn: Button; var ready_txt: Label; var held := PackedFloat32Array(); var t_held := 0.; var hints := false; var take := PackedInt64Array(); var grab := false; var spin := 0.; var t_place := 0.; var t_auto := 0.; var n_auto := 0; var task := -1; var last_rout := -99.; var crew := HBoxContainer.new(); var troops := GridContainer.new(); var army := []; var face := 0; var tip := Tip.new(); var tip_key := ""; var tip_o := {}; var t_tip := 0.; var bar_solo: Button; var shop: GridContainer; var purse: Label; var fire: Button  # pose libre : troupe visée, saisie en cours, rotation
 
 func _init(m: Node, k: PackedByteArray) -> void: main = m; core = m.core; marks = k
-func drill() -> bool: return hud.get("mode", 0) == 2  # exercice d'entraînement : ni sauvegarde, ni replay
+func drill() -> bool: return hud.get("mode", 0) == 254  # exercice d'entraînement : ni sauvegarde, ni replay
+func econ() -> bool: return hud.get("has_econ", hud.get("mode", 0) == 1) and (int(hud.get("mode", 0)) != 5 or int(hud.get("team", 0)) == 0)
 func mine() -> bool: return hud.get("me", 255) < 8 and not core.watching()
 
 func _ready() -> void:
@@ -30,7 +31,7 @@ func _build_ui() -> void:
 	var cl := CanvasLayer.new(); add_child(cl); ui.theme = App.theme; ui.set_anchors_preset(Control.PRESET_FULL_RECT); ui.mouse_filter = Control.MOUSE_FILTER_IGNORE; cl.add_child(ui); ui.add_child(wheel)
 	box.set_anchors_preset(Control.PRESET_FULL_RECT); box.mouse_filter = Control.MOUSE_FILTER_IGNORE; ui.add_child(box); box.draw.connect(_draw_box)
 	var tp := _panel(Control.PRESET_CENTER_TOP); tp.add_child(top); top.add_theme_constant_override("separation", 18); top.alignment = BoxContainer.ALIGNMENT_CENTER
-	for k in (["supply", "fuel"] if hud.mode == 1 else []) + ["pop", "air", "zone", "time"]:
+	for k in (["supply", "fuel"] if econ() else []) + ["pop", "air", "zone", "time"]:
 		var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 4); h.add_child(Glyph.new(k, 22)); lab[k] = App.text("0", 17); lab[k].custom_minimum_size.x = 58; h.add_child(lab[k]); h.tooltip_text = "TIP_" + k.to_upper(); h.mouse_filter = Control.MOUSE_FILTER_STOP; top.add_child(h)
 	top.add_child(App.button("MENU", _menu)); mm = Minimap.new(w); var mp := _panel(Control.PRESET_BOTTOM_LEFT, 6); var mv := HBoxContainer.new(); mp.add_child(mv); mv.add_child(mm); var tb := VBoxContainer.new(); mv.add_child(tb)
 	for r in [["turn", "rot_l", func(): w.yaw += PI / 4], ["north", "", func(): w.yaw = 0.; w.tilt = 0.], ["turn_r", "rot_r", func(): w.yaw -= PI / 4]]: var b := App.button("", r[2], 38); b.focus_mode = Control.FOCUS_NONE; b.tooltip_text = tr("TURN_TIP") + ("  [%s]" % App.label(r[1]) if r[1] else ""); var g := Glyph.new(r[0], 24); g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6); b.add_child(g); tb.add_child(b)
@@ -60,18 +61,21 @@ func _ready_ui() -> void:
 	if hud.recruit != null: _shop_ui()
 ## Recrutement libre : un type d'unité par vignette, avec son prix et l'effectif recruté.
 func _shop_ui() -> void:
-	var p := _panel(Control.PRESET_TOP_LEFT); p.position = Vector2(8, 8); p.grow_horizontal = Control.GROW_DIRECTION_END; p.grow_vertical = Control.GROW_DIRECTION_END; var v := VBoxContainer.new(); p.add_child(v); v.add_child(App.text("RECRUIT", 20, App.GOLD, true)); purse = App.text("", 15); v.add_child(purse); shop = GridContainer.new(); shop.columns = 5; v.add_child(shop)
+	var p := _panel(Control.PRESET_TOP_LEFT); p.position = Vector2(8, 8); p.grow_horizontal = Control.GROW_DIRECTION_END; p.grow_vertical = Control.GROW_DIRECTION_END; var v := VBoxContainer.new(); p.add_child(v); v.add_child(App.text("RECRUIT", 20, App.GOLD, true)); purse = App.text("", 15); v.add_child(purse); shop = GridContainer.new(); shop.columns = 6; v.add_child(shop)
 	for n in ["h_separation", "v_separation"]: shop.add_theme_constant_override(n, 4)
 	var h := HBoxContainer.new(); v.add_child(h); var m := App.choice(["FILL"] + range(Rules.RECRUIT).map(func(x): return "ARMY_%d" % x), 0, func(x): if x: core.cmd(JSON.stringify({"Muster": {"army": x - 1}}))); m.item_selected.connect(func(_x): m.select(0)); m.tooltip_text = "FILL_TIP"
 	fire = App.button("DISMISS", func(): core.cmd(JSON.stringify({"Dismiss": {"units": sel}}))); fire.tooltip_text = "DISMISS_TIP"; for b in [m, fire]: b.focus_mode = Control.FOCUS_NONE; b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(b)
 func _shop() -> void:
-	var r: Dictionary = hud.recruit; var ks := range(Rules.units.size()); var rank := ["foot", "support", "gun", "horse", "wheel", "track"]; ks.sort_custom(func(a, b): return [rank.find(Tip.cat(Rules.units[a])), Rules.points[a], a] < [rank.find(Tip.cat(Rules.units[b])), Rules.points[b], b])
-	purse.text = tr("PURSE") % [r.left, r.total, hud.pop, r.max]; fire.disabled = sel.is_empty()
-	if _tiles(shop, ks.map(func(k): return [k, k, str(int(r.n[k])) if r.n[k] else " ", 0.]), 58, func(k): core.cmd(JSON.stringify({"Recruit": {"kind": k, "n": 5 if Input.is_key_pressed(KEY_SHIFT) else 1}}))):
+	var r: Dictionary = hud.recruit; var ks := range(Rules.units.size()); var rank := ["foot", "support", "gun", "horse", "wheel", "track", "boat", "air"]; ks.sort_custom(func(a, b): return [rank.find(Tip.cat(Rules.units[a])), Rules.points[a], a] < [rank.find(Tip.cat(Rules.units[b])), Rules.points[b], b])
+	purse.text = tr("PURSE") % [r.left, r.total, hud.pop, r.max]; fire.disabled = sel.is_empty(); var water: bool = hud.get("has_water", true)
+	if _tiles(shop, ks.map(func(k): return [k, k, str(int(r.n[k])) if r.n[k] else " ", 0.]), 52, func(k): core.cmd(JSON.stringify({"Recruit": {"kind": k, "n": 5 if Input.is_key_pressed(KEY_SHIFT) else 1}}))):
 		for i in ks.size():
-			var b: Button = shop.get_child(i); var c := App.text(str(Rules.points[ks[i]]), 13, App.GOLD, true); c.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE); c.grow_vertical = Control.GROW_DIRECTION_BEGIN; c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.get_child(0).offset_bottom = -17; b.add_child(c)
+			var b: Button = shop.get_child(i); var c := App.text(str(Rules.points[ks[i]]), 12, App.GOLD, true); c.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE); c.grow_vertical = Control.GROW_DIRECTION_BEGIN; c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.get_child(0).offset_bottom = -16; b.add_child(c)
 			b.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT: var l: PackedInt64Array = core.of_kind(ks[i]); if l: core.cmd(JSON.stringify({"Dismiss": {"units": [l[-1]]}})))
-	for i in ks.size(): for j in [0, 3]: shop.get_child(i).get_child(j).modulate.a = 1. if Rules.points[ks[i]] <= r.left and hud.pop + Rules.units[ks[i]].squad <= r.max else .4
+	for i in ks.size():
+		var u: Dictionary = Rules.units[ks[i]]; var ok_u: bool = (u["class"] != "boat" or water) and Rules.points[ks[i]] <= r.left and hud.pop + u.squad <= r.max
+		shop.get_child(i).disabled = u["class"] == "boat" and not water
+		for j in [0, 3]: shop.get_child(i).get_child(j).modulate.a = 1. if ok_u else .4
 func _deploying() -> void:
 	var on: bool = not hud.begun and not core.watching(); ready_box.get_parent().visible = on; w.zone(Vector3(hud.zone[0], 0, hud.zone[1]), hud.zone[2] if on and mine() else 0., hud.edge); if shop: shop.get_parent().get_parent().visible = on
 	if not on: return
@@ -82,7 +86,7 @@ func _allies() -> void:
 	for i in hud.players.size():
 		var p: Dictionary = hud.players[i]; if p.team != hud.team or i == int(hud.me) or not p.alive: continue
 		var h := HBoxContainer.new(); v.add_child(h); var n := App.text(p.name, 18, core.color_of(int(p.color)).lightened(.35), true); n.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(n); var u := App.button(tr("GIVE_UNITS") % sel.size(), func(): core.cmd(JSON.stringify({"GiveUnits": {"units": sel, "to": i}})); _set_sel(PackedInt64Array(), false); _close()); u.disabled = sel.is_empty(); h.add_child(u)
-		if hud.mode == 1: for r in 2: h.add_child(App.button("+100 " + tr(["RES_0", "RES_1"][r]), func(): core.cmd(JSON.stringify({"Give": {"to": i, "res": [100 * (1 - r), 100 * r]}}))))
+		if econ(): for r in 2: h.add_child(App.button("+100 " + tr(["RES_0", "RES_1"][r]), func(): core.cmd(JSON.stringify({"Give": {"to": i, "res": [100 * (1 - r), 100 * r]}}))))
 	v.add_child(App.button("BACK", _close))
 func _panel(p: int, m := 10) -> PanelContainer:
 	var c := PanelContainer.new(); ui.add_child(c); c.set_anchors_and_offsets_preset(p); c.grow_horizontal = [Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BEGIN][0 if p == Control.PRESET_BOTTOM_LEFT else (2 if p == Control.PRESET_BOTTOM_RIGHT else 1)]; c.grow_vertical = Control.GROW_DIRECTION_END if p == Control.PRESET_CENTER_TOP else Control.GROW_DIRECTION_BEGIN; c.add_theme_stylebox_override("panel", App._box(App.PANEL, Color("6d573a"), 6, m)); return c
@@ -95,13 +99,30 @@ func say(t: String, c := App.INK) -> void:
 
 func _refresh() -> void:
 	var h: Dictionary = JSON.parse_string(core.hud()); if h.is_empty(): return
-	hud = h; mm.zones = hud.zones; mm.blips = core.blips(); var s := int(hud.tick) / 20; var me := mine()
-	lab.time.text = "%d:%02d" % [s / 60, s % 60] + ("" if hud.minutes == 0 else " / %d" % hud.minutes); lab.pop.text = ("%d / %d" % [hud.pop, hud.popmax] if hud.mode == 1 else str(int(hud.pop))) if me else str(int(hud.players.reduce(func(a, p): return a + p.pop, 0)))
-	if hud.mode == 1: for r in 2: lab[["supply", "fuel"][r]].text = str(int(hud.res[r])) + (" (%d)" % hud.funds[r] if int(hud.share) & 2 and hud.funds[r] != hud.res[r] else "")
+	hud = h; mm.zones = hud.zones; mm.flags = hud.get("ctf_flags", []); mm.active_zone = int(hud.get("assault_zone", 255)); mm.blips = core.blips(); var s := int(hud.tick) / 20; var me := mine(); var ec := econ()
+	lab.time.text = "%d:%02d" % [s / 60, s % 60] + ("" if hud.minutes == 0 else " / %d" % hud.minutes); lab.pop.text = ("%d / %d" % [hud.pop, hud.popmax] if ec else str(int(hud.pop))) if me else str(int(hud.players.reduce(func(a, p): return a + p.pop, 0)))
+	if ec and lab.has("supply"): for r in 2: lab[["supply", "fuel"][r]].text = str(int(hud.res[r])) + (" (%d)" % hud.funds[r] if int(hud.share) & 2 and hud.funds[r] != hud.res[r] else "")
 	_deploying()
-	lab.air.text = "—" if not me or drill() else ("%d s" % hud.air_in if hud.air_in > 0 else (tr("READY") if hud.mode == 1 else "×%d" % maxi(0, hud.air_left))); var own: int = hud.zones.filter(func(z): return z[3] == hud.team and me).size(); lab.zone.text = "%d / %d" % [own, hud.zones.size()]
-	if hud.hold[0] != 255 and hud.hold[1] > 0: lab.zone.text += "  %d s" % maxi(0, 180 - int(hud.hold[1]))
-	lab.zone.add_theme_color_override("font_color", App.INK if hud.hold[0] == 255 or hud.hold[1] == 0 else (Color("7ddc6a") if hud.hold[0] == hud.team else Color("ff6a4a")))
+	lab.air.text = "—" if not me or drill() else ("%d s" % hud.air_in if hud.air_in > 0 else (tr("READY") if ec else "×%d" % maxi(0, hud.air_left)))
+	var md := int(hud.mode); var ml := int(hud.get("mode_left", 0))
+	if md == 2:
+		lab.zone.text = tr("HUD_SIEGE") % [tr("SIEGE_DEF" if int(hud.team) == 0 else "SIEGE_ATK"), "%d:%02d" % [ml / 60, ml % 60]]
+		lab.zone.add_theme_color_override("font_color", Color("7ddc6a") if int(hud.team) == 0 else Color("ffd76a"))
+	elif md == 3:
+		var cs: Array = hud.get("ctf_score", [0, 0]); lab.zone.text = tr("HUD_CTF") % [int(cs[0]), int(cs[1]), int(hud.get("ctf_goal", 3))]
+		lab.zone.add_theme_color_override("font_color", App.GOLD)
+	elif md == 4:
+		var st := int(hud.get("assault_stage", 0)); var tot := maxi(1, int(hud.get("assault_total", 1)))
+		lab.zone.text = tr("HUD_ASSAULT") % [mini(st + 1, tot), tot, "%d:%02d" % [ml / 60, ml % 60]]
+		lab.zone.add_theme_color_override("font_color", Color("ffd76a"))
+	elif md == 5:
+		var wl := int(hud.get("wave_left", 0)); var wi := int(hud.get("wave_in", 0))
+		lab.zone.text = tr("HUD_WAVE") % [int(hud.get("wave", 0)), int(hud.get("wave_max", 10))] + (" · %d" % wl if wl > 0 else (" · %ds" % wi if wi > 0 else ""))
+		lab.zone.add_theme_color_override("font_color", Color("ff9a6a") if wl > 0 else Color("7ddc6a"))
+	else:
+		var own: int = hud.zones.filter(func(z): return z[3] == hud.team and me).size(); lab.zone.text = "%d / %d" % [own, hud.zones.size()]
+		if hud.hold[0] != 255 and hud.hold[1] > 0: lab.zone.text += "  %d s" % maxi(0, 180 - int(hud.hold[1]))
+		lab.zone.add_theme_color_override("font_color", App.INK if hud.hold[0] == 255 or hud.hold[1] == 0 else (Color("7ddc6a") if hud.hold[0] == hud.team else Color("ff6a4a")))
 	if hud.winner != 255 and not ended: _end()
 	if score: _fill_score(score.get_meta("grid"))
 func _detail() -> void:
@@ -155,10 +176,11 @@ func _keep(k: int) -> void:
 
 ## Contenu de la grille : [identifiant, glyphe, unité, coût, actif, référence de la fiche (voir Tip.of)]
 func _cards() -> void:
-	var l := []; var tail := []; var b: Variant = det.get("b"); var ks: Array = det.get("kinds", []).map(func(k): return int(k[0])); var cost := func(c: Array) -> String: return str(int(c[0])) + ("+%d" % c[1] if c[1] > 0 else "")
+	var l := []; var tail := []; var b: Variant = det.get("b"); var ks: Array = det.get("kinds", []).map(func(k): return int(k[0])); var ec := econ(); var water: bool = hud.get("has_water", true)
+	var cost := func(c: Array) -> String: return str(int(c[0])) + ("+%d" % c[1] if c[1] > 0 else "")
 	if mode.begins_with("bmenu"):
-		if hud.mode == 1: for i in Rules.builds.size(): l.append(["build:%d" % i, "b%d" % i, -1, cost.call(Rules.builds[i].cost), true, "B_" + Rules.builds[i].id])
-		for i in 2: l.append(["def:%d" % i, "d%d" % i, -1, "×%d" % hud.kit if hud.kit > 0 else cost.call(Rules.defs[i].cost), hud.kit > 0 or hud.mode == 1, "D_" + Rules.defs[i].id])
+		if ec: for i in Rules.builds.size(): l.append(["build:%d" % i, "b%d" % i, -1, cost.call(Rules.builds[i].cost), i != 5 or water, "B_" + Rules.builds[i].id])
+		for i in 2: l.append(["def:%d" % i, "d%d" % i, -1, "×%d" % hud.kit if hud.kit > 0 else cost.call(Rules.defs[i].cost), hud.kit > 0 or ec, "D_" + Rules.defs[i].id])
 	elif b != null:
 		if b.own and b.def != 255 and b.done >= 1.:
 			for k in Rules.made_at(int(b.def)): l.append(["make:%d" % k, "", k, cost.call(Rules.units[k].cost), true, "unit:%d" % k])
@@ -167,13 +189,13 @@ func _cards() -> void:
 		for i in 11: var k: String = CARD[i]; l.append([k, "form_" + FORMS[form] if k == "form" else k, -1, "%d" % hud.charges.size() if k == "detonate" and hud.charges else "", not sel.is_empty() and (k not in ["mine", "charge"] or 6 in ks) and (k != "detonate" or not hud.charges.is_empty()) and (k != "bridge" or 12 in ks or 6 in ks) and (k != "unload" or det.cap > 0 or det.inside > 0), "O_" + k])
 		tail = [["retreat", "retreat", -1, "", not sel.is_empty(), "O_retreat"], ["smoke", "smoke", -1, "×%d" % det.smk if det.get("smk", 0) > 0 else "", det.get("smk", 0) > 0, "O_smoke"], ["dig", "dig", -1, "", ks.any(func(k): return Rules.units[k]["class"] == "foot"), "O_dig"], ["mute", "mute", -1, "", not sel.is_empty(), "O_mute"]]
 	while l.size() < 11: l.append(["", "", -1, "", false, ""])
-	l.append(["air", "air", -1, cost.call(Rules.all.airstrike.cost) if hud.mode == 1 else "", hud.air_in <= 0 and (hud.mode == 1 or hud.air_left > 0), "O_air"]); l.append_array(tail)
+	l.append(["air", "air", -1, cost.call(Rules.all.airstrike.cost) if ec else "", hud.air_in <= 0 and (ec or hud.air_left > 0), "O_air"]); l.append_array(tail)
 	while l.size() < cards.size(): l.append(["", "", -1, "", false, ""])
 	for i in cards.size():
 		var c: Dictionary = cards[i]; var e: Array = l[i]; var on: bool = e[0] != "" and (mode == e[0] or e[0] == "mute" and det.get("mute", 0) > 0); var s := str(e) + str(on) + App.label("c%d" % i); if s == c.s: continue
 		c.s = s; c.f = e[0] if e[4] else ""; c.g.set_kind(e[1]); c.g.col = App.GOLD if on else App.INK; c.g.queue_redraw(); c.i.texture = Icons.tex.get(e[2]); c.c.text = e[3]; c.k.text = App.label("c%d" % i) if e[0] else ""; c.b.disabled = not e[4]; c.b.modulate.a = 1. if e[4] else (.45 if e[0] else .2); c.n.text = Tip.title(e[5]) if e[5] else ""; c.n.add_theme_color_override("font_color", Color(Glyph.TONE.get(e[1], "efe3c8")).lightened(.25)); c.b.tooltip_text = e[5] + "|" + c.k.text if e[5] else ""
-	if bar_build: bar_build.visible = hud.mode == 1 or hud.kit > 0; bar_build.text = tr("BUILD" if hud.mode == 1 else "OBSTACLES") + " (" + App.label("build") + ")"; bar_build.set_pressed_no_signal(mode.begins_with("bmenu") or mode.begins_with("build") or mode.begins_with("def"))
-func _build_menu() -> void: mode = "" if mode == "bmenu" else "bmenu"; if hud.mode != 1 and hud.kit <= 0: mode = ""
+	if bar_build: bar_build.visible = ec or hud.kit > 0; bar_build.text = tr("BUILD" if ec else "OBSTACLES") + " (" + App.label("build") + ")"; bar_build.set_pressed_no_signal(mode.begins_with("bmenu") or mode.begins_with("build") or mode.begins_with("def"))
+func _build_menu() -> void: mode = "" if mode == "bmenu" else "bmenu"; if not econ() and hud.kit <= 0: mode = ""
 func _card(i: int) -> void:
 	if i >= cards.size() or cards[i].f == "": return
 	var k: String = cards[i].f; Snd.ui("click"); var q := Input.is_key_pressed(KEY_SHIFT)
@@ -270,7 +292,10 @@ func _react(evs: Array) -> void:
 				if e[5] != hud.me: continue
 				alert = Vector3(e[2], 0, e[4])
 				if t - last_alert > 12.: last_alert = t; mm.ping(alert); if mine(): say(tr("UNDER_ATTACK"), Color("ff9a6a"))
-			8: say(tr(["ZONE_LOST", "ZONE_WON", "ZONE_NEUTRAL"][int(e[1])]), Color("ff9a6a") if e[1] == 0 else Color("a8dc8a")); mm.ping(Vector3(e[2], 0, e[4]), Color("ffd76a")); alert = Vector3(e[2], 0, e[4])
+			8:
+				if e.size() >= 6 and int(e[5]) == 250: say(tr("CTF_SCORED_OWN" if e[1] == 1 else "CTF_SCORED_FOE"), Color("a8dc8a") if e[1] == 1 else Color("ff9a6a"))
+				elif e.size() >= 6 and int(e[5]) == 251: say(tr("WAVE_CLEAR"), App.GOLD)
+				else: say(tr(["ZONE_LOST", "ZONE_WON", "ZONE_NEUTRAL"][int(e[1])]), Color("ff9a6a") if e[1] == 0 else Color("a8dc8a")); mm.ping(Vector3(e[2], 0, e[4]), Color("ffd76a")); alert = Vector3(e[2], 0, e[4])
 			9: if e[1]: say(tr("BUILT"), Color("a8dc8a"))
 			10: say(tr("MSG_%d" % e[1]), Color("a8dc8a") if e[1] == 5 else Color("ffb08a"))
 			13: if e[1]: say(tr("PLANE_DOWN"), App.GOLD)
@@ -280,7 +305,7 @@ func _cursor(p: Dictionary) -> void:
 	var c := Input.CURSOR_ARROW
 	if mode and not mode.begins_with("bmenu"): c = Input.CURSOR_CROSS
 	elif sel and p.get("foe", false): c = Input.CURSOR_CROSS
-	elif sel and (p.get("cap", 0) > 0 and not p.get("full", false) or p.get("kind", -1) == 11 and p.get("own", false)): c = Input.CURSOR_POINTING_HAND
+	elif sel and (p.get("cap", 0) > 0 and not p.get("full", false) or p.get("kind", -1) >= 0 and Rules.units[int(p.kind)].get("cargo", 0) > 0 and p.get("own", false)): c = Input.CURSOR_POINTING_HAND
 	Input.set_default_cursor_shape(c)
 
 func _scroll(dt: float) -> void:
@@ -382,7 +407,7 @@ func _right(e: InputEventMouseButton) -> void:
 	if drag: _order(O.MOVE, rground, 0, q, atan2(g.x - rground.x, g.z - rground.z)); return
 	var p := rpick; var pos := Vector3(p.x, p.y, p.z)
 	if p.t == "unit" and p.foe: _order(O.ATTACK, pos, p.id, q)
-	elif p.t == "unit" and p.own and p.kind == 11: _order(O.BOARD, pos, p.id, q)
+	elif p.t == "unit" and p.own and p.get("kind", -1) >= 0 and Rules.units[int(p.kind)].get("cargo", 0) > 0: _order(O.BOARD, pos, p.id, q)
 	elif p.t == "building" and p.foe: _order(O.ATTACKB, pos, p.id, q)
 	elif p.t == "building" and p.get("cap", 0) > 0: _order(O.GARRISON, pos, p.id, q)
 	elif ok(pos): _order((O.GROUND if det.get("inside", 0) >= sel.size() else O.AMOVE) if e.ctrl_pressed else O.MOVE, pos, 0, q)

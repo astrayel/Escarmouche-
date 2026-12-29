@@ -6,9 +6,11 @@ const BASILICA := 7  # rang du monument, voir plan::kind
 const SQUARE := PI / 2  # ponts et quartiers suivent la trame ; le reste tourne au degré
 const LINES := [10, 11, 12, 14]  # se posent en ligne, au glisser
 const PILES := [11, 12, 14]  # s'empilent, voir map::o::tall
-const T := {"ROADS": [["TAR", 0], ["SETT", 1], ["MACADAM", 2]], "RELIEF": [["RAISE", 0], ["LOWER", 1], ["SMOOTH", 2], ["FLAT", 3]], "NATURE": [["TREE0", 0], ["TREE1", 1], ["TREE2", 2], ["TREE3", 3], ["TREE4", 4], ["BOULDER", 16], ["HAY", 15]], "BUILDINGS": [["HOUSE", 20], ["NAVE", 21], ["TOWER", 22], ["FACTORY", 23], ["BUNKER", 24], ["STACK", 25], ["WATERTOWER", 26], ["MILL", 27], ["BASILICA", 29]], "TOWN": [["maison", 200], ["ouvrier", 201], ["immeuble", 202], ["commerce", 203], ["ecole", 204], ["public", 205], ["industrie", 206], ["fonderie", 207], ["scierie", 208], ["ferme", 209], ["quarters", 120]], "FACADES": [["FACADE", 130]], "WORKS": [["BRIDGE", 40], ["WALL", 12], ["WIRE", 10], ["SANDBAG", 11], ["HEDGEHOG", 13], ["FENCE", 14], ["LAMP", 17], ["CART", 18], ["FUEL", 19], ["LOGS", 5], ["PLANKS", 6], ["COAL", 7], ["CASTINGS", 8], ["STALL", 9], ["WHEEL0", 31], ["WHEEL1", 32], ["WHEEL2", 33], ["CRATER", 50]], "RULES": [["ZONE0", 100], ["ZONE1", 101], ["ZONE2", 102], ["START", 110]]}
+const T := {"ROADS": [["TAR", 0], ["SETT", 1], ["MACADAM", 2]], "RELIEF": [["RAISE", 0], ["LOWER", 1], ["SMOOTH", 2], ["FLAT", 3]], "NATURE": [["TREE0", 0], ["TREE1", 1], ["TREE2", 2], ["TREE3", 3], ["TREE4", 4], ["TREE5", 51], ["TREE6", 52], ["TREE7", 53], ["TREE8", 54], ["TREE9", 55], ["BOULDER", 16], ["HAY", 15]], "BUILDINGS": [["HOUSE", 20], ["NAVE", 21], ["TOWER", 22], ["FACTORY", 23], ["BUNKER", 24], ["STACK", 25], ["WATERTOWER", 26], ["MILL", 27], ["BASILICA", 29]], "TOWN": [["maison", 200], ["ouvrier", 201], ["immeuble", 202], ["commerce", 203], ["ecole", 204], ["public", 205], ["industrie", 206], ["fonderie", 207], ["scierie", 208], ["ferme", 209], ["quarters", 120]], "FACADES": [["FACADE", 130]], "WORKS": [["BRIDGE", 40], ["WALL", 12], ["WIRE", 10], ["SANDBAG", 11], ["HEDGEHOG", 13], ["FENCE", 14], ["LAMP", 17], ["CART", 18], ["FUEL", 19], ["LOGS", 5], ["PLANKS", 6], ["COAL", 7], ["CASTINGS", 8], ["STALL", 9], ["WHEEL0", 31], ["WHEEL1", 32], ["WHEEL2", 33], ["CRATER", 50]], "PORT": [["QUAY", 60], ["PIER", 61], ["CRANE", 62], ["BOLLARD", 63], ["CARGO", 64], ["BARGE", 65], ["BUOY", 66], ["LIGHTHOUSE", 67]], "RULES": [["ZONE0", 100], ["ZONE1", 101], ["ZONE2", 102], ["START", 110]]}
+const TABS := [["TERRAIN", ["RELIEF", "SOIL"]], ["ROADS", ["ROADS"]], ["NATURE", ["NATURE"]], ["BUILD", ["BUILDINGS", "FACADES"]], ["TOWN", ["TOWN"]], ["WORKS", ["WORKS"]], ["PORT", ["PORT"]], ["RULES", ["RULES"]]]
 var cat: Dictionary = JSON.parse_string(ClassDB.class_call_static("Core", "catalog"))  ## modèles par catégorie, noms des quartiers
-var main: Node; var core: Object; var w: World3; var data: PackedByteArray; var ui := Control.new(); var tool := ["RELIEF", 0]; var radius := 6.; var force := 12.; var rot := 0.; var opt := {"len": 5, "floors": 2, "skin": 0, "roof": 0, "flue": -1, "spans": 5, "rows": 1, "pick": 0, "dens": .5, "wide": 6., "kerb": false}; var undo := []; var painting := false; var tick := 0.; var brush := MeshInstance3D.new(); var ghost: Ghost; var seed_ := randi() & 255; var laid := Vector3.INF; var cap: SpinBox; var lift := 0.; var first := false; var marks := Node3D.new(); var props := VBoxContainer.new(); var note: Label; var last := Vector3.INF; var dirty := false; var name_ed := LineEdit.new(); var testing := false
+var main: Node; var core: Object; var w: World3; var data: PackedByteArray; var ui := Control.new(); var tool := ["RELIEF", 0]; var radius := 6.; var force := 12.; var rot := 0.; var opt := {"len": 5, "dep": 3, "floors": 2, "steeple": true, "skin": 0, "roof": 0, "flue": -1, "spans": 5, "rows": 1, "pick": 0, "dens": .5, "wide": 6., "kerb": false, "mark": 0}; var undo := []; var painting := false; var tick := 0.; var brush := MeshInstance3D.new(); var ghost: Ghost; var seed_ := randi() & 255; var laid := Vector3.INF; var cap: SpinBox; var lift := 0.; var first := false; var marks := Node3D.new(); var props := VBoxContainer.new(); var note: Label; var last := Vector3.INF; var dirty := false; var name_ed := LineEdit.new(); var testing := false
+var tab_btns := {}; var tab_pages := {}; var active_tab := "TERRAIN"
 var aimed := PackedInt32Array(); var span := 1; var frame := MultiMeshInstance3D.new()  ## façade choisie [bâtiment, mur, étage, panneau], portée des réglages, cadre affiché
 var way := PackedVector2Array(); var draft := Node3D.new(); var draft_mat: ShaderMaterial; var shown := PackedVector2Array()  # route en cours : points posés, ruban d'aperçu
 var stale := false; var cost := 0; var fresh := 0  # reconstruction différée : durée de la dernière et heure, en ms
@@ -18,27 +20,45 @@ func _ready() -> void:
 	frame.material_override = Assets.smat("frame", {}); frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; frame.multimesh = MultiMesh.new(); frame.multimesh.transform_format = MultiMesh.TRANSFORM_3D; frame.multimesh.mesh = QuadMesh.new()
 	var cl := CanvasLayer.new(); add_child(cl); ui.theme = App.theme; ui.set_anchors_preset(Control.PRESET_FULL_RECT); ui.mouse_filter = Control.MOUSE_FILTER_IGNORE; cl.add_child(ui); _build(); _marks()
 ## L'outil pose un objet orientable.
-func _placing() -> bool: return tool[0] in ["BUILDINGS", "TOWN", "WORKS"] and tool[1] != 50
+func _placing() -> bool: return tool[0] in ["BUILDINGS", "TOWN", "WORKS", "PORT"] and tool[1] != 50
+## Active l'onglet demandé dans le panneau latéral.
+func open_tab(id: String) -> void:
+	active_tab = id
+	for k: String in tab_pages: tab_pages[k].visible = k == id
+	if id in tab_btns: tab_btns[id].set_pressed_no_signal(true)
 func _build() -> void:
-	var p := PanelContainer.new(); ui.add_child(p); p.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE); var v := VBoxContainer.new(); v.custom_minimum_size.x = 250; p.add_child(v); v.add_child(App.text("EDITOR", 24, App.GOLD, true)); name_ed.text = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).name; name_ed.max_length = 40; name_ed.text_changed.connect(func(t): core.ed_name(t)); v.add_child(name_ed)
-	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL; sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; v.add_child(sc); var b := VBoxContainer.new(); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(b); var bg := ButtonGroup.new()
-	for c: String in ["RELIEF", "SOIL", "ROADS", "NATURE", "BUILDINGS", "TOWN", "FACADES", "WORKS", "RULES", "ERASE"]:
-		b.add_child(App.text("ED_" + c, 15, App.GOLD)); var g := GridContainer.new(); g.columns = 2; b.add_child(g); var l: Array = range(G.size()).map(func(i): return [G[i], i]) if c == "SOIL" else ([["ERASER", 5]] if c == "ERASE" else T[c])
-		for t in l: var q := App.button("ED_" + t[0], func(): _finish(); tool = [c, t[1], t[0]]; opt.pick = 0; laid = Vector3.INF; aimed.clear(); _turn(0); _coats(); _props(), 118); q.toggle_mode = true; q.button_group = bg; q.add_theme_font_size_override("font_size", 13); g.add_child(q); if c == "RELIEF" and t[1] == 0: q.set_pressed_no_signal(true)
-	v.add_child(HSeparator.new()); v.add_child(props); note = App.text("", 14, Color.WHITE); note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(note); var src: String = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).credit; if src: v.add_child(App.credit(src))
+	var p := PanelContainer.new(); ui.add_child(p); p.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE); var v := VBoxContainer.new(); v.custom_minimum_size.x = 264; p.add_child(v); v.add_child(App.text("EDITOR", 24, App.GOLD, true)); name_ed.text = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).name; name_ed.max_length = 40; name_ed.text_changed.connect(func(t): core.ed_name(t)); v.add_child(name_ed)
+	var tb := GridContainer.new(); tb.columns = 4; tb.add_theme_constant_override("h_separation", 4); tb.add_theme_constant_override("v_separation", 4); v.add_child(tb); var tg := ButtonGroup.new(); var bg := ButtonGroup.new()
+	for td in TABS:
+		var id: String = td[0]; var q := App.button("ED_TAB_" + id, open_tab.bind(id), 58); q.toggle_mode = true; q.button_group = tg; q.size_flags_horizontal = Control.SIZE_EXPAND_FILL; q.add_theme_font_size_override("font_size", 11); tb.add_child(q); tab_btns[id] = q
+	var er := App.button("ED_ERASER", func(): _finish(); tool = ["ERASE", 5, "ERASER"]; opt.pick = 0; laid = Vector3.INF; aimed.clear(); _turn(0); _coats(); _props(), 118); er.toggle_mode = true; er.button_group = bg; er.size_flags_horizontal = Control.SIZE_EXPAND_FILL; er.add_theme_font_size_override("font_size", 13); v.add_child(er)
+	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL; sc.custom_minimum_size.y = 140; sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; v.add_child(sc); var host := VBoxContainer.new(); host.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(host)
+	for td in TABS:
+		var id: String = td[0]; var page := VBoxContainer.new(); page.size_flags_horizontal = Control.SIZE_EXPAND_FILL; host.add_child(page); tab_pages[id] = page
+		for c: String in td[1]:
+			page.add_child(App.text("ED_" + c, 15, App.GOLD)); var g := GridContainer.new(); g.columns = 2; page.add_child(g); var l: Array = range(G.size()).map(func(i): return [G[i], i]) if c == "SOIL" else T[c]
+			for t in l: var q := App.button("ED_" + t[0], func(): _finish(); tool = [c, t[1], t[0]]; opt.pick = 0; laid = Vector3.INF; aimed.clear(); _turn(0); _coats(); _props(), 122); q.toggle_mode = true; q.button_group = bg; q.add_theme_font_size_override("font_size", 13); g.add_child(q); if c == "RELIEF" and t[1] == 0: q.set_pressed_no_signal(true)
+	open_tab("TERRAIN")
+	v.add_child(HSeparator.new()); var psc := ScrollContainer.new(); psc.size_flags_vertical = Control.SIZE_EXPAND_FILL; psc.size_flags_stretch_ratio = 1.25; psc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; props.size_flags_horizontal = Control.SIZE_EXPAND_FILL; psc.add_child(props); v.add_child(psc); note = App.text("", 14, Color.WHITE); note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(note); var src: String = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).credit; if src: v.add_child(App.credit(src))
 	var acts := GridContainer.new(); acts.columns = 2; v.add_child(acts)
-	for r in [["ED_UNDO", _undo], ["ED_CHECK", _check], ["SAVE", _save], ["ED_TEST", _test]]: var q := App.button(r[0], r[1], 118); q.add_theme_font_size_override("font_size", 13); q.size_flags_horizontal = Control.SIZE_EXPAND_FILL; acts.add_child(q)
+	for r in [["ED_UNDO", _undo], ["ED_CHECK", _check], ["SAVE", _save], ["ED_TEST", _test]]: var q := App.button(r[0], r[1], 122); q.add_theme_font_size_override("font_size", 13); q.size_flags_horizontal = Control.SIZE_EXPAND_FILL; acts.add_child(q)
 	v.add_child(App.button("QUIT_MENU", _quit))
 	_props()
 func _props() -> void:
 	for c in props.get_children(): c.queue_free()
 	if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"]: props.add_child(App.slider(1.5, 30., .5, radius, func(x): radius = x, tr("ED_RADIUS") + " %d"))
 	if tool[0] == "ROADS":
-		props.add_child(App.slider(3., 12., .5, opt.wide, func(x): opt.wide = x, tr("ED_WIDE") + " %.1f m")); props.add_child(App.check("ED_KERB", opt.kerb, func(on): opt.kerb = on)); var tip := App.text("ED_ROAD_TIP", 13, App.DIM); tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(tip)
+		props.add_child(App.slider(3., 12., .5, opt.wide, func(x): opt.wide = x; shown.clear(), tr("ED_WIDE") + " %.1f m"))
+		props.add_child(App.check("ED_KERB", opt.kerb, func(on): opt.kerb = on; shown.clear()))
+		props.add_child(App.row("ED_MARK", App.choice(range(6).map(func(i): return "ED_MARK%d" % i), opt.mark, func(i): opt.mark = i; shown.clear())))
+		var tip := App.text("ED_ROAD_TIP", 13, App.DIM); tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(tip)
 	if tool[0] == "RELIEF": props.add_child(App.slider(2., 160., 2., force, func(x): force = x, tr("ED_FORCE") + " %d"))
 	if tool[0] == "NATURE": props.add_child(App.slider(.1, 1., .05, opt.dens, func(x): opt.dens = x, tr("ED_DENS") + " %d", 100.))
 	if _plain():
-		props.add_child(App.row("ED_LEN", App.choice(range(2, cat.max[0] + 1), opt.len - 2, func(i): opt.len = i + 2))); props.add_child(App.row("ED_FLOORS", App.choice(range(1, cat.max[1] + 1), opt.floors - 1, func(i): opt.floors = i + 1)))
+		props.add_child(App.row("ED_LEN", App.choice(range(2, cat.max[0] + 1), opt.len - 2, func(i): opt.len = i + 2)))
+		if tool[1] != 22: props.add_child(App.row("ED_DEP", App.choice([1, 2, 3, 4], opt.dep - 1, func(i): opt.dep = i + 1)))
+		props.add_child(App.row("ED_FLOORS", App.choice(range(1, cat.max[1] + 1), opt.floors - 1, func(i): opt.floors = i + 1)))
+		if tool[1] == 21: props.add_child(App.check("ED_STEEPLE", opt.steeple, func(on): opt.steeple = on))
 	if tool[1] == 40 and tool[0] == "WORKS": props.add_child(App.row("ED_SPANS", App.choice(range(2, 11), opt.spans - 2, func(i): opt.spans = i + 2)))
 	if tool[0] == "TOWN":
 		var l := OptionButton.new(); for m in _models(): l.add_item(tr("QRT_" + m[0]) if tool[1] == 120 else m[2 if App.opt.lang == "en" else 1])
@@ -55,7 +75,7 @@ func _props() -> void:
 			if r[1] == 0: h.add_child(cap); continue
 			var b := App.button("", _turn.bind(r[1]), 38); var g := Glyph.new(r[0], 24); g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6); b.add_child(g); h.add_child(b)
 		props.add_child(App.row("ED_TURN", h)); _turn(0)
-	if tool[0] == "ROADS" or _placing() and (tool[1] in range(20, 29) or tool[1] >= 200 or tool[1] in PILES): props.add_child(App.check("%s [%s]" % [tr("ED_PILE" if tool[1] in PILES else "MAGNET"), App.label("magnet")], App.opt.magnet, func(on): App.opt.magnet = on; App.store()))
+	if tool[0] == "ROADS" or _placing() and (tool[1] in range(20, 29) or tool[1] >= 200 or tool[1] in PILES or tool[1] in [31, 32, 33, 60, 61]): props.add_child(App.check("%s [%s]" % [tr("ED_PILE" if tool[1] in PILES else "MAGNET"), App.label("magnet")], App.opt.magnet, func(on): App.opt.magnet = on; App.store()))
 	var tip := App.text(tr("ED_TIP").format({"rl": App.label("rot_l"), "rr": App.label("rot_r"), "s": App.label("save")}), 13, App.DIM); tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(tip)
 	# Seule la saisie de texte prend le clavier : les flèches déplacent la vue. Retirer le focus pendant un appui annulerait le clic.
 	for c: Control in ui.find_children("*", "Control", true, false): if not c is LineEdit: c.focus_mode = Control.FOCUS_NONE
@@ -85,7 +105,7 @@ func _item(g: Vector3, a: float) -> Array:
 	elif k == 29: v = BASILICA
 	elif k == 40: v = opt.spans
 	elif k in PILES: v = 0; u = opt.rows - 1
-	elif _plain(): v = opt.len & 15 | opt.len >> 4 << 7 | mini(opt.floors, 7) << 4 | (opt.floors << 8 if opt.floors > 7 else 0)
+	elif _plain(): v = opt.len & 15 | opt.len >> 4 << 7 | mini(opt.floors, 7) << 4 | (opt.floors << 8 if opt.floors > 7 else 0) | ((opt.dep << 16) if tool[1] != 22 else 0) | ((1 << 20) if tool[1] == 21 and opt.steeple else 0)
 	if _shape() >= 0: u |= opt.skin + 1 << 8 | opt.roof + 1 << 16 | opt.flue + 1 << 24  # voir Put::add
 	lift = 0.
 	if App.opt.magnet: var q: Vector4 = core.ed_snug(k, g, a, v, u); g = Vector3(q.x, 0, q.z); a = q.w; lift = q.y; v = 1 if lift > 0. else v
@@ -102,17 +122,26 @@ func _facade() -> void:
 		var at := items.find_custom(func(q): return int(q[0]) == now); props.add_child(App.row(t, App.choice(items.map(func(q): return q[1]), maxi(at, 0), func(i): _dress(what, int(items[i][0])))))
 	if span > 0: var m: Array = cat.materials; pick.call("ED_SKIN", 0, [[255, own.call(m[d.base][lang])]] + range(m.size()).map(func(i): return [i, m[i][lang]]), d.skin)
 	if d.n: pick.call("ED_PANEL", 1, [[0, own.call("")]] + cat.panels.map(func(c): return [c, "PANEL_" + char(c)]), d.panel)
-	if d.n and span == 1: pick.call("ED_SIGN", 2, [[0, own.call("")], [255, "ED_NOSIGN"]] + cat.signs, d.sign)
+	if d.n and span == 1:
+		pick.call("ED_SIGN", 2, [[0, own.call("")], [255, "ED_NOSIGN"]] + cat.signs, d.sign)
+		var te := LineEdit.new(); te.placeholder_text = tr("ED_SIGN_PH"); te.text = d.get("text", ""); te.max_length = 40; te.custom_minimum_size.x = 135
+		var apply := func(t: String) -> void:
+			var s := t.strip_edges(); if s == d.get("text", ""): return
+			_sign_text(s)
+		te.text_submitted.connect(func(t): apply.call(t); te.release_focus()); te.focus_exited.connect(func(): apply.call(te.text))
+		props.add_child(App.row("ED_SIGN_TXT", te))
 	props.add_child(App.button("ED_RESET", _dress.bind(3, 0)))
 func _dress(what: int, v: int) -> void:
 	_push(); var ok: bool = core.ed_dress(aimed, span, what, v); _place(ok); _later()
+func _sign_text(t: String) -> void:
+	_push(); var ok: bool = core.ed_sign_text(aimed, span, t.strip_edges()); _place(ok); _later()
 func _aim(p: Vector2) -> void: aimed = core.ed_wall_at(w.cam.project_ray_origin(p), w.cam.project_ray_normal(p)); note.text = ""; _props()
 func _models() -> Array: return cat.quarters if tool[1] == 120 else cat.cats[tool[2]]
 func _push() -> void: undo.append(core.ed_bytes()); dirty = true; while undo.size() > 40 or undo.size() > 4 and undo.size() * undo[-1].size() > 400_000_000: undo.pop_front()
 func _undo() -> void:
 	if way: way.remove_at(way.size() - 1)
 	elif undo:
-		core.ed_open(undo.pop_back()); w.refresh_ground(); w.roads(); _marks()
+		core.ed_open(undo.pop_back()); w.refresh_ground(); w.roads(); w.refresh_signs(); _marks()
 		if aimed: _props()
 func _check() -> void: var l: PackedStringArray = core.ed_check(); note.modulate = Color("9fe08a") if l.is_empty() else Color("ffb08a"); note.text = tr("CHK_OK") if l.is_empty() else "\n".join(Array(l).map(func(k): return "• " + tr(k)))
 func _path() -> String: return "user://maps/%s.rtsmap" % App.clean(name_ed.text)
@@ -141,7 +170,9 @@ func _process(dt: float) -> void:
 func _ghost(g: Vector3) -> void:
 	var r: float = radius if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] else opt.wide / 2. if tool[0] == "ROADS" else 3.; brush.visible = g.y > -100. and tool[0] != "FACADES"; brush.position = g + Vector3.UP * .2; brush.scale = Vector3(r, 1, r)
 	ghost.visible = brush.visible and _placing() and g.distance_to(laid) > 1.5 and get_viewport().gui_get_hovered_control() == null; if not ghost.visible: return
-	laid = Vector3.INF; var i := _item(g, rot); ghost.pick(i[0], i[4], i[5]); brush.visible = false; g = Vector3(i[1], 0, i[2]); var p := Ghost.snap(g, i[3] if i[0] < 29 else 0.) if (i[0] in range(20, 29) or i[0] == 40 or i[0] == 29) or i[0] == 120 else g; ghost.put([[Vector3(p.x, maxf(core.ground_y(p.x, p.z) + lift, -1.1 if i[0] in range(31, 34) else -100.), p.z), i[3]]], core.callv("ed_can", i))
+	laid = Vector3.INF; var i := _item(g, rot); ghost.pick(i[0], i[4], i[5]); brush.visible = false; g = Vector3(i[1], 0, i[2]); var p := Ghost.snap(g, i[3] if i[0] < 29 else 0.) if (i[0] in range(20, 29) or i[0] == 40 or i[0] == 29) or i[0] == 120 else g
+	var gy := -1.1 if i[0] in [31, 32, 33, 60, 61, 65, 66] else maxf(core.ground_y(p.x, p.z) + lift, 0.15 if i[0] in [62, 63, 64, 67] else -100.)
+	ghost.put([[Vector3(p.x, gy, p.z), i[3]]], core.callv("ed_can", i))
 func _paint(g: Vector3) -> void:
 	if g.y < -100.: return
 	match tool[0]:
@@ -161,11 +192,11 @@ func _paint(g: Vector3) -> void:
 				a = atan2(d.x, d.z); l = range(1, int(d.length() / 2.) + 1).map(func(i): return last + d.normalized() * i * 2.)
 				if first: core.ed_open(undo[-1]); l.push_front(last)
 			first = last == Vector3.INF; last = l[-1]; laid = g; _place(l.map(func(p): return core.callv("ed_add", _item(p, a))).all(func(ok): return ok)); seed_ = randi() & 255; if tool[1] in [29, 120]: w.refresh_ground(); w.roads()  # sol pavé, rues
-func _place(ok: bool) -> void: note.modulate = Color("ffb08a"); note.text = "" if ok else tr("ED_BAD"); core.ed_refresh(); _marks()
+func _place(ok: bool) -> void: note.modulate = Color("ffb08a"); note.text = "" if ok else tr("ED_BAD"); core.ed_refresh(); w.refresh_signs(); _marks()
 ## Reconstruit la scène. Pendant un tracé, espace les reconstructions selon leur durée, sensible sur une grande carte.
 func _refresh() -> void:
 	var t := Time.get_ticks_msec(); stale = painting and t - fresh < cost * 4; if stale: return
-	core.ed_refresh(); fresh = Time.get_ticks_msec(); cost = fresh - t
+	core.ed_refresh(); w.refresh_signs(); fresh = Time.get_ticks_msec(); cost = fresh - t
 ## Point de route visé, accroché à l'axe d'une route proche.
 func _spot(g: Vector3) -> Vector2: var p := Vector2(g.x, g.z).clamp(Vector2.ZERO, Vector2(w.size)); return core.ed_road_snap(p, 6.) if App.opt.magnet else p
 ## Ajoute un point au tracé ; viser de nouveau le dernier point l'achève.
@@ -175,12 +206,12 @@ func _trace(g: Vector3) -> void:
 	else: way.append(p); note.text = ""
 func _finish() -> void:
 	var l := way; way = PackedVector2Array(); if l.size() < 2: return
-	_push(); if not core.ed_road(tool[1], opt.wide / 2., opt.kerb, l): undo.pop_back(); note.modulate = Color("ffb08a"); note.text = "ED_ROAD_BAD"; return
+	_push(); if not core.ed_road(tool[1], opt.wide / 2., opt.kerb, opt.mark, l): undo.pop_back(); note.modulate = Color("ffb08a"); note.text = "ED_ROAD_BAD"; return
 	core.ed_refresh(); w.refresh_ground(); w.roads()
 func _draft(g: Vector3) -> void:
 	var l := way.duplicate(); if l and g.y > -100. and _spot(g).distance_to(l[-1]) > 1.: l.append(_spot(g))
 	if l == shown: return
-	shown = l; var fits: bool = l.size() < 2 or core.ed_road_can(opt.wide / 2., opt.kerb, l); draft_mat.set_shader_parameter("tint", Color(.55, .8, .35, .35) if fits else Color(.9, .2, .1, .6)); World3.ribbon(draft, core.road_draft(tool[1], opt.wide / 2., opt.kerb, l) if l.size() > 1 else [], draft_mat)
+	shown = l; var fits: bool = l.size() < 2 or core.ed_road_can(opt.wide / 2., opt.kerb, l); draft_mat.set_shader_parameter("tint", Color(.55, .8, .35, .35) if fits else Color(.9, .2, .1, .6)); World3.ribbon(draft, core.road_draft(tool[1], opt.wide / 2., opt.kerb, opt.mark, l) if l.size() > 1 else [], draft_mat)
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_LEFT and tool[0] == "FACADES":

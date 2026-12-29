@@ -137,3 +137,95 @@ fn walled(rows: u8) -> World { let mut m = flat(); for i in 0..63 { sim::edit::P
     let (dx, dy) = polar(rot + 16384, b.area().hx * 2 + 4 * M); let p = w.snug(1, x + dx, y + dy, rot, 0); assert!(w.can_place(1, p.0, p.1, rot, 0)); assert!((dist(x, y, p.0, p.1) - b.area().hx * 2 - 2 * M).abs() < 40, "2 m de passage : {}", dist(x, y, p.0, p.1));
     for _ in 0..3000 { w.step(&[]); } let id = b.id; let g = w.squad(k::RIFLE, 0, b.exit(300).0, b.exit(300).1, 0); w.order(&g, Ok_::Garrison, b.x, b.y, id, false, 0, None); run(&mut w, 200); assert!(!w.buildings[id as usize - 1].inside.is_empty() || w.buildings[id as usize - 1].cap() == 0, "garnison");
 }
+#[test] fn nouveautes_carte_et_editeur() {
+    use sim::{edit::Put, look::{At, Edit, Span}};
+    let mut m = flat();
+    // Largeur de bâtiment de 1 à 4 et persistance RTSMAP5
+    for dep in 1..=4u32 {
+        assert!(Put { k: o::HOUSE as i32, x: (20 + dep as i32 * 22) * 100, y: 3000, rot: 0, v: 4 | 2 << 4 | dep << 16, w: 0 }.add(&mut m), "dep {dep}");
+    }
+    // Église avec et sans clocher
+    let n0 = m.objs.len();
+    assert!(Put { k: o::NAVE as i32, x: 3000, y: 6000, rot: 0, v: 5 | 2 << 4 | (1 << 20), w: 0 }.add(&mut m));
+    assert_eq!(m.objs.len(), n0 + 2, "église avec clocher");
+    let n1 = m.objs.len();
+    assert!(Put { k: o::NAVE as i32, x: 6000, y: 6000, rot: 0, v: 5 | 2 << 4, w: 0 }.add(&mut m));
+    assert_eq!(m.objs.len(), n1 + 1, "église sans clocher");
+    // Écriteau libre
+    let h = m.objs[0].clone();
+    assert!(m.restyle(&h, At { side: 0, f: 0, i: 0 }, Span::Storey, Edit::Text("BOULANGERIE".into())));
+    // Route avec signalisation horizontale et trottoir
+    assert!(sim::edit::road(&mut m, 0, 3.0, true, 4, &[(15.0, 90.0), (50.0, 90.0), (80.0, 95.0)]));
+    // Nouvelles essences d'arbres (51..=55)
+    for k in 51..=55 { assert!(Put { k, x: (20 + (k - 51) * 8) * 100, y: 11000, rot: 0, v: 0, w: 0 }.add(&mut m), "arbre {k}"); }
+    // Eau, roue à eau + collage d'un bâtiment moulin/scierie + éléments de port
+    for y in 0..128 { for x in 90..118 { m.ground[y * 128 + x] = g::DEEP; for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { m.height[(y + b) * 129 + x + a] = (WATER - 170) as i16; } } }
+    assert!(Put { k: o::WHEEL as i32, x: 9200, y: 5000, rot: 0, v: 0, w: 0 }.add(&mut m));
+    let snug = Put { k: o::FACTORY as i32, x: 8700, y: 5000, rot: 0, v: 4 | 2 << 4, w: 0 }.snug(&m);
+    assert!((snug.x, snug.y) != (8700, 5000) && dist(snug.x, snug.y, 9200, 5000) < 850, "collage sur roue : {},{}", snug.x, snug.y);
+    assert!(Put { k: o::QUAY as i32, x: 9100, y: 7500, rot: 0, v: 0, w: 0 }.add(&mut m));
+    assert!(Put { k: o::BARGE as i32, x: 10200, y: 7500, rot: 0, v: 0, w: 0 }.add(&mut m));
+    assert!(Put { k: o::LIGHTHOUSE as i32, x: 8700, y: 7500, rot: 0, v: 0, w: 0 }.add(&mut m));
+    let bytes = m.to_bytes(); assert_eq!(&bytes[..8], b"RTSMAP5\0");
+    let m2 = MapData::from_bytes(&bytes).expect("relecture RTSMAP5");
+    assert_eq!(m2.roads[0].mark, 4);
+    assert_eq!(m2.look(&m2.objs[0]).faces[&(0, 0)].text, "BOULANGERIE");
+    let w = World::bare(m2);
+    for dep in 1..=4u8 { assert_eq!(w.buildings[dep as usize - 1].dep, dep); }
+    assert!(w.trees.iter().any(|t| t.k == 9));
+}
+#[test] fn unites_fluviales_et_aeriennes() {
+    let mut m = flat();
+    for y in 0..128 { for x in 50..78 { m.ground[y * 128 + x] = g::DEEP; for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { m.height[(y + b) * 129 + x + a] = (WATER - 170) as i16; } } }
+    m.objs.push(Obj { k: o::BRIDGE, x: 6400, y: 6400, rot: 0, v: 7, w: 0 });
+    let mut s = setup(2, 1, 0, 0, 7); s.fog = false; s.res = [9000, 9000];
+    let mut w = World::new(s, m);
+    assert!(w.has_water());
+    // Un bateau passe sous un pont permanent mais ne sort pas de l'eau
+    assert!(w.nav.reachable(4, 64 * M, 30 * M, 64 * M, 95 * M, 1));
+    assert!(!w.nav.free(4, 30 * M, 64 * M));
+    let boat = w.squad(k::BOAT, 0, 53 * M, 40 * M, 0)[0];
+    let inf = w.squad(k::RIFLE, 0, 44 * M, 40 * M, 0);
+    w.order(&inf, Ok_::Board, 0, 0, boat, false, 0, None); run(&mut w, 350);
+    assert_eq!(w.get(boat).unwrap().cargo.len(), 8, "embarquement fluvial");
+    w.order(&[boat], Ok_::Unload, 74 * M, 84 * M, 0, false, 0, None); run(&mut w, 900);
+    assert!(w.get(boat).unwrap().cargo.is_empty() && inf.iter().all(|i| w.get(*i).unwrap().x > 76 * M), "débarquement rive est");
+    // Combat aérien : un chasseur intercepte et abat un avion de reconnaissance
+    let f = w.squad(k::FIGHTER, 0, 20 * M, 20 * M, 16384)[0];
+    let rec = w.squad(k::RECON, 1, 95 * M, 20 * M, 0)[0];
+    w.units[(rec & 0xffff) as usize].hp = 180;
+    w.order(&[f], Ok_::Attack, 95 * M, 20 * M, rec, false, 0, None); run(&mut w, 900);
+    assert!(w.get(rec).is_none(), "chasseur abat l'avion de reconnaissance");
+    // Chantier naval et aérodrome
+    let sy = (20..108).map(|y| (42 * M, y * M)).find(|&(x, y)| w.can_place(5, x, y, 0, 0)).expect("place chantier naval");
+    let af = (20..40).map(|x| (x * M, 95 * M)).find(|&(x, y)| w.can_place(6, x, y, 0, 0)).expect("place aérodrome");
+    let nb = w.buildings.len();
+    w.apply(0, Cmd::Build { def: 5, x: sy.0, y: sy.1, rot: 0 });
+    w.apply(0, Cmd::Build { def: 6, x: af.0, y: af.1, rot: 0 });
+    assert_eq!(w.buildings.len(), nb + 2, "chantier naval et aérodrome posés");
+}
+#[test] fn modes_siege_ctf_assaut_vagues() {
+    let m = generate(&official()[0]);
+    for mode in [MODE_SIEGE, MODE_CTF, MODE_ASSAULT, MODE_WAVES] {
+        let mut s = setup(2, mode, 100, 5, 11 + mode as u64);
+        s.minutes = 15;
+        let mut a = World::new(s.clone(), m.clone());
+        let mut b = World::new(s, m.clone());
+        for _ in 0..500 { a.step(&[]); b.step(&[]); }
+        assert_eq!(a.hash(), b.hash(), "déterminisme mode {mode}");
+        let bytes = a.save();
+        let mut c = World::restore(&bytes).expect("restore");
+        let mut d = World::restore(&bytes).expect("restore 2");
+        assert_eq!(c.hash(), a.hash(), "sauvegarde mode {mode}");
+        run(&mut c, 40); run(&mut d, 40);
+        assert_eq!(c.hash(), d.hash(), "reprise mode {mode}");
+        match mode {
+            MODE_SIEGE => assert!(a.mode_end > 0),
+            MODE_CTF => assert_eq!(a.ctf_flags.len(), 2),
+            MODE_ASSAULT => assert!(!a.assault_order.is_empty()),
+            MODE_WAVES => { run(&mut a, 200); assert!(a.wave >= 1, "première vague lancée"); }
+            _ => {}
+        }
+    }
+}
+

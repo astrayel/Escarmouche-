@@ -62,8 +62,11 @@ impl Clip {
 const BREATH: f32 = 3.2;
 #[derive(serde::Deserialize, Clone)]
 pub struct Table { clips: HashMap<String, Clip>, #[serde(default)] sets: HashMap<String, Vec<String>> }
+/// Écriteau libre saisi par le joueur : matrice 3×4, texte, couleur de fond.
+#[derive(Clone)]
+pub struct SignText { pub m: [f32; 12], pub text: String, pub col: [f32; 3] }
 #[derive(Default)]
-pub struct Scene { pub batches: Vec<Batch>, pub names: HashMap<String, u16>, /* nombre de variantes d'un modèle : nom, nom-1, nom-2… */ alts: HashMap<String, u32>, pub tabs: HashMap<String, Table>, /* TREES, PROPS, BUILDS, SPANS, RAILS */ pub fixed: [Vec<Vec<Inst>>; 5], /* mailles de CELL m */ grid: Vec<Vec<(u8, u32)>>, gw: usize, nk: u32, frame: u32, beasts: Vec<Beast>, rng: Option<Rng>, pub extra: Vec<Inst>, falling: Vec<(usize, f32)>, bodies: Vec<Body>, /* solides en chute admis à la fois */ pub debris: usize, pub thuds: Vec<Thud>, /* souffles et tirs (cible, cap) du tic */ pub blasts: Vec<Blast>, pub shots: Vec<(f32, f32, f32)>, pub trails: Vec<f32>, corpses: Vec<Corpse>, an: Vec<An>, clips: Vec<Vec<Clip>>, pub drawn: usize, pub time: f32 }
+pub struct Scene { pub batches: Vec<Batch>, pub names: HashMap<String, u16>, /* nombre de variantes d'un modèle : nom, nom-1, nom-2… */ alts: HashMap<String, u32>, pub tabs: HashMap<String, Table>, /* TREES, PROPS, BUILDS, SPANS, RAILS */ pub fixed: [Vec<Vec<Inst>>; 5], /* écriteaux libres par bâtiment */ pub sign_texts: Vec<Vec<SignText>>, /* porteurs de drapeaux CTF : (couleur, id unité) */ pub ctf_carriers: Vec<(u8, u32)>, /* mailles de CELL m */ grid: Vec<Vec<(u8, u32)>>, gw: usize, nk: u32, frame: u32, beasts: Vec<Beast>, rng: Option<Rng>, pub extra: Vec<Inst>, falling: Vec<(usize, f32)>, bodies: Vec<Body>, /* solides en chute admis à la fois */ pub debris: usize, pub thuds: Vec<Thud>, /* souffles et tirs (cible, cap) du tic */ pub blasts: Vec<Blast>, pub shots: Vec<(f32, f32, f32)>, pub trails: Vec<f32>, corpses: Vec<Corpse>, an: Vec<An>, clips: Vec<Vec<Clip>>, pub drawn: usize, pub time: f32 }
 /// Jeux de variantes, dans l'ordre de `SETS` (voir FOOT_SETS et CAV_SETS dans anim.py).
 #[derive(Clone, Copy, PartialEq, Default)]
 enum Set { #[default] Idle, IdleShort, IdleLead, Run, RunFight, Flee, Haul, Aim, AimBolt, Kneel, KneelBolt, Prone, ProneBolt, Throw, Dig, Mend, Gunner, Loader, Spotter, DeathB, DeathF, SIdle, SRun, SStrike, CIdleS, CGallopS, CStrike, CGStrike, CIdleR, CGallopR, CAim, CGAim, CDeath, Graze }
@@ -91,10 +94,10 @@ fn rubble(fam: &str) -> &'static str { match fam { "stone" | "conc" => "stone", 
 /// Menuiseries des magasins et des portails.
 const SHOP: [[f32; 3]; 8] = [[0.13, 0.25, 0.18], [0.36, 0.09, 0.08], [0.12, 0.18, 0.30], [0.26, 0.16, 0.09], [0.10, 0.26, 0.28], [0.44, 0.29, 0.10], [0.17, 0.17, 0.16], [0.34, 0.33, 0.26]];
 /// Hauteur du centre d'une tourelle capable de sauter (voir RIG dans assets.gd).
-fn turret(kind: u8) -> Option<f32> { match kind { k::TANK => Some(1.52), k::LTANK => Some(1.27), k::HTANK => Some(1.95), k::ACAR => Some(1.7), _ => None } }
+fn turret(kind: u8) -> Option<f32> { match kind { k::TANK => Some(1.52), k::LTANK => Some(1.27), k::HTANK => Some(1.95), k::ACAR => Some(1.7), k::GUNBOAT => Some(1.35), k::MONITOR => Some(1.75), _ => None } }
 const LIE: f32 = std::f32::consts::FRAC_PI_2;
 impl Scene {
-    pub fn reset(&mut self) { self.fixed.iter_mut().for_each(|f| f.clear()); self.grid.clear(); self.beasts.clear(); self.extra.clear(); self.falling.clear(); self.bodies.clear(); self.thuds.clear(); self.corpses.clear(); self.an.clear(); self.clips = SETS.iter().map(|n| { let l: Vec<Clip> = self.tabs.values().filter_map(|t| Some((t, t.sets.get(*n)?))).flat_map(|(t, l)| l.iter().filter_map(|c| t.clips.get(c).copied())).collect(); if l.is_empty() { vec![Clip(0.0, 1.0, 0.0, 1.0)] } else { l } }).collect(); }
+    pub fn reset(&mut self) { self.fixed.iter_mut().for_each(|f| f.clear()); self.sign_texts.clear(); self.ctf_carriers.clear(); self.grid.clear(); self.beasts.clear(); self.extra.clear(); self.falling.clear(); self.bodies.clear(); self.thuds.clear(); self.corpses.clear(); self.an.clear(); self.clips = SETS.iter().map(|n| { let l: Vec<Clip> = self.tabs.values().filter_map(|t| Some((t, t.sets.get(*n)?))).flat_map(|(t, l)| l.iter().filter_map(|c| t.clips.get(c).copied())).collect(); if l.is_empty() { vec![Clip(0.0, 1.0, 0.0, 1.0)] } else { l } }).collect(); }
     pub fn drop_batches(&mut self) { self.batches.clear(); self.names.clear(); self.alts.clear(); }
     pub fn add_batch(&mut self, name: String, lods: impl Iterator<Item = (Vec<Gd<MultiMeshInstance3D>>, f32)>, radius: f32) { if let Some((n, k)) = name.rsplit_once('-').and_then(|(n, k)| Some((n, k.parse::<u32>().ok()?))) { let a = self.alts.entry(n.into()).or_default(); *a = (*a).max(k); } self.names.insert(name, self.batches.len() as u16); self.batches.push(Batch { lods: lods.map(|(l, dist)| Lod { mms: l.into_iter().filter_map(|mut i| { i.set_visible(false); let m = i.get_multimesh()?; Some((i, m)) }).collect(), dist, data: vec![], key: vec![], stamp: vec![], used: 0, free: 0, cap: 0, loose: false, shown: false }).collect(), radius }); }
     fn inst(&self, n: &str, m: [f32; 12], col: [f32; 4]) -> Option<Inst> { self.names.get(n).map(|&b| Inst { b, m, col, cus: [0.0, 0.0, 0.0, 0.5], spin: 0.0, key: 0, at: 0, src: 0 }) }
@@ -112,8 +115,10 @@ impl Scene {
     pub fn tree(&mut self, w: &World, i: usize, t: f32) {
         let q = &w.trees[i]; let (x, z) = (q.x as f32 * F, q.y as f32 * F); let y = w.z(q.x, q.y) as f32 / 100.0; let h = hash(i as u32); let s = 0.82 + 0.4 * h; let base = xf([x, y, z], h * 6.28, [s; 3]); let mut v = vec![];
         let m = if q.hp > 0 { base } else { let k = (t / 1.5).min(1.0); let a = (k * k * 1.2).min(1.0) * 1.42 + if k >= 1.0 { 0.0 } else { (k * 9.0).sin() * 0.02 }; let mut r = tilt(q.fall as f32 * ANG, a); r[3] = x; r[7] = y + 0.12 * k; r[11] = z; mul(r, xf([0.0; 3], h * 6.28, [s; 3])) };
-        let pal = [[0.27, 0.36, 0.10], [0.50, 0.36, 0.09], [0.33, 0.39, 0.13], [0.15, 0.20, 0.07]]; let c = pal[(q.k % 4) as usize]; let j = 0.85 + 0.3 * hash(i as u32 * 7 + 3); let dead = if q.hp > 0 { 0.0 } else { 0.35 };
-        v.extend(self.inst(&format!("tree{}", q.k.min(4)), m, [1.0, 1.0, 1.0, dead])); if q.k < 4 { v.extend(self.inst(&format!("tree{}_f", q.k), m, [c[0] * j, c[1] * j * (0.95 + 0.1 * h), c[2] * j, dead])); } if q.hp <= 0 { v.extend(self.inst("stump", xf([x, y, z], h * 6.28, [s * 0.9; 3]), [1.0, 1.0, 1.0, 0.2])); }
+        // Palettes des 10 essences : chêne, érable, peuplier, sapin, mort, bouleau, pin, saule, cyprès, buisson.
+        let pal = [[0.27, 0.36, 0.10], [0.50, 0.36, 0.09], [0.33, 0.39, 0.13], [0.15, 0.20, 0.07], [0.25, 0.25, 0.20], [0.42, 0.48, 0.14], [0.17, 0.26, 0.09], [0.34, 0.44, 0.19], [0.11, 0.19, 0.08], [0.22, 0.34, 0.10]];
+        let k = q.k.min(9); let c = pal[k as usize]; let j = 0.85 + 0.3 * hash(i as u32 * 7 + 3); let dead = if q.hp > 0 { 0.0 } else { 0.35 };
+        v.extend(self.inst(&format!("tree{k}"), m, [1.0, 1.0, 1.0, dead])); if k != 4 { v.extend(self.inst(&format!("tree{k}_f"), m, [c[0] * j, c[1] * j * (0.95 + 0.1 * h), c[2] * j, dead])); } if q.hp <= 0 { v.extend(self.inst("stump", xf([x, y, z], h * 6.28, [s * 0.9; 3]), [1.0, 1.0, 1.0, 0.2])); }
         self.set(TREES, i, x, z, v);
     }
     /// Tronçon de voie de 2 m, incliné selon le sol.
@@ -123,11 +128,22 @@ impl Scene {
     }
     pub fn fell(&mut self, i: usize) { self.falling.push((i, 0.0)); }
     pub fn prop(&mut self, w: &World, i: usize) {
-        let q = &w.props[i]; let p = [q.x as f32 * F, w.z(q.x, q.y) as f32 / 100.0 - 0.03, q.y as f32 * F]; let h = hash(i as u32); let yaw = q.rot as f32 * ANG; let live = q.hp > 0; if o::WHEELS.contains(&q.k) { return self.wheel(i, (q.k - o::WHEEL) as usize, p, yaw, live, h); }
+        let q = &w.props[i]; let h = hash(i as u32); let yaw = q.rot as f32 * ANG; let live = q.hp > 0;
+        let gy = if o::water_prop(q.k) { WATER as f32 / 100.0 } else if o::PORTS.contains(&q.k) { w.foot_z(q.x, q.y) as f32 / 100.0 } else { w.z(q.x, q.y) as f32 / 100.0 - 0.03 };
+        let p = [q.x as f32 * F, gy, q.y as f32 * F];
+        if o::WHEELS.contains(&q.k) { return self.wheel(i, (q.k - o::WHEEL) as usize, p, yaw, live, h); }
         let (n, s, burnt) = match (q.k, live) { (o::WIRE, true) => ("wire", [1.0; 3], 0.0), (o::WIRE, _) => ("wire", [1.25, 0.16, 1.0], 0.3), (o::SANDBAG, true) => ("sandbag", [1.0; 3], 0.0), (o::SANDBAG, _) => ("sandbag_x", [1.0; 3], 0.25), (o::WALL, true) => ("wall", [1.0; 3], 0.0), (o::WALL, _) => ("wall_x", [1.0; 3], 0.2), (o::FENCE, true) => ("fence", [1.0; 3], 0.0), (o::FENCE, _) => ("fence_x", [1.0; 3], 0.2),
             (o::LOGS | o::PLANKS | o::COAL | o::CASTINGS | o::STALL, _) => (["logs", "planks", "coal", "castings", "stall"][(q.k - o::LOGS) as usize], if live { [1.0; 3] } else { [1.2, 0.25, 1.1] }, if live { 0.0 } else { 0.4 }), (o::HAY, true) => ("hay", [1.0; 3], 0.0), (o::HAY, _) => ("hay", [1.25, 0.22, 1.2], 0.6),
-            (o::BOULDER, _) => (if h > 0.5 { "boulder0" } else { "boulder1" }, [if live { 0.75 + 0.55 * h } else { 0.45 }; 3], 0.0), (o::LAMP, _) => ("lamp", [1.0; 3], if live { 0.0 } else { 0.3 }), (o::CART, true) => ("cart", [1.0; 3], 0.0), (o::CART, _) => ("cart", [1.05, 0.4, 1.0], 0.55), (o::FUEL, true) => ("fuel", [1.0; 3], 0.0), (o::FUEL, _) => ("fuel", [1.2, 0.25, 1.2], 1.0), (_, true) => ("hedgehog", [1.0; 3], 0.0), _ => ("", [1.0; 3], 0.0) };
-        let turn = if h > 0.5 && matches!(q.k, o::WIRE | o::SANDBAG | o::WALL | o::FENCE) { std::f32::consts::PI } else { 0.0 }; let mut m = xf(p, yaw + turn, s); if q.k == o::LAMP && !live { m = mul(m, tilt(h * 6.28, 1.5)); m[7] += 0.12; } let put = |n: &str, i: u32, m, burnt| self.vary(n, i, m, [1.0, 1.0, 1.0, burnt]).map(|q| Inst { cus: [0.0, 0.0, 0.0, 0.5], ..q }); let mut v: Vec<Inst> = put(n, i as u32, m, burnt).into_iter().collect();
+            (o::BOULDER, _) => (if h > 0.5 { "boulder0" } else { "boulder1" }, [if live { 0.75 + 0.55 * h } else { 0.45 }; 3], 0.0), (o::LAMP, _) => ("lamp", [1.0; 3], if live { 0.0 } else { 0.3 }), (o::CART, true) => ("cart", [1.0; 3], 0.0), (o::CART, _) => ("cart", [1.05, 0.4, 1.0], 0.55), (o::FUEL, true) => ("fuel", [1.0; 3], 0.0), (o::FUEL, _) => ("fuel", [1.2, 0.25, 1.2], 1.0),
+            (o::QUAY, _) => ("quay", if live { [1.0; 3] } else { [1.0, 0.65, 1.0] }, if live { 0.0 } else { 0.45 }), (o::PIER, _) => ("pier", if live { [1.0; 3] } else { [1.05, 0.5, 1.0] }, if live { 0.0 } else { 0.45 }),
+            (o::CRANE, _) => ("crane", [1.0; 3], if live { 0.0 } else { 0.45 }), (o::BOLLARD, _) => ("bollard", [1.0; 3], if live { 0.0 } else { 0.35 }),
+            (o::CARGO, true) => ("cargo", [1.0; 3], 0.0), (o::CARGO, _) => ("cargo", [1.2, 0.25, 1.15], 0.5),
+            (o::BARGE, _) => ("barge", [1.0; 3], if live { 0.0 } else { 0.5 }), (o::BUOY, _) => ("buoy", [1.0; 3], if live { 0.0 } else { 0.4 }), (o::LIGHTHOUSE, _) => ("lighthouse", [1.0; 3], if live { 0.0 } else { 0.45 }),
+            (_, true) => ("hedgehog", [1.0; 3], 0.0), _ => ("", [1.0; 3], 0.0) };
+        let turn = if h > 0.5 && matches!(q.k, o::WIRE | o::SANDBAG | o::WALL | o::FENCE) { std::f32::consts::PI } else { 0.0 }; let mut m = xf(p, yaw + turn, s);
+        if !live && matches!(q.k, o::LAMP | o::CRANE | o::LIGHTHOUSE) { m = mul(m, tilt(h * 6.28, 1.45)); m[7] += 0.15; }
+        if !live && matches!(q.k, o::BARGE | o::BUOY) { m = mul(m, tilt(h * 6.28, 0.35)); m[7] -= 0.45; }
+        let put = |n: &str, i: u32, m, burnt| self.vary(n, i, m, [1.0, 1.0, 1.0, burnt]).map(|q| Inst { cus: [0.0, 0.0, 0.0, 0.5], ..q }); let mut v: Vec<Inst> = put(n, i as u32, m, burnt).into_iter().collect();
         // assises posées dessus ; les gravats de celles qui sont tombées s'étalent de part et d'autre
         let (mut y, up) = (p[1] + o::tall(q.k) as f32 / 100.0, q.rows().count()); for (j, c) in q.up.iter().enumerate() {
             let id = i as u32 + (j as u32 + 1) * 7919; let r = hash(id); let n = match c.0 { o::WALL => "wall", o::FENCE => "fence", _ => "sandbag" }; let flip = if r > 0.5 { std::f32::consts::PI } else { 0.0 };
@@ -174,14 +190,17 @@ impl Scene {
             else { match e.k {
                 Ek::Slab if e.st < 2 && !full => v.extend(part(&format!("slab{}", e.st), n, e, at(x, y, 0.0, 0.0, [1.0, 1.0, d / 3.0 * 0.95]))),
                 Ek::Roof if e.st < 2 && church.is_some() => { let hip = b.shape == 1 && x > l - 1.5; v.extend(part(&format!("{}_{}{}", if hip { "croupe" } else { "toiture" }, Church::roof(b), e.st), n, e, root).map(|mut q| { if !hip { for k in [1, 5, 9] { q.m[k] *= Church::steep(); } } q })); }
-                Ek::Roof if e.st < 2 => { v.extend(part(&format!("roof_{mat}{}", e.st), n, e, if b.roof == 4 && e.side == 2 { at(x, y, -d, 0.0, [1.0, 1.0, d / 3.0]) } else { at(x, y, 0.0, a, [1.0, 1.0, d / 3.0]) })); if first && b.roof < 2 && hv > 0.2 { v.extend(self.inst(flue.0, if let Some(f) = &fit { let m = f[n]; let k = 0.85 + 0.5 * hv; let p = [m[3] + m[2] * 0.6, m[7] + m[5] * 2.2 - 0.25 * k, m[11] + m[10] * 0.6]; xf(p, m[2].atan2(m[10]), [0.9; 3]) } else { at(x, y + 1.9, 0.9, 0.0, [0.9; 3]) }, [flue.1[0], flue.1[1], flue.1[2], col[3]]).map(|q| Inst { src: CHIMNEY, cus: flue.2, ..q })); } first = false; }
+                Ek::Roof if e.st < 2 => { v.extend(part(&format!("roof_{mat}{}", e.st), n, e, if b.roof == 4 && e.side == 2 { at(x, y, -d, 0.0, [1.0, 1.0, d / 3.0]) } else { at(x, y, 0.0, a, [1.0, 1.0, d / 3.0]) })); if first && b.roof < 2 && hv > 0.2 { v.extend(self.inst(flue.0, if let Some(f) = &fit { let m = f[n]; let k = 0.85 + 0.5 * hv; let p = [m[3] + m[2] * 0.6, m[7] + m[5] * 2.2 - 0.25 * k, m[11] + m[10] * 0.6]; xf(p, m[2].atan2(m[10]), [0.9; 3]) } else { at(x, y + 1.9, (0.3 * d).min(0.9), 0.0, [0.9; 3]) }, [flue.1[0], flue.1[1], flue.1[2], col[3]]).map(|q| Inst { src: CHIMNEY, cus: flue.2, ..q })); } first = false; }
                 Ek::Roof => first = false,
                 Ek::Gable if e.st < 2 && church.is_some() && matches!(skin, "plaster" | "stone" | "brick") => v.extend(part(&format!("pignon_{skin}{}", e.st), n, e, root).map(|mut q| { q.m[5] *= Church::steep(); q })),
                 Ek::Gable if e.st < 2 => v.extend(part(&match if church.is_some() { 0 } else { b.roof } { 3 => format!("gable_flat{}", e.st), 4 => format!("gable_shed_{}{}{}", if skin == "conc" { "conc" } else { "brick" }, if e.side == 3 { "w" } else { "" }, e.st), 5 => format!("gable_mans_{}{}", if matches!(skin, "stone" | "brick") { skin } else { "plaster" }, e.st), _ => format!("gable_{skin}{}", e.st) }, n, e, at(x, y, 0.0, a, [d / 3.0, 1.0, 1.0]))), Ek::Spire if e.st < 2 => v.extend(part(&format!("spire_{}{}", Church::cap(b), e.st), n, e, at(0.0, y, 0.0, 0.0, [1.0; 3]))), _ => {} } }
             if e.st == 2 { let s = (e.side as usize * 8 + ((x + z).abs() as usize / 2) % 8) & 31; rub[s] += 1; if rub[s] <= 2 && matches!(e.k, Ek::Solid | Ek::Window | Ek::Door | Ek::Gable) { let (sa, ca) = a.sin_cos(); let id = n as u32 * 13 + b.id * 101; let [r, t, u, g] = [0, 1, 2, 3].map(|k| hash(id * 4 + k)); let o = if rub[s] == 1 { 0.55 + 0.5 * t } else { -0.7 - 0.5 * t }; let j = (u - 0.5) * 1.3; v.extend(self.vary(&format!("pile_{pile}"), id, at(x + sa * o + ca * j, -0.04, z + ca * o - sa * j, a + r * 0.9 - 0.45 + if g > 0.5 { std::f32::consts::PI } else { 0.0 }, [0.8 + 0.5 * u, 0.6 + 0.6 * r + if b.down { 0.35 } else { 0.0 }, 0.85 + 0.4 * t]), [1.0, 1.0, 1.0, 0.25])); } }
         }
         if let Some(p) = &b.free { self.quoins(b, p, root, col, &mut v); } else if !b.down || b.shape == 2 || matches!(b.wreck, ruin::FRONT..=ruin::SHELL) { for c in 0..4 { let (sx, sz) = [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)][c]; for f in if b.shape == 1 && c < 2 { 0..0 /* chevet à pans */ } else { 0..b.floors } { let live = b.elems.iter().enumerate().position(|(n, e)| n < shown && e.f == f && e.st < 2 && !matches!(e.k, Ek::Slab | Ek::Roof | Ek::Gable | Ek::Spire) && { let (ex, ez) = (e.lx as f32 / 100.0, e.lz as f32 / 100.0); (ex - sx * l).abs() < 1.1 && (ez - sz * d).abs() < 1.1 }); if let Some(n) = live { v.extend(self.inst(corner(b.coat(n)), at(sx * l, f as f32 * fh, sz * d, [0.0, 1.5708, 3.1416, -1.5708][c], [1.0; 3]), tone(n)).map(|q| Inst { cus: [0.0, f as f32 * fh, (b.id % 61 * 4) as f32, hash(b.id * 7)], src: CORNER + c as u32 * 32 + f as u32, ..q })); } } } }
-        if !b.down && b.done >= b.need { self.trim(b, root, col, paint, &ang, &mut v); }
+        let mut stx = vec![];
+        if !b.down && b.done >= b.need { self.trim(b, root, col, paint, &ang, &mut v, &mut stx); }
+        if self.sign_texts.len() <= i { self.sign_texts.resize(i + 1, vec![]); }
+        self.sign_texts[i] = stx;
         if let Some(c) = church.filter(|_| !b.down && b.done >= b.need) { c.trim(self, b, root, &tone, &mut v); }
         if b.down {
             // tas central : bas sous les murs restés debout, déporté du côté de l'affaissement
@@ -223,7 +242,7 @@ impl Scene {
         for c in &mut self.corpses { c.t += dt; if !c.down && c.t >= c.arc.end { c.down = true; c.m = c.arc.at(&c.m, c.arc.end, ground); if c.arc.end > 0.3 { l.push(([c.m[3], ground(c.m[3], c.m[11]), c.m[11]], 255, if c.clip.is_some() { 0.3 } else { 1.0 })); } } }
     }
     /// Ornements du catalogue, balcons et écriteaux, chacun lié à la pièce qui le porte : il disparaît avec elle.
-    fn trim(&self, b: &Building, root: [f32; 12], col: [f32; 4], paint: [f32; 4], ang: &impl Fn(&Elem) -> f32, v: &mut Vec<Inst>) {
+    fn trim(&self, b: &Building, root: [f32; 12], col: [f32; 4], paint: [f32; 4], ang: &impl Fn(&Elem) -> f32, v: &mut Vec<Inst>, stx: &mut Vec<SignText>) {
         let model = b.model(); let has = |d: &str| model.is_some_and(|m| m.has(d)); let fh = b.fh() as f32 / 100.0; let d = b.dep as f32; let top = b.floors as f32 * fh; let r = |k: u32| hash(b.id * 389 + k); let at = |x: f32, y: f32, z: f32, a: f32, s: f32| mul(root, xf([x, y, z], a, [s; 3])); let mut put = |n: &str, src: usize, p: [f32; 12], c: [f32; 4]| v.extend(self.vary(n, b.id, p, c).map(|q| Inst { src: TRIM + src as u32, ..q }));
         let flue = Self::flue(b); let awn = has("store") && r(1) > 0.25; let mut shop = [f32::MAX, f32::MIN]; let whole = |x: f32, f: u8| b.elems.iter().any(|e| e.side == 0 && e.f == f && e.st < 2 && !matches!(e.k, Ek::Roof | Ek::Slab) && (e.lx as f32 / 100.0 - x).abs() <= 1.01);
         // pente et faîte du toit à deux versants
@@ -237,15 +256,25 @@ impl Scene {
                     let k = ((e.lx / 100 + b.len as i16 - 1) / 2) as usize;
                     if b.roof < 2 && has("lucarne") && k % 2 == b.len as usize % 2 && k + 1 < b.len as usize && k > 0 { let z = if e.side == 0 { d * 0.72 } else { -d * 0.72 }; put("dormer", n * 8 + 1, at(x, slope(d * 0.72) - 0.12, z, a, 0.92), col); }
                     if e.side == 0 && has("vent") && k > 0 && k + 1 < b.len as usize { put("vent", n * 8 + 2, at(x, top + 2.2, 0.0, 0.0, 1.0), col); }
-                    if e.side == 0 && b.roof < 2 && k > 0 && k % 3 == 2 { put(flue.0, n * 8 + 3, at(x + 0.6, slope(1.2) + 0.35, if r(k as u32) > 0.5 { 1.2 } else { -1.2 }, 0.0, 0.85), [flue.1[0], flue.1[1], flue.1[2], col[3]]); } }
+                    if e.side == 0 && b.roof < 2 && k > 0 && k % 3 == 2 { let cz = (0.4 * d).min(1.2); put(flue.0, n * 8 + 3, at(x + 0.6, slope(cz) + 0.35, if r(k as u32) > 0.5 { cz } else { -cz }, 0.0, 0.85), [flue.1[0], flue.1[1], flue.1[2], col[3]]); } }
                 (Ek::Roof, _) if e.st == 0 && e.side == 2 && has("tuyau") && (i == 1 || i == b.len as usize - 2 && b.len > 5) => put("flue", n * 8 + 4, at(x, top + if b.roof < 3 { 1.4 } else { 0.3 }, -d * 0.45, 0.0, 1.0), col), _ => {} } }
         let roofed = |s: u8| b.elems.iter().any(|e| e.k == Ek::Roof && e.side == s && e.st == 0 && e.lx.abs() <= 100);
         if has("fronton") && whole(0.0, b.floors - 1) { put("pediment", 5, at(0.0, top + if b.roof == 3 { 0.65 } else { 0.05 }, d + 0.12, 0.0, 1.0), col); } if has("clocheton") && roofed(0) && roofed(2) { put("cupola", 6, at(0.0, top + 2.2, 0.0, 0.0, 1.0), col); } if has("scie") { put("sawbench", 7, at(0.0, 0.05, 0.0, 0.0, 1.0), col); }
+        let sign_xf = |side: u8, floor: u8| -> Option<[f32; 12]> {
+            let l = b.row((side, floor)); let (Some(&i), Some(&j), Some(&c)) = (l.first(), l.last(), l.get(l.len() / 2)) else { return None }; if b.elems[c].st == 2 { return None; }
+            let p = |i: usize| (b.elems[i].lx as f32 / 100.0, b.elems[i].lz as f32 / 100.0); let (s, t) = (p(i), p(j)); let wide = (t.0 - s.0).hypot(t.1 - s.1) * l.len() as f32 / (l.len() as f32 - 1.0).max(1.0) + if l.len() == 1 { 2.0 } else { 0.0 };
+            let shop = l.iter().any(|i| matches!(b.shown(*i), b'v' | b'D')); let a = ang(&b.elems[c]); let o = if shop { 0.16 } else { 0.14 }; let y = floor as f32 * fh + if shop { 2.31 } else if floor + 1 < b.floors { fh + 0.05 } else { 2.12 };
+            Some(at((s.0 + t.0) / 2.0 + a.sin() * o, y, (s.1 + t.1) / 2.0 + a.cos() * o, a, (wide / 3.9).min(1.15)))
+        };
         for (n, q) in b.signs.iter().enumerate().filter(|q| q.1.2 != BARE) {
-            let l = b.row((q.0, q.1)); let (Some(&i), Some(&j), Some(&c)) = (l.first(), l.last(), l.get(l.len() / 2)) else { continue }; if b.elems[c].st == 2 { continue; } let p = |i: usize| (b.elems[i].lx as f32 / 100.0, b.elems[i].lz as f32 / 100.0); let (s, t) = (p(i), p(j)); let wide = (t.0 - s.0).hypot(t.1 - s.1) * l.len() as f32 / (l.len() as f32 - 1.0).max(1.0) + if l.len() == 1 { 2.0 } else { 0.0 };
-            let shop = l.iter().any(|i| matches!(b.shown(*i), b'v' | b'D')); let a = ang(&b.elems[c]); let o = if shop { 0.16 } else { 0.14 }; let y = q.1 as f32 * fh + if shop { 2.31 } else if q.1 + 1 < b.floors { fh + 0.05 } else { 2.12 };
-            let Some(m) = sim::catalog::catalog().get(q.2 as usize - 1) else { continue }; put(&format!("sign_{}", m.id), SIGN + n, at((s.0 + t.0) / 2.0 + a.sin() * o, y, (s.1 + t.1) / 2.0 + a.cos() * o, a, (wide / 3.9).min(1.15)), paint); }
-        if let Some(m) = model.filter(|m| !m.sign.is_empty() && !b.signs.iter().any(|s| (s.0, s.1) == (0, 0))) { let (x, y, z, s) = if shop[0] < f32::MAX { ((shop[0] + shop[1]) / 2.0, 2.31, d + 0.16, ((shop[1] - shop[0]) / 2.0 + 1.0).min(2.2) * 0.5) } else { (0.0, if b.floors > 1 { fh + 0.05 } else { 2.12 }, d + 0.14, if b.len > 4 { 1.15 } else { 0.95 }) }; if whole(x, 0) { put(&format!("sign_{}", m.id), 13, at(x, y, z, 0.0, s), paint); } }
+            if b.texts.iter().any(|t| (t.0, t.1) == (q.0, q.1)) { continue; }
+            let Some(m) = sim::catalog::catalog().get(q.2 as usize - 1) else { continue };
+            if let Some(p) = sign_xf(q.0, q.1) { put(&format!("sign_{}", m.id), SIGN + n, p, paint); }
+        }
+        for (side, floor, text) in &b.texts {
+            if let Some(p) = sign_xf(*side, *floor) { stx.push(SignText { m: p, text: text.clone(), col: [paint[0], paint[1], paint[2]] }); }
+        }
+        if let Some(m) = model.filter(|m| !m.sign.is_empty() && !b.signs.iter().any(|s| (s.0, s.1) == (0, 0)) && !b.texts.iter().any(|t| (t.0, t.1) == (0, 0))) { let (x, y, z, s) = if shop[0] < f32::MAX { ((shop[0] + shop[1]) / 2.0, 2.31, d + 0.16, ((shop[1] - shop[0]) / 2.0 + 1.0).min(2.2) * 0.5) } else { (0.0, if b.floors > 1 { fh + 0.05 } else { 2.12 }, d + 0.14, if b.len > 4 { 1.15 } else { 0.95 }) }; if whole(x, 0) { put(&format!("sign_{}", m.id), 13, at(x, y, z, 0.0, s), paint); } }
     }
     /// Ouvrages d'un seul tenant : casemate, cheminée, château d'eau, moulin, haut fourneau, silo, gazomètre, fontaine.
     fn block(&self, w: &World, b: &Building, root: [f32; 12], worn: f32) -> Vec<Inst> {
@@ -269,9 +298,20 @@ impl Scene {
         for (s, &hp) in b.spans.iter().enumerate() { let a = (s as f32 + 0.5) * 4.0 - n * 2.0; let p = if b.rot == 0 { [b.x as f32 * F + a, y, b.y as f32 * F] } else { [b.x as f32 * F, y, b.y as f32 * F + a] }; if b.temp { if hp > 0 { v.extend(self.inst("span_t", xf(p, yaw, [1.0; 3]), [1.0, 1.0, 1.0, 0.0])); } } else { v.extend(self.inst(if hp <= 0 { "span2" } else if hp < 400 { "span1" } else { "span0" }, xf(p, yaw, [1.0; 3]), [1.0, 1.0, 1.0, 0.0])); } }
         self.set(SPANS, i, b.x as f32 * F, b.y as f32 * F, v);
     }
-    /// Drapeaux de zone, dépôts ; recalculé à chaque capture.
+    /// Drapeaux de zone, drapeaux CTF, dépôts ; recalculé à chaque capture.
     pub fn extras(&mut self, w: &World) {
-        let mut v = vec![]; for z in &w.zones { let p = [z.x as f32 * F, w.z(z.x, z.y) as f32 / 100.0, z.y as f32 * F]; let c = if z.owner == NONE { [0.62, 0.60, 0.55, 0.0] } else { let c = rgb(w.setup.players[z.owner as usize].color); [c[0], c[1], c[2], 0.0] }; v.extend(self.inst("pole", xf(p, 0.0, [1.0; 3]), c)); v.extend(self.inst("flag", xf(p, 0.0, [1.0; 3]), c)); if z.k > 0 { v.extend(self.inst(if z.k == 1 { "crates" } else { "barrels" }, xf([p[0] + 1.7, p[1], p[2] + 0.8], 0.4, [1.0; 3]), c)); } } for q in &mut v { q.key = self.key(); } self.extra = v;
+        let mut v = vec![];
+        for z in &w.zones { let p = [z.x as f32 * F, w.z(z.x, z.y) as f32 / 100.0, z.y as f32 * F]; let c = if z.owner == NONE { [0.62, 0.60, 0.55, 0.0] } else { let c = rgb(w.setup.players[z.owner as usize].color); [c[0], c[1], c[2], 0.0] }; v.extend(self.inst("pole", xf(p, 0.0, [1.0; 3]), c)); v.extend(self.inst("flag", xf(p, 0.0, [1.0; 3]), c)); if z.k > 0 { v.extend(self.inst(if z.k == 1 { "crates" } else { "barrels" }, xf([p[0] + 1.7, p[1], p[2] + 0.8], 0.4, [1.0; 3]), c)); } }
+        self.ctf_carriers.clear();
+        for f in &w.ctf_flags {
+            let col = w.setup.players.iter().find(|p| p.team == f.team).map_or(f.team, |p| p.color);
+            if f.carrier != 0 { self.ctf_carriers.push((col, f.carrier)); continue; }
+            let c = rgb(col); let c = [c[0], c[1], c[2], 0.0];
+            let p = [f.x as f32 * F, w.z(f.x, f.y) as f32 / 100.0, f.y as f32 * F];
+            v.extend(self.inst("pole", xf(p, 0.0, [1.25, 1.35, 1.25]), c));
+            v.extend(self.inst("flag", xf(p, 0.0, [1.25, 1.35, 1.25]), c));
+        }
+        for q in &mut v { q.key = self.key(); } self.extra = v;
     }
     pub fn mines(&mut self, w: &World, team: u8) { let l = w.mines.iter().filter(|m| team == NONE || m.seen >> team & 1 == 1).map(|m| (m.x, m.y, 1.3)).chain(w.charges.iter().filter(|c| team == NONE || w.team(c.owner) == team).map(|c| (c.x, c.y, 2.4))); let mut v: Vec<Inst> = l.filter_map(|(x, y, s)| self.inst("mine", xf([x as f32 * F, w.z(x, y) as f32 / 100.0 - 0.03, y as f32 * F], 0.0, [s; 3]), [1.0, 1.0, 1.0, 0.0])).collect(); for q in &mut v { q.key = self.key(); } let k = self.names.get("mine").copied(); self.extra.retain(|i| Some(i.b) != k); self.extra.extend(v); }
     pub fn model(kind: u8, color: u8) -> String { match kind { k::TRUCK => "truck".into(), k::ACAR => "acar".into(), _ => format!("{}_{}", unit(kind).id, if color % 2 == 0 { "b" } else { "r" }) } }
@@ -281,15 +321,15 @@ impl Scene {
     /// Mort d'une unité : le souffle projette, la balle fait tomber dans son sens, l'homme posté bascule par la fenêtre. `from` : hauteur de départ s'il était à l'étage.
     #[allow(clippy::too_many_arguments)]
     pub fn corpse(&mut self, w: &World, kind: u8, col: u8, x: i32, y: i32, dir: u16, slot: usize, from: Option<f32>) {
-        let d = unit(kind); let (yaw, h, t) = (dir as f32 * ANG, hash(x as u32 ^ y as u32), cloth(col)); let g = w.foot_z(x, y) as f32 / 100.0; let p = [x as f32 * F, from.unwrap_or(g).max(g), y as f32 * F]; let body = [t[0], t[1], t[2], 0.12]; let b = self.names.get(&Self::model(kind, col)).copied(); let push = Blast::at(&self.blasts, [p[0], p[1] + 0.8, p[2]]); let shot = self.shots.iter().find(|s| (s.0 - p[0]).hypot(s.1 - p[2]) < 0.6).map(|s| s.2);
+        let d = unit(kind); if d.class.air() { return; } let (yaw, h, t) = (dir as f32 * ANG, hash(x as u32 ^ y as u32), cloth(col)); let g = if d.class.boat() { WATER as f32 / 100.0 } else { w.foot_z(x, y) as f32 / 100.0 }; let p = [x as f32 * F, from.unwrap_or(g).max(g), y as f32 * F]; let body = [t[0], t[1], t[2], 0.12]; let b = self.names.get(&Self::model(kind, col)).copied(); let push = Blast::at(&self.blasts, [p[0], p[1] + 0.8, p[2]]); let shot = self.shots.iter().find(|s| (s.0 - p[0]).hypot(s.1 - p[2]) < 0.6).map(|s| s.2);
         let still = Arc_::new(yaw, 0.0, 0.0, 0.0);
         // dos ou face contre terre selon l'origine du coup
         let die = |s: Set, h: f32| { let l = &self.clips[s as usize]; Some(l[pick(l, (h * 7.0).fract())]) }; let fall = |h: f32| die(if shot.map_or(h > 0.5, |s| (s - yaw).cos() < 0.0) { Set::DeathB } else { Set::DeathF }, h);
         let hurl = |h: f32| match push { Some((a, k)) => { let mut q = Arc_::new(a + h - 0.5, k * (3.0 + 5.0 * h), k * (3.5 + 4.0 * h), p[1] - g); q.turns = if k > 0.5 && h > 0.45 { 1.0 } else { 0.0 }; q } None if from.is_some() => { let mut q = Arc_::new(yaw, 1.1 + 0.8 * h, 0.6, p[1] - g); q.turns = if p[1] - g > 4.0 { 1.0 } else { 0.0 }; q } None => still };
         let end = if d.class == Class::Horse { die(Set::CDeath, h) } else { fall(h) }; let men: Vec<_> = posts(kind).iter().enumerate().map(|(i, o)| { let r = hash(i as u32 * 97 + x as u32); (o, r, fall(r)) }).collect();
         for (o, r, c) in men { let m = mul(xf(p, yaw, [1.0; 3]), xf([o.0 * 1.3, 0.0, o.1 * 1.2], r * 3.0 - 1.5, [1.0; 3])); self.lay(self.named("crew", col), m, body, c, 0.0, hurl(r)); }
-        if d.class.rolls() || d.crew > 0 {
-            let mut m = mul(xf(p, yaw, [1.0; 3]), tilt(p[0], if d.crew > 0 { 0.22 } else { 0.06 })); m[7] -= 0.08; let paint = [t[0], t[1], t[2], BURN]; let mut td = self.an.get(slot).map_or(0.0, |a| a.tur); let [r, u, q] = [1, 2, 3].map(|k| hash(x as u32 * 5 + y as u32 * 3 + k)); let mut arc = still;
+        if d.class.rolls() || d.class.boat() || d.crew > 0 {
+            let mut m = mul(xf(p, yaw, [1.0; 3]), tilt(p[0], if d.class.boat() { 0.28 } else if d.crew > 0 { 0.22 } else { 0.06 })); m[7] -= if d.class.boat() { 0.38 } else { 0.08 }; let paint = [t[0], t[1], t[2], BURN]; let mut td = self.an.get(slot).map_or(0.0, |a| a.tur); let [r, u, q] = [1, 2, 3].map(|k| hash(x as u32 * 5 + y as u32 * 3 + k)); let mut arc = still;
             // les plus légers sautent et finissent parfois sur le flanc, les autres tressautent
             if d.class.vehicle() { let light = d.class == Class::Wheel; let side = yaw + if u > 0.5 { LIE } else { -LIE }; arc = Arc_::new(side, if light { 1.5 * r } else { 0.0 }, if light { 2.2 + 1.8 * r } else { 1.0 }, 0.0); if light && q < 0.45 { arc.lean = LIE; arc.mid = 0.9; arc.base = 0.0; } }
             // soute touchée : la tourelle saute et retombe à côté
@@ -332,7 +372,12 @@ impl Scene {
         for i in 0..cur.len() {
             let c = &cur[i]; if c.id == 0 || !c.show || c.inside { continue; } let p = prev.get(i).filter(|p| p.id == c.id && !p.inside && p.post == c.post && (p.x - c.x).abs() < 3.0 && (p.z - c.z).abs() < 3.0).unwrap_or(c); let l = |a: f32, b: f32| a + (b - a) * alpha; let (x, y, z) = (l(p.x, c.x), l(p.y, c.y), l(p.z, c.z)); let d = unit(c.kind); let aa = |a: u16, b: u16| (a as f32 + (b.wrapping_sub(a) as i16) as f32 * alpha) * ANG; let yaw = aa(p.dir, c.dir); let oc = w_colors[c.owner as usize];
             let sp = ((c.x - p.x).powi(2) + (c.z - p.z).powi(2)).sqrt() * TPS as f32; let mut a = self.an[i]; if a.id != c.id { a = An { id: c.id, phase: hash(c.id), y, slope: c.slope, sp, yaw, ..Default::default() }; } let since = (tick.wrapping_sub(c.fire) as f32 + alpha - 1.0) / TPS as f32; let firing = c.fire > 0 && since < 0.45; let mut row; a.t += dt; let team = d.crew > 0;
-            if d.class.rolls() || team { let r = match c.kind { k::SIDECAR => 0.33, k::GUN => 0.62, k::ATGUN => 0.42, k::FLAK => 0.36, _ if d.class == Class::Track => 0.27, _ => 0.5 }; a.wheel = (a.wheel + sp * dt / r / 6.2832 * if d.class == Class::Track { 0.5 } else { 1.0 }).fract(); let f = a.wheel * 16.0; row = if d.class.rolls() { (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract()) } else { (0.0, 0.0, 0.0) }; if team { a.phase = (a.phase + sp * dt / 1.95).fract(); } }
+            if d.class.air() {
+                a.wheel = (a.wheel + dt * 6.5).fract(); let f = a.wheel * 16.0;
+                row = (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract());
+            } else if d.class.boat() {
+                row = (0.0, 0.0, 0.0);
+            } else if d.class.rolls() || team { let r = match c.kind { k::SIDECAR => 0.33, k::GUN => 0.62, k::ATGUN => 0.42, k::FLAK => 0.36, _ if d.class == Class::Track => 0.27, _ => 0.5 }; a.wheel = (a.wheel + sp * dt / r / 6.2832 * if d.class == Class::Track { 0.5 } else { 1.0 }).fract(); let f = a.wheel * 16.0; row = if d.class.rolls() { (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract()) } else { (0.0, 0.0, 0.0) }; if team { a.phase = (a.phase + sp * dt / 1.95).fract(); } }
             else {
                 let horse = d.class == Class::Horse; let sab = c.kind == k::SABRE || c.kind == k::CAV_SABRE; let mv = c.moving && sp > 0.3; let engaged = c.tgt || c.fire > 0 && since < 3.0;
                 use Set::*; let bolt = matches!(c.kind, k::RIFLE | k::SNIPER | k::GRENADIER | k::SAPPER); let short = matches!(c.kind, k::SMG | k::FLAMER | k::MEDIC | k::GRENADIER | k::OFFICER); let arm = |auto: Set, b: Set| if bolt { b } else { auto };
@@ -349,10 +394,20 @@ impl Scene {
                 // un homme qui vise sans avoir tiré respire à son propre rythme
                 row = if mv || clip.rests() || clip.works() { l[alt].cycle(a.phase) } else if c.fire == 0 { l[alt].since(100.0 + time + own * BREATH) } else { l[alt].since(since) }; a.row = if row.2 < 0.5 { row.0 } else { row.1 }; a.blend += dt / if clip.rests() { 0.35 } else { 0.16 }; if a.blend < 1.0 { row = (a.old, a.row, a.blend * a.blend * (3.0 - 2.0 * a.blend)); }
             }
-            if c.moving { a.trail += sp * dt; if a.trail > 0.42 { a.trail = 0.0; self.trails.extend([match d.class { Class::Horse => 1.0, Class::Wheel => 2.0, Class::Track => 3.0, Class::Gun => 4.0, _ => 0.0 }, x, y, z, yaw]); } }
+            if c.moving && !d.class.craft() { a.trail += sp * dt; if a.trail > 0.42 { a.trail = 0.0; self.trails.extend([match d.class { Class::Horse => 1.0, Class::Wheel => 2.0, Class::Track => 3.0, Class::Gun => 4.0, _ => 0.0 }, x, y, z, yaw]); } }
             let sm = (dt * 9.0).min(1.0); a.y += (y - a.y) * sm; for k in 0..2 { a.slope[k] += (c.slope[k] - a.slope[k]) * sm; }
             // caisse suspendue : elle pique au freinage, se cabre au démarrage et penche en virage
-            if d.class.vehicle() && dt > 0.0 { let h = dt.min(0.033); let turn = yaw - a.yaw; let turn = turn.sin().atan2(turn.cos()) / dt; a.sv[0] += (a.sp - sp).clamp(-3.0, 3.0) * 0.09; a.sv[1] += (turn * sp).clamp(-14.0, 14.0) * 0.16 * h; for k in 0..2 { a.sv[k] -= (a.sus[k] * 85.0 + a.sv[k] * 7.0) * h; a.sus[k] = (a.sus[k] + a.sv[k] * h).clamp(-0.13, 0.13); } a.sp = sp; a.yaw = yaw; } let gy = if d.class.foot() || c.post { y } else { a.y }; if !c.post { out.push((c.id, x, gy, z, c.hp)); } if !v.sees(x, gy, z, 6.0) { self.an[i] = a; continue; }
+            if d.class.air() && dt > 0.0 {
+                let turn = yaw - a.yaw; let turn = turn.sin().atan2(turn.cos()) / dt;
+                a.sus[0] += (0.0 - a.sus[0]) * (dt * 4.0).min(1.0);
+                a.sus[1] += ((-turn * 0.45).clamp(-0.55, 0.55) - a.sus[1]) * (dt * 5.0).min(1.0);
+                a.yaw = yaw;
+            } else if d.class.boat() {
+                let ph = hash(c.id) * 6.28;
+                a.sus[0] = (time * 1.7 + ph).sin() * 0.022;
+                a.sus[1] = (time * 1.2 + ph).cos() * 0.028;
+                a.yaw = yaw;
+            } else if d.class.vehicle() && dt > 0.0 { let h = dt.min(0.033); let turn = yaw - a.yaw; let turn = turn.sin().atan2(turn.cos()) / dt; a.sv[0] += (a.sp - sp).clamp(-3.0, 3.0) * 0.09; a.sv[1] += (turn * sp).clamp(-14.0, 14.0) * 0.16 * h; for k in 0..2 { a.sv[k] -= (a.sus[k] * 85.0 + a.sv[k] * 7.0) * h; a.sus[k] = (a.sus[k] + a.sv[k] * h).clamp(-0.13, 0.13); } a.sp = sp; a.yaw = yaw; } let gy = if d.class.foot() || c.post { y } else { a.y }; if !c.post { out.push((c.id, x, gy, z, c.hp)); } if !v.sees(x, gy, z, 6.0) { self.an[i] = a; continue; }
             let k = cloth(oc); let col = [k[0], k[1], k[2], 0.0]; let mut m = xf([x, gy, z], yaw + a.off, [1.0; 3]); let Some(b) = models[c.kind as usize * 2 + oc as usize % 2] else { continue }; if !d.class.foot() { m = mul(m, mul(tilt(0.0, a.sus[0] - a.slope[0]), tilt(LIE, a.sus[1] - a.slope[1]))); }
             if let Some(cb) = crew[oc as usize % 2].filter(|_| team && !c.post) { let men = (c.hp * d.crew as f32).ceil() as usize; let dig = c.still < d.setup && d.setup > 0;
                 for (j, o) in posts(c.kind).iter().enumerate().take(men) { let q = mul(m, xf([o.0, 0.0, o.1], if c.moving { 0.0 } else { -o.0 * 0.5 }, [1.0; 3])); let h = hash(c.id * 5 + j as u32); let set = if c.moving { if d.class == Class::Gun { Set::Haul } else { Set::Run } } else if dig { Set::Dig } else { [Set::Gunner, Set::Loader, Set::Spotter][j] };

@@ -51,11 +51,31 @@ def tete(name, style):
         for x, z, a in ronde(12): S.box((x*1.98,3.55,z*1.98), (.29,.36,.15), m, r=.02, rot=(0,a,0)); S.box((x*1.98,3.94,z*1.98), (.33,.05,.2), 'stone2', r=.02, rot=(0,a,0))
         [baie(S, a, 1.35, 2.1, .11, .5) for _, _, a in ronde(8, .39)]; S.cyl((0,3.,0), (0,5.7,0), .04, 'iron'); S.box((.7,2.95+.9,-.6), (.5,.85,.5), m, r=.03); S.cyl((.7,4.65,-.6), (.7,5.3,-.6), .8, 'slate', r2=.05)
     else:
-        S.put(lambda x, y, z: np.maximum(oct_(x, z, 1.62+.3*np.clip(y/.5, 0, 1)), np.abs(y-.2)-.3), (-2,-.1,-2), (2,.5,2), 'beam'); S.put(lambda x, y, z: np.maximum(oct_(x, z, 2.12), np.abs(y-1.7)-1.25)+.01*noise(x, y*.3, z, .2), (-2.15,.4,-2.15), (2.15,3,2.15), 'plank')
-        S.put(lambda x, y, z: np.maximum(oct_(x, z, 2.55-(y-2.9)*.95)*.72, 2.9-y), (-2.6,2.85,-2.6), (2.6,5.4,2.6), 'green'); S.box((0,5.25,0), (.32,.3,.32), 'plank', r=.02); S.cyl((0,5.5,0), (0,5.85,0), .5, 'green', r2=.03)
+        # Gare russe : cabine octogonale en rondins/planches, toit pyramidal en tôle verte (mask=0, sans trame de brique) et lanterneau.
+        S = Sculpt((-2.95,-.35,-2.95), (2.95,6.45,2.95), .042)
+        oct_r = lambda x, z, r: np.maximum(np.maximum(np.abs(x), np.abs(z)), (np.abs(x)+np.abs(z))*.7071)-r
+        siding = lambda x, y, z: .015*(np.abs((y/.22) % 1-.5) > .42)+.006*noise(x, y*.4, z, .25)
+        seam = lambda x, y, z: -.012*(np.abs((np.arctan2(x, z)*1.273) % 1-.5) > .45)
+        # Base évasée en charpente + corniche
+        S.put(lambda x, y, z: np.maximum(oct_r(x, z, 1.56+.58*np.clip((y+.05)/.6, 0, 1)), np.abs(y-.25)-.35), (-2.3,-.2,-2.3), (2.3,.7,2.3), 'beam')
+        S.put(lambda x, y, z: np.maximum(oct_r(x, z, 2.24), np.abs(y-.56)-.08), (-2.4,.42,-2.4), (2.4,.72,2.4), 'trim_w')
+        # Cabine octogonale en bois bardé horizontalement
+        S.put(lambda x, y, z: np.maximum(oct_r(x, z, 2.12), np.abs(y-1.8)-1.2)+siding(x, y, z), (-2.35,.5,-2.35), (2.35,3.15,2.35), 'timber')
+        # Avant-toit / corniche débordante
+        S.put(lambda x, y, z: np.maximum(oct_r(x, z, 2.48), np.abs(y-2.96)-.1), (-2.65,2.8,-2.65), (2.65,3.15,2.65), 'beam')
+        # Toit pyramidal octogonal en tôle peinte vert foncé (mask=0)
+        S.put(lambda x, y, z: np.maximum(oct_r(x, z, np.maximum(2.58-(y-3.0)*.98, .08))*.72, np.maximum(3.0-y, y-5.22))+seam(x, y, z), (-2.8,2.92,-2.8), (2.8,5.35,2.8), 'roof_green')
+        # Lanterneau octogonal + coiffe conique + épi
+        S.put(lambda x, y, z: np.maximum(oct_r(x, z, .46), np.abs(y-5.38)-.28), (-.65,5.05,-.65), (.65,5.75,.65), 'trim_w')
+        for x, z, a in ronde(8): S.box((x*.46,5.38,z*.46), (.09,.15,.05), 'dark', rot=(0,a,0))
+        S.cyl((0,5.62,0), (0,6.08,0), .62, 'roof_green', r2=.04, disp=seam); S.cap((0,6.02,0), (0,6.32,0), .025, 'iron')
         for x, z, a in ronde(8):
-            q = a+.3927; S.box((np.sin(q)*2.27,1.7,np.cos(q)*2.27), (.09,1.28,.09), 'frame', r=.02, rot=(0,q,0))
-            with S.at((x*2.12,1.75,z*2.12), 0, a): S.box((0,0,0), (.27,.4,.05), 'dark', r=.01); [S.box((s*.3,0,.02), (.05,.46,.07), 'frame', r=.01) for s in (1,-1)]; [S.box((0,s*.44,.02), (.38,.06,.08), 'frame', r=.01) for s in (1,-1)]; S.box((0,0,.03), (.045,.4,.04), 'frame', r=.006)
+            q = a+.3927; S.box((np.sin(q)*2.24,1.8,np.cos(q)*2.24), (.1,1.22,.1), 'trim_w', r=.02, rot=(0,q,0))
+            S.cap((np.sin(q)*2.1,2.6,np.cos(q)*2.1), (np.sin(q)*2.42,2.92,np.cos(q)*2.42), .06, 'beam')
+            with S.at((x*2.12,1.82,z*2.12), 0, a):
+                S.box((0,0,0), (.28,.44,.06), 'dark', r=.01); S.box((0,0,.04), (.04,.44,.04), 'trim_w', r=.006); S.box((0,.04,.04), (.28,.04,.04), 'trim_w', r=.006)
+                [S.box((s*.31,0,.03), (.06,.48,.07), 'trim_w', r=.01) for s in (1,-1)]; [S.box((0,s*.47,.03), (.4,.07,.09), 'trim_w', r=.01) for s in (1,-1)]
+        S.bake(name, W, wash=(.05,.18), post=None, zen=.12, tris=(3200, 700), size=1024); return
     fin(S, name)
 
 # ---------------------------------------------------------------- moulins à vent
@@ -101,5 +121,5 @@ def bati(name, k):
         c = 2.45; [S.cap((x,-3.,z), (x,.35,z), .11, 'beam') for x in (-1.3,1.3) for z in (1.35,3.4)]; S.box((0,.42,c), (1.55,.06,1.15), 'plank', r=.01, disp=lambda x, y, z: .014*(np.abs((x/.22) % 1-.5) > .45)); S.box((0,.6,c), (.98,.13,.98), 'stone', r=.05); S.cyl((0,.7,c), (0,1.6,c), .68, 'plank', rd=.02, disp=lambda x, y, z: .05*(np.abs((np.arctan2(x, z-0)*5) % 1-.5) > .36)); [S.tor((0,y,c), .69, .03, 'iron') for y in (.85,1.45)]; S.cyl((0,1.55,c), (0,1.75,c), .56, 'beam')
         [S.box((s*1.05,1.75,c), (.12,1.3,.14), 'beam', **o) for s in (1,-1)]; S.box((0,2.95,c), (1.3,.17,.2), 'beam', **o); S.cyl((0,1.7,c), (0,3.6,c), .09, 'wood', disp=lambda x, y, z: .02*np.sin(y*50)); S.box((0,2.1,c), (.75,.05,.05), 'wood', r=.02); S.cyl((0,h,1.0), (0,h,1.1), .5, 'wood', rd=.02, disp=lambda x, y, z: .03*(np.sin(np.arctan2(x, y)*18) > 0))
     fin(S, name, (2600, 600), 1024 if k == 2 else 512, mud=0)
-W.update({'fonte_':('#3d3f42',.5), 'rouil':('#7c4a2e',.8), 'pier_':('#8f8878',.9)})
+W.update({'fonte_':('#3d3f42',.5), 'rouil':('#7c4a2e',.8), 'pier_':('#8f8878',.9), 'roof_green':('#36523e',.55), 'timber':('#7b5537',.88), 'trim_w':('#dfd5be',.78)})
 JOBS = {**{f'stack_{f}':(cheminee,f) for f in ('brick','stone','conc','iron')}, **{f'wt_{f}':(fut,f) for f in ('brick','stone','plaster','conc','iron','wood')}, **{f'wt_head{i}':(tete,i) for i in range(6)}, **{f'mill_{f}':(moulin,f) for f in ('stone','plaster','brick','wood')}, 'mill_cap':(calotte,'ecaille'), 'mill_cap_iron':(calotte,'tole'), 'sails':(sails,), **{f'wheel{k}':(roue,k) for k in range(3)}, **{f'wheel_bed{k}':(bati,k) for k in range(3)}}
