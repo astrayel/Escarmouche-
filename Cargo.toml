@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["sim", "net", "bridge"]
-default-members = ["sim", "net", "bridge"]
+members = ["sim", "net", "bridge", "unit_editor"]
+default-members = ["sim", "net", "bridge", "unit_editor"]
 [workspace.package]
 version = "1.0.0"
 edition = "2021"

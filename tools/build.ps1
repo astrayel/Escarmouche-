@@ -181,10 +181,10 @@ try {
         throw "Godot $GodotVersion introuvable. Relancez sans -SkipPrereqs."
     }
 
-    # 5. Compilation Rust de la bibliothèque GDExtension
-    Step "Compilation de bridge.dll (release)"
-    & cargo build --release -p bridge
-    if ($LASTEXITCODE -ne 0) { throw "Échec de cargo build --release -p bridge." }
+    # 5. Compilation Rust de la bibliothèque GDExtension et de l'éditeur d'unités autonome
+    Step "Compilation de bridge.dll et EscarmoucheUnitEditor.exe (release)"
+    & cargo build --release -p bridge -p unit_editor
+    if ($LASTEXITCODE -ne 0) { throw "Échec de cargo build --release -p bridge -p unit_editor." }
 
     New-Item -ItemType Directory -Force -Path "game\bin" | Out-Null
     Copy-Item -Force "target\release\bridge.dll" "game\bin\bridge.dll"
@@ -207,6 +207,7 @@ try {
     if (-not (Test-Path $exe) -or (Get-Item $exe).Length -eq 0) {
         throw "Escarmouche.exe manquant ou vide après l'export."
     }
+    Copy-Item -Force "target\release\EscarmoucheUnitEditor.exe" "build\windows\EscarmoucheUnitEditor.exe"
 
     # 8. Génération de maj.json et maj.cfg (PowerShell pur, identique à tools/manifeste.py)
     Step "Génération de maj.json et maj.cfg"

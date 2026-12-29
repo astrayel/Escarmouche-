@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Escarmouche — Éditeur d'unités</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#161512;color:#efe3c8;display:flex;height:100vh}
+aside{width:260px;background:#1e1c17;border-right:1px solid #3c3426;padding:14px;display:flex;flex-direction:column;gap:8px;overflow:auto}
+main{flex:1;padding:18px 24px;overflow:auto}
+h1,h2{color:#e0a94a;margin:4px 0 10px}
+button{background:#2d281f;color:#efe3c8;border:1px solid #6b5839;border-radius:6px;padding:7px 11px;cursor:pointer}
+button:hover{background:#3d3527}
+button.primary{background:#6d4f1d;border-color:#e0a94a}
+input,select,textarea{background:#24211b;color:#efe3c8;border:1px solid #4d4230;border-radius:5px;padding:6px;width:100%;box-sizing:border-box}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#c9bba0}
+.card{background:#1e1c17;border:1px solid #3c3426;border-radius:8px;padding:12px;margin-bottom:12px}
+.magic{border-color:#8b5cf6;background:#1d1726}
+.msg{padding:8px;border-radius:6px;background:#233022;color:#9fe08a;margin-top:8px;display:none}
+.err{background:#351c1c;color:#ff9b9b}
+small{color:#9f927a}
+</style></head><body>
+<aside>
+  <h2>Unités</h2>
+  <small id="udir"></small>
+  <button class="primary" onclick="newUnit()">+ Nouvelle unité</button>
+  <div id="ulist" style="display:flex;flex-direction:column;gap:5px"></div>
+</aside>
+<main>
+  <h1>Escarmouche — Éditeur d'unités (escarmouche-unit-v1)</h1>
+  <div class="card"><div class="grid">
+    <label>ID<input id="id"></label>
+    <label>Nom (FR)<input id="name_fr"></label>
+    <label>Nom (EN)<input id="name_en"></label>
+    <label>Description (FR)<input id="desc_fr"></label>
+    <label>Description (EN)<input id="desc_en"></label>
+    <label>Bâtiment<select id="at"></select></label>
+  </div></div>
+  <div class="card"><h2>Apparence</h2><div class="grid">
+    <label>Costume<select id="costume"></select></label>
+    <label>Casque<select id="helmet"><option value="adrian">Adrian (Bleu)</option><option value="stahlhelm">Stahlhelm (Rouge)</option></select></label>
+    <label>Teinte (#RRGGBB, vide=défaut)<input id="tint" placeholder="#5a7a4c"></label>
+    <label>Taille (0.75–1.4)<input id="scale" type="number" step="0.05" value="1.0"></label>
+  </div></div>
+  <div class="card"><h2>Armes (définissent les dégâts)</h2><div class="grid">
+    <label>Arme 1<select id="weapon1"></select></label>
+    <label>Arme 2<select id="weapon2"></select></label>
+  </div></div>
+  <div class="card"><h2>Caractéristiques</h2><div class="grid">
+    <label>Effectif escouade<input id="squad" type="number" value="6"></label>
+    <label>Points de vie<input id="hp" type="number" value="240"></label>
+    <label>Armure<input id="armor" type="number" value="4"></label>
+    <label>Vitesse (cm/s)<input id="speed" type="number" value="300"></label>
+    <label>Vue (m)<input id="sight" type="number" value="58"></label>
+    <label>Aura officier (cm)<input id="aura" type="number" value="0"></label>
+    <label>Soin / réparation<input id="heal" type="number" value="0"></label>
+    <label>Mines<input id="mines" type="number" value="0"></label>
+    <label>Fumigènes<input id="smoke" type="number" value="0"></label>
+    <label>Coût vivres<input id="cost_s" type="number" value="100"></label>
+    <label>Coût carburant<input id="cost_f" type="number" value="0"></label>
+  </div></div>
+  <div class="card magic"><h2>Arcanes (code secret)</h2>
+    <div class="grid">
+      <label>Code secret<input id="secret" placeholder="Entrer le code secret…" oninput="tryUnlock()"></label>
+      <label id="mwrap" style="display:none">Pouvoir magique<select id="magic_id"></select></label>
+    </div>
+    <div id="mpower_editor" style="display:none;margin-top:12px;border-top:1px solid #4c3575;padding-top:10px">
+      <h3 style="color:#c4b5fd;margin:0 0 8px">Créer / modifier un pouvoir personnalisé</h3>
+      <div class="grid">
+        <label>ID pouvoir<input id="cp_id" placeholder="solar_lance"></label>
+        <label>Nom (FR)<input id="cp_fr" placeholder="Lance solaire"></label>
+        <label>Nom (EN)<input id="cp_en" placeholder="Solar Lance"></label>
+        <label>École<select id="cp_school"><option>fire</option><option>ice</option><option>storm</option><option>earth</option><option>light</option><option>shadow</option></select></label>
+        <label>Effet<select id="cp_effect"><option>blast</option><option>chain</option><option>frost</option><option>heal</option><option>shield</option><option>haste</option><option>stealth</option><option>blink</option><option>fear</option><option>drain</option><option>smoke</option><option>transmute</option><option>quake</option><option>barricade</option></select></label>
+        <label>Recharge (tics)<input id="cp_cd" type="number" value="220"></label>
+        <label>Portée (cm)<input id="cp_range" type="number" value="6000"></label>
+        <label>Rayon (cm)<input id="cp_rad" type="number" value="450"></label>
+        <label>Puissance<input id="cp_pow" type="number" value="200"></label>
+      </div>
+      <button style="margin-top:8px" onclick="savePower()">Enregistrer ce pouvoir</button>
+    </div>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <button class="primary" onclick="saveUnit()">Enregistrer JSON</button>
+    <button onclick="delUnit()">Supprimer</button>
+  </div>
+  <div id="msg" class="msg"></div>
+</main>
+<script>
+let CAT={}, POWERS=[];
+const $=id=>document.getElementById(id);
+async function init(){
+  CAT=await (await fetch('/api/catalog')).json();
+  $('udir').textContent='Dossier : '+CAT.units_dir;
+  CAT.buildings.forEach(b=>$('at').add(new Option(b,b)));
+  CAT.costumes.forEach(c=>$('costume').add(new Option(`${c.fr} (${c.id})`,c.id)));
+  $('weapon2').add(new Option('Aucune',''));
+  CAT.weapons.forEach(w=>{
+    const l=`[${w.cat}] ${w.fr} (${w.w.dmg} dmg, ${w.w.range/100} m)`;
+    $('weapon1').add(new Option(l,w.id)); $('weapon2').add(new Option(l,w.id));
+  });
+  await loadList(); newUnit();
+}
+async function loadList(){
+  const list=await (await fetch('/api/units')).json();
+  const el=$('ulist'); el.innerHTML='';
+  list.forEach(u=>{const b=document.createElement('button'); b.textContent=u.name?.fr||u.id; b.onclick=()=>fill(u); el.appendChild(b);});
+}
+function newUnit(){
+  fill({id:'custom_'+(Math.floor(Date.now()/1000)%10000),name:{fr:'Nouveau soldat',en:'New Trooper'},description:{fr:'',en:''},at:'barracks',squad:6,cost:[100,0],appearance:{costume:'rifle',helmet:'adrian',tint:'',scale:1.0},stats:{hp:240,armor:4,speed:300,sight:58,aura:0,heal:0,mines:0,smoke:0},weapon1:'rifle_std',weapon2:'',magic:null});
+}
+function fill(u){
+  $('id').value=u.id||''; $('name_fr').value=u.name?.fr||''; $('name_en').value=u.name?.en||'';
+  $('desc_fr').value=u.description?.fr||''; $('desc_en').value=u.description?.en||''; $('at').value=u.at||'barracks';
+  $('costume').value=u.appearance?.costume||'rifle'; $('helmet').value=u.appearance?.helmet||'adrian';
+  $('tint').value=u.appearance?.tint||''; $('scale').value=u.appearance?.scale||1.0;
+  $('weapon1').value=typeof u.weapon1==='string'?u.weapon1:'rifle_std';
+  $('weapon2').value=typeof u.weapon2==='string'?u.weapon2:'';
+  $('squad').value=u.squad||6; $('hp').value=u.stats?.hp||240; $('armor').value=u.stats?.armor||0;
+  $('speed').value=u.stats?.speed||290; $('sight').value=u.stats?.sight||55; $('aura').value=u.stats?.aura||0;
+  $('heal').value=u.stats?.heal||0; $('mines').value=u.stats?.mines||0; $('smoke').value=u.stats?.smoke||0;
+  $('cost_s').value=(u.cost||[100,0])[0]; $('cost_f').value=(u.cost||[100,0])[1];
+  if(u.magic?.id && POWERS.length) $('magic_id').value=u.magic.id;
+}
+function refreshPowers(selectedId){
+  $('magic_id').innerHTML='';
+  $('magic_id').add(new Option('Aucun',''));
+  POWERS.forEach(p=>$('magic_id').add(new Option(`[${p.school}] ${p.fr}`,p.id)));
+  if(selectedId) $('magic_id').value=selectedId;
+}
+async function tryUnlock(){
+  const r=await (await fetch('/api/unlock',{method:'POST',body:JSON.stringify({secret_code:$('secret').value})})).json();
+  if(r.unlocked){
+    POWERS=r.powers; $('mwrap').style.display='flex'; $('mpower_editor').style.display='block';
+    refreshPowers($('magic_id').value);
+    show('Arcanes débloquées ('+POWERS.length+' pouvoirs) !');
+  }
+}
+async function savePower(){
+  const body={secret_code:$('secret').value,power:{id:$('cp_id').value,fr:$('cp_fr').value,en:$('cp_en').value,school:$('cp_school').value,effect:$('cp_effect').value,cooldown:+$('cp_cd').value,range:+$('cp_range').value,radius:+$('cp_rad').value,power:+$('cp_pow').value}};
+  const r=await (await fetch('/api/powers',{method:'POST',body:JSON.stringify(body)})).json();
+  if(r.error) show('Erreur : '+r.error,true);
+  else { POWERS=r.powers; refreshPowers(r.power.id); show('Pouvoir enregistré : '+r.power.id); }
+}
+async function saveUnit(){
+  const mid=$('magic_id').value;
+  const body={id:$('id').value,name:{fr:$('name_fr').value,en:$('name_en').value},description:{fr:$('desc_fr').value,en:$('desc_en').value},at:$('at').value,squad:+$('squad').value,cost:[+$('cost_s').value,+$('cost_f').value],appearance:{costume:$('costume').value,helmet:$('helmet').value,tint:$('tint').value,scale:+$('scale').value},stats:{hp:+$('hp').value,armor:+$('armor').value,speed:+$('speed').value,sight:+$('sight').value,aura:+$('aura').value,heal:+$('heal').value,mines:+$('mines').value,smoke:+$('smoke').value},weapon1:$('weapon1').value,weapon2:$('weapon2').value||null,magic:mid?{id:mid}:null};
+  const r=await (await fetch('/api/units',{method:'POST',body:JSON.stringify(body)})).json();
+  if(r.error) show('Erreur : '+r.error,true); else { show('Enregistré : '+r.id+'.json'); await loadList(); }
+}
+async function delUnit(){
+  await fetch('/api/units?id='+encodeURIComponent($('id').value),{method:'DELETE'});
+  show('Supprimé'); await loadList(); newUnit();
+}
+function show(t,isErr){const m=$('msg'); m.textContent=t; m.className=isErr?'msg err':'msg'; m.style.display='block';}
+init();
+</script></body></html>

@@ -1,0 +1,13 @@
+[package]
+name = "unit_editor"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "EscarmoucheUnitEditor"
+path = "src/main.rs"
+
+[dependencies]
+sim = { path = "../sim" }
+serde.workspace = true
+serde_json.workspace = true

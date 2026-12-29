@@ -108,11 +108,14 @@ Débloqués dans l'éditeur en jeu et dans l'éditeur externe / MCP avec le code
 
 ---
 
-## 5. Éditeur externe et Serveur MCP
+## 5. Éditeur externe autonome (`EscarmoucheUnitEditor.exe`) et Serveur MCP
+
+L'éditeur externe est un **exécutable natif autonome** (compilé en Rust, aucune dépendance Python) produit à côté de `Escarmouche.exe` par `tools/build.ps1` (ou via `cargo build --release -p unit_editor`).
 
 ### Interface Web locale
-```bash
-python3 tools/unit_editor/unit_editor.py --web --port 8765 --units-dir ./units
+Double-cliquez simplement sur `EscarmoucheUnitEditor.exe` (ouvre automatiquement votre navigateur sur `http://127.0.0.1:8765` et édite directement le dossier `units/` du jeu), ou en ligne de commande :
+```powershell
+.\EscarmoucheUnitEditor.exe --port 8765 --units-dir .\units
 ```
 
 ### Configuration du serveur MCP (JSON-RPC 2.0 sur stdio)
@@ -120,13 +123,20 @@ python3 tools/unit_editor/unit_editor.py --web --port 8765 --units-dir ./units
 {
   "mcpServers": {
     "escarmouche-units": {
-      "command": "python3",
-      "args": ["tools/unit_editor/unit_editor.py", "--mcp", "--units-dir", "./units"]
+      "command": "C:\\chemin\\vers\\EscarmoucheUnitEditor.exe",
+      "args": ["--mcp", "--units-dir", "C:\\chemin\\vers\\units"]
     }
   }
 }
 ```
 Outils MCP exposés : `get_format_spec`, `list_units`, `get_unit`, `create_unit`, `update_unit`, `delete_unit`, `validate_unit`, `unlock_magic`, `list_magic_powers`, `create_magic_power`, `export_to_game`.
 
+### Commandes CLI
+```powershell
+.\EscarmoucheUnitEditor.exe list
+.\EscarmoucheUnitEditor.exe validate .\units\mon_unite.json
+.\EscarmoucheUnitEditor.exe export C:\Jeux\Escarmouche\units
+```
+
 ### Import dans le jeu
-Copiez les fichiers `.json` dans le sous-répertoire `units/` du jeu (ou utilisez le bouton **Importer JSON** dans l'**Atelier d'unités** du menu principal).
+Copiez les fichiers `.json` dans le sous-répertoire `units/` du jeu (ou utilisez le bouton **Importer JSON** dans le **Créateur d'unités** du menu principal). Si `EscarmoucheUnitEditor.exe` est lancé depuis le dossier du jeu, il écrit directement dans `units/`.
