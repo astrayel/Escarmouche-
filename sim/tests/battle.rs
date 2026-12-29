@@ -180,6 +180,7 @@ fn walled(rows: u8) -> World { let mut m = flat(); for i in 0..63 { sim::edit::P
     m.objs.push(Obj { k: o::BRIDGE, x: 6400, y: 6400, rot: 0, v: 7, w: 0 });
     let mut s = setup(2, 1, 0, 0, 7); s.fog = false; s.res = [9000, 9000];
     let mut w = World::new(s, m);
+    for u in &mut w.units { if u.owner == 1 { u.mute = true; } }
     assert!(w.has_water());
     // Un bateau passe sous un pont permanent mais ne sort pas de l'eau
     assert!(w.nav.reachable(4, 64 * M, 30 * M, 64 * M, 95 * M, 1));
@@ -227,5 +228,34 @@ fn walled(rows: u8) -> World { let mut m = flat(); for i in 0..63 { sim::edit::P
             _ => {}
         }
     }
+}
+#[test] fn equilibre_formations_et_magie() {
+    let r = rules();
+    let rifle = &r.units[k::RIFLE as usize];
+    let sniper = &r.units[k::SNIPER as usize];
+    assert!(sniper.w[0].dmg >= rifle.hp, "sniper oneshot un fantassin ({} < {})", sniper.w[0].dmg, rifle.hp);
+    assert!(sim::magic::MAGIC_POWERS.len() >= 50, "au moins 50 pouvoirs magiques");
+    // Formations distinctes : ligne plus large que colonne, carré équilibré, coin en V
+    let mut w = arena();
+    let sq = w.squad(k::RIFLE, 0, 30 * M, 60 * M, 0);
+    let spread = |w: &mut World, form: u8| -> (i64, i64) {
+        w.order(&sq, Ok_::Move, 80 * M, 60 * M, 0, false, form, None);
+        let xs: Vec<i64> = sq.iter().filter_map(|&id| w.get(id).and_then(|u| u.q.first()).map(|o| o.x as i64)).collect();
+        let ys: Vec<i64> = sq.iter().filter_map(|&id| w.get(id).and_then(|u| u.q.first()).map(|o| o.y as i64)).collect();
+        (xs.iter().max().unwrap() - xs.iter().min().unwrap(), ys.iter().max().unwrap() - ys.iter().min().unwrap())
+    };
+    let (dx_line, dy_line) = spread(&mut w, 1);
+    let (dx_col, dy_col) = spread(&mut w, 2);
+    let (dx_wedge, dy_wedge) = spread(&mut w, 3);
+    assert!(dy_line > dy_col, "ligne plus large que colonne (dy_line={dy_line}, dy_col={dy_col})");
+    assert!(dx_col > dx_line, "colonne plus profonde que ligne (dx_col={dx_col}, dx_line={dx_line})");
+    assert!(dx_wedge > 0 && dy_wedge > 0, "formation en coin étalée en X et Y");
+    // Format ouvert d'unité personnalisée + pouvoir magique
+    let js_ok = r#"{"format":"escarmouche-unit-v1","id":"test_mage","name":{"fr":"Mage","en":"Mage"},"weapon1":"rifle_std","weapon2":"frag_grenade","stats":{"hp":260,"speed":320},"magic":{"id":"fireball"}}"#;
+    let u_ok = sim::rules::parse_custom_unit(js_ok).expect("parse escarmouche-unit-v1");
+    assert_eq!(u_ok.magic, "fireball");
+    assert_eq!(u_ok.hp, 260);
+    assert_eq!(u_ok.w.len(), 2);
+    assert_eq!(sim::magic::SECRET_CODE, "ARCANA1914");
 }
 

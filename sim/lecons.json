@@ -160,8 +160,8 @@
  {"title":["La charge", "The charge"],"map":["house 44 78 0 4 2"],"units":["a hmg 50 62"],"steps":[
   {"text": ["Seule, elle cloue mais tue peu : une charge au sabre l'emporterait. Occupez la maison, hors d'atteinte des lames.", "Alone it pins but kills little: a sabre charge would overrun it. Garrison the house, out of reach of the blades."], "ok": "in a", "go": "garrison a 44 78", "add": ["B sabre 122 64 n=3 hp=1 move=50,66"]},
   {"text": ["Tirez des fenêtres.", "Fire from the windows."], "ok": "gone B"}]},
- {"title":["Plus loin que vous", "Beyond your reach"],"map":["house 44 76 0 5 2"],"units":["a hmg 52 66", "c cav_sabre 30 84"],"steps":[
-  {"text": ["Un tireur d'élite porte à {sniper.range} m, vous à {range} m. Inutile d'insister : passez derrière la maison.", "A sniper reaches {sniper.range} m, you {range} m. No point insisting: get behind the house."], "ok": "at a 40 88 6", "go": "move a 40 88", "add": ["B sniper 122 40 hp=60"]},
+ {"title":["Plus loin que vous", "Beyond your reach"],"map":["house 44 76 0 5 2"],"units":["a hmg 48 70", "c cav_sabre 30 84"],"steps":[
+  {"text": ["Un tireur d'élite porte à {sniper.range} m, vous à {range} m. Inutile d'insister : passez derrière la maison.", "A sniper reaches {sniper.range} m, you {range} m. No point insisting: get behind the house."], "ok": "at a 40 88 6", "go": "move a 40 88", "add": ["B sniper 124 34 n=1 hp=60"]},
   {"text": ["Envoyez la cavalerie le déloger.", "Send the cavalry to flush them out."], "ok": "gone B", "go": "amove c 120 42", "mark": [120, 42]}]}],
  "plus":[["Portée {range} m, la plus longue des mitrailleuses ; cloue la cible et ses voisins", "Range {range} m, the longest of the machine guns; pins the target and its neighbours"], ["Perforation {pen} : camions, side-cars, automitrailleuses", "Penetration {pen}: trucks, sidecars, armoured cars"], ["Vise aussi les avions ; peut occuper une maison", "Also engages aircraft; can garrison a house"]],
  "minus":[["Tue lentement : à associer à d'autres tireurs", "Kills slowly: pair it with other shooters"], ["{setup} s sans tirer après chaque déplacement, {speed} m/s", "{setup} s without firing after every move, {speed} m/s"], ["Charges au sabre, tireurs d'élite, chars", "Sabre charges, snipers, tanks"]]},
@@ -178,8 +178,8 @@
  {"title":["Commander", "Command"],"map":["wood 60 84 5"],"units":["a officer 22 64", "b rifle 52 64 mor=25"],"steps":[
   {"text": ["Escouade démoralisée, prête à fuir. Amenez l'officier à moins de {aura} m : le moral remonte trois fois plus vite.", "A demoralised squad, about to rout. Bring the officer within {aura} m: morale recovers three times faster."], "ok": "at a 46 64 8 & mor b 70", "go": "move a 46 64"},
   {"text": ["Près de lui, les hommes tirent mieux et plus vite, et une perte entame deux fois moins le moral. Tenez.", "Near him, men shoot better and faster, and a loss hurts morale half as much. Hold."], "ok": "gone B", "add": ["B rifle 112 64 n=5 hp=8 move=70,64"]}]},
- {"title":["Une cible de choix", "A prime target"],"map":["house 48 64 0 4 2"],"units":["a officer 59 64"],"steps":[
-  {"text": ["Les tireurs d'élite le visent en priorité, et sa mort ébranle toute la troupe. Mettez-le à l'abri dans la maison.", "Snipers pick him first, and his death shakes the whole force. Get him under cover in the house."], "ok": "in a", "go": "garrison a 48 64", "add": ["B sniper 122 64"]}]}],
+ {"title":["Une cible de choix", "A prime target"],"map":["house 22 64 0 4 2"],"units":["a officer 28 64"],"steps":[
+  {"text": ["Les tireurs d'élite le visent en priorité, et sa mort ébranle toute la troupe. Mettez-le à l'abri dans la maison.", "Snipers pick him first, and his death shakes the whole force. Get him under cover in the house."], "ok": "in a", "go": "garrison a 22 64", "add": ["B sniper 124 64 n=1"]}]}],
  "plus":[["À moins de {aura} m : précision, cadence, vitesse et moral en hausse", "Within {aura} m: better accuracy, rate of fire, speed and morale"], ["Vision {sight} m, repère mieux les ennemis camouflés", "Sight {sight} m, better at spotting camouflaged enemies"]],
  "minus":[["Seul et peu armé ({range} m)", "Alone and lightly armed ({range} m)"], ["Sa mort retire 12 points de moral alentour", "His death costs nearby troops 12 morale"]]},
 {"unit":"medic","parts":[

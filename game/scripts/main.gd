@@ -4,9 +4,10 @@ var core: Object = ClassDB.instantiate("Core")
 var screen: Node
 var maj := Maj.new()
 func _ready() -> void:
-	randomize(); await get_tree().process_frame; await Icons.make(self)
+	randomize(); await get_tree().process_frame; Rules.reload(); await Icons.make(self)
 	if Bench.wanted(): add_child(Bench.new(self)); return
 	menu(); add_child(maj)
+func reload_units() -> void: Rules.reload(); await Icons.make(self)
 func swap(n: Node) -> void:
 	if screen: remove_child(screen); screen.queue_free()
 	screen = n; add_child(n)

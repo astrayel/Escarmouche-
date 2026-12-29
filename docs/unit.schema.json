@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/astrayel/Escarmouche-/docs/unit.schema.json",
+  "title": "Escarmouche Custom Unit (escarmouche-unit-v1)",
+  "type": "object",
+  "required": ["id", "weapon1"],
+  "properties": {
+    "format": { "type": "string", "const": "escarmouche-unit-v1" },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$" },
+    "name": {
+      "type": "object",
+      "properties": { "fr": { "type": "string" }, "en": { "type": "string" } }
+    },
+    "description": {
+      "type": "object",
+      "properties": { "fr": { "type": "string" }, "en": { "type": "string" } }
+    },
+    "at": { "type": "string", "enum": ["hq", "barracks", "stable", "factory", "shipyard", "airfield"], "default": "barracks" },
+    "squad": { "type": "integer", "minimum": 1, "maximum": 12, "default": 6 },
+    "cost": {
+      "type": "array",
+      "items": { "type": "integer", "minimum": 0 },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "[supply, fuel]"
+    },
+    "time": { "type": "integer", "minimum": 40, "maximum": 1200, "default": 180 },
+    "appearance": {
+      "type": "object",
+      "properties": {
+        "costume": { "type": "string", "enum": ["rifle", "sabre", "smg", "lmg", "sniper", "grenadier", "sapper", "flamer", "officer", "medic", "cav_sabre", "cav_rifle"] },
+        "helmet": { "type": "string", "enum": ["adrian", "stahlhelm"], "default": "adrian" },
+        "tint": { "type": "string", "pattern": "^(#?[0-9a-fA-F]{6})?$" },
+        "scale": { "type": "number", "minimum": 0.75, "maximum": 1.4, "default": 1.0 }
+      }
+    },
+    "stats": {
+      "type": "object",
+      "properties": {
+        "hp": { "type": "integer", "minimum": 40, "maximum": 5000, "default": 220 },
+        "armor": { "type": "integer", "minimum": 0, "maximum": 120, "default": 0 },
+        "speed": { "type": "integer", "minimum": 100, "maximum": 1200, "default": 290 },
+        "sight": { "type": "integer", "minimum": 25, "maximum": 140, "default": 55 },
+        "aura": { "type": "integer", "minimum": 0, "maximum": 4000, "default": 0 },
+        "heal": { "type": "integer", "minimum": 0, "maximum": 30, "default": 0 },
+        "mines": { "type": "integer", "minimum": 0, "maximum": 12, "default": 0 },
+        "smoke": { "type": "integer", "minimum": 0, "maximum": 6, "default": 0 },
+        "aa": { "type": "integer", "minimum": 0, "maximum": 60, "default": 0 },
+        "aa_range": { "type": "integer", "minimum": 0, "maximum": 12000, "default": 0 }
+      }
+    },
+    "weapon1": {
+      "oneOf": [
+        { "type": "string", "enum": ["rifle_std", "carbine", "sniper_rifle", "at_rifle", "sabre", "bayonet", "trench_spade", "assault_axe", "revolver", "semi_pistol", "smg_std", "frag_grenade", "at_grenade", "dynamite", "lmg_std", "flamer_std"] },
+        { "type": "object" }
+      ]
+    },
+    "weapon2": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "enum": ["", "none", "rifle_std", "carbine", "sniper_rifle", "at_rifle", "sabre", "bayonet", "trench_spade", "assault_axe", "revolver", "semi_pistol", "smg_std", "frag_grenade", "at_grenade", "dynamite", "lmg_std", "flamer_std"] },
+        { "type": "object" }
+      ]
+    },
+    "magic": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": { "type": "string" },
+            "cooldown": { "type": "integer", "minimum": 40, "maximum": 1200 },
+            "power": { "type": "integer", "minimum": 10, "maximum": 1000 }
+          }
+        }
+      ]
+    }
+  }
+}

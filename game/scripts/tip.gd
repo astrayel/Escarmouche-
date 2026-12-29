@@ -13,7 +13,7 @@ class Btn extends Button:
 	func _make_custom_tooltip(ref: String) -> Object: return Tip.of(ref)
 
 static func t(k: String) -> String: return TranslationServer.translate(k)
-static func title(ref: String) -> String: var k := ref.get_slice("|", 0); return t("U_" + Rules.units[int(k.trim_prefix("unit:"))].id if k.begins_with("unit:") else k).get_slice("\n", 0)
+static func title(ref: String) -> String: var k := ref.get_slice("|", 0); return (Rules.unit_name(Rules.units[int(k.trim_prefix("unit:"))]) if k.begins_with("unit:") else t(k)).get_slice("\n", 0)
 static func cat(u: Dictionary) -> String: return "support" if u.id in ["officer", "medic"] else ("gun" if u.get("crew", 0) > 0 else u["class"])
 static func pill(k: String, c: Color) -> Array: return [t(k), c]
 ## Fiche d'une référence : « unit:rang » ou clé de texte « titre\ndétail », suivie de « |touche ».
@@ -24,7 +24,9 @@ static func of(ref: String) -> Control:
 	return card({"title": title(k), "col": c, "pills": key, "lines": [[d.get_slice("\n", 1 if "\n" in d else 0), App.INK]]})
 static func unit(k: int, key := []) -> Control:
 	var u: Dictionary = Rules.units[k]; var c := cat(u)
-	return card({"pic": Icons.tex.get(k), "title": t("U_" + u.id), "col": App.GOLD, "pills": [pill("CAT_" + c, Color(CAT[c]))] + key, "lines": [[t("UD_" + u.id), App.INK], [t("TIP_UNIT") % [int(u.squad), int(u.hp), int(u.armor), u.speed / 100.], App.DIM]] + arms(u)})
+	var ls := [[Rules.unit_desc(u), App.INK], [t("TIP_UNIT") % [int(u.squad), int(u.hp), int(u.armor), u.speed / 100.], App.DIM]] + arms(u)
+	if u.get("magic", "") != "": ls.append(["✦ " + str(u.magic), Color("c77dff")])
+	return card({"pic": Icons.tex.get(k), "title": Rules.unit_name(u), "col": App.GOLD, "pills": [pill("CAT_" + c, Color(CAT[c]))] + key, "lines": ls})
 static func arms(u: Dictionary) -> Array: return u.w.map(func(w): return [t("W_" + w.k) + " : " + t("TIP_WEAPON") % [int(w.dmg), int(w.pen), w.range / 100.], Color("e8c98a")])
 
 ## Mise en page commune : vignette, titre, étiquettes, jauge, lignes [texte, couleur].
@@ -92,7 +94,16 @@ static func _building(g: Game, p: Dictionary, d: Dictionary) -> Dictionary:
 static func _ground(g: Game, p: Dictionary, d: Dictionary) -> Dictionary:
 	var o := func(n: String, x := "", c := App.DIM) -> Dictionary: return {"title": n, "col": Color(CAT.ground), "pills": [pill("CAT_ground", Color(CAT.ground))], "lines": [[x, c]] if x else []}
 	for z in g.hud.zones:
-		if Vector2(z[1] - p.x, z[2] - p.z).length() < 4.: var s := _side(g, int(z[4])); var k := int(z[0]); return {"title": t("ED_ZONE%d" % k), "col": s[1], "pills": [pill("CAT_zone", Color(CAT.zone)), s], "lines": ([[t("H_ZONE%d" % k), GOOD]] if k else []) + [[t("H_ZONE"), App.DIM]]}
+		if Vector2(z[1] - p.x, z[2] - p.z).length() < 4.5:
+			var s := _side(g, int(z[4])); var k := int(z[0]); var prog := int(z[5])
+			var ls := ([[t("H_ZONE%d" % k), GOOD]] if k else []) + [[t("H_ZONE_PROG") % prog, App.GOLD if prog < 100 else s[1]], [t("H_ZONE"), App.DIM]]
+			return {"title": t("ED_ZONE%d" % k), "col": s[1], "pills": [pill("CAT_zone", Color(CAT.zone)), s], "lines": ls}
+	for fl in g.hud.get("ctf_flags", []):
+		if Vector2(fl[1] - p.x, fl[2] - p.z).length() < 4.5:
+			var mine_f: bool = int(fl[0]) == int(g.hud.team)
+			var col := SIDE[0] if mine_f else SIDE[2]
+			var st := t("H_CTF_CARRIED") if fl[5] else t("H_CTF_BASE")
+			return {"title": t("H_CTF_FLAG"), "col": col, "pills": [pill("CAT_zone", Color(CAT.zone)), [t("S_OWN" if mine_f else "S_FOE"), col]], "lines": [[st, App.GOLD], [t("H_CTF_DESC"), App.DIM]]}
 	if d.get("spans") != null: return o.call(t("ED_BRIDGE"), t("H_BRIDGE") % d.spans, GOOD if d.spans[0] == d.spans[1] else WARN)
 	if d.get("wet", 0) > 0: return o.call(t("ED_FORD"), t("H_FORD"), WARN) if d.wet == 1 else o.call(t("ED_DEEP"), t("H_DEEP"), WARN)
 	if d.get("prop") != null and int(d.prop) in PROPS: var k: String = PROPS[int(d.prop)]; return o.call(t("ED_" + k), t("H_" + k if k in ["WIRE", "HEDGEHOG"] else "H_SHELTER"), WARN if k in ["WIRE", "HEDGEHOG"] else GOOD)

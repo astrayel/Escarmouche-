@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Installe les prérequis manquants sous Windows, compile Escarmouche et génère maj.json / maj.cfg.
 .EXAMPLE
@@ -44,7 +44,7 @@ function Add-UserPath([string]$Dir) {
 
 function Ensure-Winget {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        throw "winget est introuvable. Installez « App Installer » depuis le Microsoft Store ou installez les prérequis manuellement."
+        throw "winget est introuvable. Installez 'App Installer' depuis le Microsoft Store ou installez les prérequis manuellement."
     }
 }
 
@@ -290,7 +290,7 @@ try {
         }
     }
 
-    Step "Terminé — version $ver (build $rang)"
+    Step "Terminé - version $ver (build $rang)"
     Get-ChildItem $outDir -File | Format-Table Name, @{N="Taille (Mo)";E={[math]::Round($_.Length / 1MB, 2)}} -AutoSize
 } finally {
     Pop-Location

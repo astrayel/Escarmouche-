@@ -36,13 +36,13 @@ func _page(title: String, wd := 0, left := false) -> VBoxContainer:
 func home() -> void:
 	core.quit(); var v := _page("GAME_TITLE", 330, true); v.add_child(App.text("SUBTITLE", 14, App.DIM))
 	if msg: var l := App.text(msg, 15, Color("ff8a5a")); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(l); msg = ""
-	for b in [["TUTORIAL", drills], ["SKIRMISH", _skirmish], ["LAN", _lan], ["LOAD", _saves], ["REPLAYS", _replays], ["EDITOR", _editor], ["OPTIONS", _sub.bind(Options)], ["HELP", _sub.bind(Help)], ["QUIT", func(): get_tree().quit()]]: v.add_child(App.button(b[0], b[1]))
+	for b in [["TUTORIAL", drills], ["SKIRMISH", _skirmish], ["LAN", _lan], ["LOAD", _saves], ["REPLAYS", _replays], ["EDITOR", _editor], ["UNIT_CREATOR", _sub.bind(UnitEditor)], ["OPTIONS", _sub.bind(Options)], ["HELP", _sub.bind(Help)], ["QUIT", func(): get_tree().quit()]]: v.add_child(App.button(b[0], b[1]))
 	v.add_child(main.maj.button()); v.add_child(App.text("v" + ProjectSettings.get_setting("application/config/version"), 12, App.DIM))
 ## Entraînement : bataille guidée, puis une leçon par unité.
 func drills() -> void:
 	var v := _page("TUTORIAL", 890); v.add_child(App.button("TUTO_BASE", main.tutorial)); v.add_child(App.text("TUTO_UNITS", 15, App.DIM)); var all := HFlowContainer.new(); all.add_theme_constant_override("h_separation", 24); all.add_theme_constant_override("v_separation", 12); v.add_child(all)
 	for c: String in Tip.CAT:
-		var l := range(Rules.units.size()).filter(func(k): return Tip.cat(Rules.units[k]) == c); if l.is_empty(): continue
+		var l := range(Rules.units.size()).filter(func(k): return not Rules.units[k].get("custom", false) and Tip.cat(Rules.units[k]) == c); if l.is_empty(): continue
 		var g := VBoxContainer.new(); all.add_child(g); g.add_child(App.text("CAT_" + c, 16, Color(Tip.CAT[c]), true)); var r := HBoxContainer.new(); r.add_theme_constant_override("separation", 2); g.add_child(r)
 		for k: int in l: var b := VBoxContainer.new(); r.add_child(b); var i := Game._pic(k, "✓" if Rules.units[k].id in App.opt.learnt else "", 0., 72, main.drill.bind(k)); i.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; b.add_child(i); var n := App.text("U_" + Rules.units[k].id, 12); n.custom_minimum_size.x = 94; n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; b.add_child(n)
 	v.add_child(App.button("BACK", home))
@@ -79,7 +79,13 @@ func _fill_lobby(left: VBoxContainer, right: VBoxContainer) -> void:
 			else: s[key] = x; core.mine(int(s.team), int(s.color), int(s.army), s.ready)
 		var cb := OptionButton.new(); for c in 8: var im := Image.create(28, 18, false, Image.FORMAT_RGB8); im.fill(colors[c]); cb.add_icon_item(ImageTexture.create_from_image(im), "")
 		cb.selected = int(s.color); cb.item_selected.connect(func(x): put.call("color", x)); cb.disabled = not can; r.add_child(cb); var tm := App.choice(range(8).map(func(x): return tr("TEAM") + " %d" % (x + 1)), int(s.team), func(x): put.call("team", x)); tm.disabled = not can; r.add_child(tm)
-		if fixed: var a := App.choice(range(Rules.RECRUIT + 1).map(func(x): return "ARMY_%d" % x), int(s.army), func(x): put.call("army", x)); a.disabled = not can; a.tooltip_text = "ARMY_TIP"; r.add_child(a)
+		if fixed:
+			var hrec: bool = int(l.slots[0].army) == Rules.RECRUIT
+			var a := App.choice(range(Rules.RECRUIT + 1).map(func(x): return "ARMY_%d" % x), int(s.army), func(x): put.call("army", x))
+			if i > 0:
+				if hrec: a.disabled = true
+				else: a.set_item_disabled(Rules.RECRUIT, true)
+			a.disabled = a.disabled or not can; a.tooltip_text = "ARMY_TIP"; r.add_child(a)
 		if k == 2: var a := App.choice(range(10).map(func(x): return tr("LEVEL") + " %d" % (x + 1)), int(s.level) - 1, func(x): put.call("level", x + 1)); a.disabled = not edit; a.tooltip_text = "LEVEL_TIP"; r.add_child(a)
 		if k == 3 and host and not mineq: r.add_child(App.button("KICK", func(): core.kick(i)))
 		if mineq and not host: r.add_child(App.button("READY" if not s.ready else "NOT_READY", func(): core.mine(int(s.team), int(s.color), int(s.army), not s.ready)))

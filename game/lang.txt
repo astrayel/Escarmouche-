@@ -685,3 +685,52 @@ HUD_WAVE|Vague %d/%d|Wave %d/%d
 CTF_SCORED_OWN|Drapeau capturé !|Flag captured!
 CTF_SCORED_FOE|L'ennemi a capturé notre drapeau !|The enemy captured our flag!
 WAVE_CLEAR|Vague repoussée !|Wave repelled!
+FORM_0|Carré|Square
+FORM_1|Ligne|Line
+FORM_2|Colonne|Column
+FORM_3|En coin|Wedge
+FORM_SET|Formation : %s|Formation: %s
+H_ZONE_PROG|Contrôle : %d %%|Control: %d%%
+H_CTF_FLAG|Drapeau de capture|Capture flag
+H_CTF_CARRIED|Actuellement porté par une unité|Currently carried by a unit
+H_CTF_BASE|Au sol / au camp|On the ground / at base
+H_CTF_DESC|En mode Capture de drapeau, saisissez le drapeau ennemi et ramenez-le à votre camp (3 points pour gagner).|In Capture the Flag mode, seize the enemy flag and return it to your base (3 points to win).
+O_magic|Pouvoir magique\nDéclenche le pouvoir magique de l'unité sélectionnée (s'active aussi automatiquement au combat).|Magic power\nTriggers the selected unit's magic power (also activates automatically in combat).
+UNIT_CREATOR|Atelier d'unités|Unit Workshop
+UC_NEW|Nouvelle unité|New unit
+UC_SAVE|Enregistrer dans units/|Save to units/
+UC_IMPORT|Importer JSON|Import JSON
+UC_DELETE|Supprimer|Delete
+UC_NAME_FR|Nom (FR)|Name (FR)
+UC_NAME_EN|Nom (EN)|Name (EN)
+UC_DESC_FR|Description (FR)|Description (FR)
+UC_DESC_EN|Description (EN)|Description (EN)
+UC_COSTUME|Costume|Costume
+UC_HELMET|Casque|Helmet
+UC_TINT|Teinte uniforme|Uniform tint
+UC_SCALE|Taille|Scale
+UC_W1|Arme 1|Weapon 1
+UC_W2|Arme 2|Weapon 2
+UC_NONE|Aucune|None
+UC_AT|Bâtiment|Building
+UC_SQUAD|Effectif|Squad size
+UC_HP|Points de vie|Hit points
+UC_ARMOR|Armure|Armour
+UC_SPEED|Vitesse|Speed
+UC_SIGHT|Vue|Sight
+UC_AURA|Aura officier (m)|Officer aura (m)
+UC_HEAL|Soin / réparation|Heal / repair
+UC_MINES|Mines|Mines
+UC_SMOKE|Fumigènes|Smoke rounds
+UC_COST_S|Coût vivres|Supply cost
+UC_COST_F|Coût carburant|Fuel cost
+UC_SECRET|Code secret|Secret code
+UC_SECRET_PH|Entrer un code…|Enter code…
+UC_MAGIC_UNLOCKED|Arcanes débloquées ! 54 pouvoirs disponibles.|Arcana unlocked! 54 powers available.
+UC_MAGIC_SCHOOL|École|School
+UC_MAGIC_POWER|Pouvoir magique|Magic power
+UC_SAVED|Unité enregistrée et chargée : %s|Unit saved and loaded: %s
+UC_IMPORTED|Unité importée : %s|Unit imported: %s
+UC_DELETED|Unité supprimée|Unit deleted
+UC_FOLDER|Ouvrir units/|Open units/
+

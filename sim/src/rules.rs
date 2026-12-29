@@ -1,7 +1,7 @@
-//! Règles chargées depuis rules.json, seule source pour les valeurs d'équilibrage.
-use serde::Deserialize;
-use std::sync::OnceLock;
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+//! Règles chargées depuis rules.json + unités personnalisées (format ouvert escarmouche-unit-v1).
+use serde::{Deserialize, Serialize};
+use std::sync::{OnceLock, RwLock};
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Class { Foot, Horse, Wheel, Track, Gun, Boat, Air }
 impl Class {
@@ -13,22 +13,35 @@ impl Class {
     pub fn air(self) -> bool { self == Class::Air }
     pub fn craft(self) -> bool { matches!(self, Class::Boat | Class::Air) }
 }
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Wk { Sabre, Rifle, Smg, Lmg, Sniper, Grenade, Cannon, Mortar, Flame, Hmg }
-#[derive(Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Weapon { pub k: Wk, pub range: i32, #[serde(default)] pub min: i32, pub dmg: i32, pub pen: i32, pub reload: u16, pub acc: i32, #[serde(default)] pub supp: i32, #[serde(default)] pub splash: i32, #[serde(default)] pub arc: bool, #[serde(default)] pub mag: u16, #[serde(default)] pub magreload: u16 }
 impl Weapon { /* unités par tic */ pub fn shell_speed(&self) -> i32 { match self.k { Wk::Grenade => 700, Wk::Mortar => 1700, _ => 3500 } } }
-#[derive(Deserialize, Clone)]
-pub struct UnitDef { pub id: String, pub class: Class, pub hp: i32, pub armor: i32, pub speed: i32, pub radius: i32, pub sight: i32, pub squad: i32, pub cost: [i32; 2], pub time: i32, pub at: String, pub w: Vec<Weapon>, #[serde(default)] pub mines: u8, #[serde(default)] pub cargo: u8, #[serde(default)] pub turret: bool, /* tics d'immobilité avant de tirer */ #[serde(default)] pub setup: u16, #[serde(default)] pub crew: u8, /* rayon de commandement, cm */ #[serde(default)] pub aura: i32, #[serde(default)] pub heal: i32, /* fumigènes : nombre, portée en cm */ #[serde(default)] pub smoke: u8, #[serde(default)] pub smoke_range: i32, /* dégâts et portée contre avion */ #[serde(default)] pub aa: i32, #[serde(default)] pub aa_range: i32 }
-#[derive(Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct UnitDef {
+    pub id: String, pub class: Class, pub hp: i32, pub armor: i32, pub speed: i32, pub radius: i32, pub sight: i32, pub squad: i32, pub cost: [i32; 2], pub time: i32, pub at: String, pub w: Vec<Weapon>,
+    #[serde(default)] pub mines: u8, #[serde(default)] pub cargo: u8, #[serde(default)] pub turret: bool,
+    /* tics d'immobilité avant de tirer */ #[serde(default)] pub setup: u16, #[serde(default)] pub crew: u8,
+    /* rayon de commandement, cm */ #[serde(default)] pub aura: i32, #[serde(default)] pub heal: i32,
+    /* fumigènes : nombre, portée en cm */ #[serde(default)] pub smoke: u8, #[serde(default)] pub smoke_range: i32,
+    /* dégâts et portée contre avion */ #[serde(default)] pub aa: i32, #[serde(default)] pub aa_range: i32,
+    // champs optionnels pour les unités personnalisées (units/*.json)
+    #[serde(default)] pub costume: String, #[serde(default)] pub helmet: u8, #[serde(default)] pub tint: String,
+    #[serde(default)] pub scale: f32, #[serde(default)] pub name_fr: String, #[serde(default)] pub name_en: String,
+    #[serde(default)] pub desc_fr: String, #[serde(default)] pub desc_en: String,
+    #[serde(default)] pub magic: String, #[serde(default)] pub magic_cd: u16, #[serde(default)] pub magic_power: i32,
+    #[serde(default)] pub custom: bool,
+}
+#[derive(Serialize, Deserialize, Clone)]
 pub struct BuildDef { pub id: String, #[serde(default)] pub shape: u8, pub len: u8, pub floors: u8, pub skin: u8, pub roof: u8, pub cost: [i32; 2], pub time: i32, pub pop: i32 }
-#[derive(Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct DefDef { pub id: String, pub cost: [i32; 2] }
-#[derive(Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Air { pub cost: [i32; 2], pub cooldown: u32, pub delay: u32, pub fixed_count: i32 }
 /// Un niveau d'IA : seule sa conduite change, jamais ses moyens.
-#[derive(Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Skill {
     /* tics entre deux décisions */ pub period: u32, /* escouades oubliées, sur 10 */ #[serde(default)] pub lazy: u32, /* zones visées à la fois */ pub zones: usize, /* modèles d'armée recrutés, rangs dans ARMIES */ pub armies: Vec<u8>,
     /* un assaut engage 1/split de l'armée fixe, ou `need` unités en mode ressources */ pub split: usize, pub need: usize, /* s entre deux assauts, puis assaut sans masse critique */ pub wait: u32, pub rest: u32,
@@ -36,10 +49,158 @@ pub struct Skill {
     /* mines, pièges, travées réparées */ #[serde(default)] pub tactics: bool, /* escouades retranchées à chaque décision */ #[serde(default)] pub dig: usize, /* valeur que doit détruire une frappe aérienne, 0 : jamais */ #[serde(default)] pub raid: i32, /* valeur du groupe visé par l'artillerie, 0 : la cible la plus proche */ #[serde(default)] pub barrage: i32,
     /* canons et mortiers à 80 m de l'objectif */ #[serde(default)] pub siege: bool, /* antichars et chars : cible la plus rentable */ #[serde(default)] pub hunt: bool, #[serde(default)] pub flank: bool, #[serde(default)] pub smoke: bool,
 }
-#[derive(Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Rules { pub units: Vec<UnitDef>, pub buildings: Vec<BuildDef>, pub defenses: Vec<DefDef>, pub airstrike: Air, pub ai: Vec<Skill> }
 pub const JSON: &str = include_str!("../rules.json");
-pub fn rules() -> &'static Rules { static R: OnceLock<Rules> = OnceLock::new(); R.get_or_init(|| serde_json::from_str(JSON).expect("rules.json")) }
+fn base_rules() -> Rules { serde_json::from_str(JSON).expect("rules.json") }
+fn store() -> &'static RwLock<&'static Rules> {
+    static R: OnceLock<RwLock<&'static Rules>> = OnceLock::new();
+    R.get_or_init(|| RwLock::new(Box::leak(Box::new(base_rules()))))
+}
+pub fn rules() -> &'static Rules { *store().read().unwrap() }
+pub fn rules_json() -> String { serde_json::to_string(rules()).unwrap_or_else(|_| JSON.to_string()) }
+/// Enregistre les unités personnalisées (à la suite des 30 unités officielles).
+pub fn set_custom_units(extra: Vec<UnitDef>) -> usize {
+    let mut r = base_rules();
+    let mut added = 0usize;
+    for mut u in extra {
+        if r.units.len() >= 220 { break; }
+        if u.id.is_empty() || r.units.iter().any(|e| e.id == u.id) { continue; }
+        u.custom = true;
+        r.units.push(u);
+        added += 1;
+    }
+    *store().write().unwrap() = Box::leak(Box::new(r));
+    added
+}
+
+/// Catalogue d'armes prédéfinies pour la création d'unités (les dégâts sont définis par l'arme).
+#[derive(Serialize, Clone)]
+pub struct WeaponPreset {
+    pub id: &'static str, pub cat: &'static str, pub fr: &'static str, pub en: &'static str, pub w: Weapon,
+}
+pub fn weapon_presets() -> Vec<WeaponPreset> {
+    vec![
+        // Fusils
+        WeaponPreset { id: "rifle_std", cat: "rifle", fr: "Fusil réglementaire", en: "Service rifle", w: Weapon { k: Wk::Rifle, range: 5000, min: 0, dmg: 58, pen: 12, reload: 70, acc: 14, supp: 12, splash: 0, arc: false, mag: 0, magreload: 0 } },
+        WeaponPreset { id: "carbine", cat: "rifle", fr: "Carabine légère", en: "Light carbine", w: Weapon { k: Wk::Rifle, range: 4000, min: 0, dmg: 50, pen: 10, reload: 56, acc: 15, supp: 10, splash: 0, arc: false, mag: 0, magreload: 0 } },
+        WeaponPreset { id: "sniper_rifle", cat: "rifle", fr: "Fusil de précision", en: "Sniper rifle", w: Weapon { k: Wk::Sniper, range: 9500, min: 0, dmg: 310, pen: 22, reload: 145, acc: 68, supp: 38, splash: 0, arc: false, mag: 0, magreload: 0 } },
+        WeaponPreset { id: "at_rifle", cat: "rifle", fr: "Fusil antichar", en: "Anti-tank rifle", w: Weapon { k: Wk::Sniper, range: 6500, min: 0, dmg: 185, pen: 75, reload: 150, acc: 52, supp: 24, splash: 0, arc: false, mag: 0, magreload: 0 } },
+        // Armes blanches
+        WeaponPreset { id: "sabre", cat: "melee", fr: "Sabre de cavalerie", en: "Cavalry sabre", w: Weapon { k: Wk::Sabre, range: 190, min: 0, dmg: 78, pen: 4, reload: 22, acc: 84, supp: 0, splash: 0, arc: false, mag: 0, magreload: 0 } },
+        WeaponPreset { id: "bayonet", cat: "melee", fr: "Baïonnette", en: "Bayonet", w: Weapon { k: Wk::Sabre, range: 170, min: 0, dmg: 65, pen: 3, reload: 20, acc: 82, supp: 0, splash: 0, arc: false, mag: 0, magreload: 0 } },
+        WeaponPreset { id: "trench_spade", cat: "melee", fr: "Pelle de tranchée", en: "Trench spade", w: Weapon { k: Wk::Sabre, range: 165, min: 0, dmg: 72, pen: 5, reload: 24, acc: 80, supp: 4, splash: 0, arc: false, mag: 0, magreload: 0 } },
+        WeaponPreset { id: "assault_axe", cat: "melee", fr: "Hache d'assaut", en: "Assault axe", w: Weapon { k: Wk::Sabre, range: 175, min: 0, dmg: 95, pen: 8, reload: 28, acc: 78, supp: 6, splash: 0, arc: false, mag: 0, magreload: 0 } },
+        // Pistolets & PM
+        WeaponPreset { id: "revolver", cat: "pistol", fr: "Revolver d'officier", en: "Officer revolver", w: Weapon { k: Wk::Smg, range: 2200, min: 0, dmg: 38, pen: 7, reload: 26, acc: 20, supp: 5, splash: 0, arc: false, mag: 6, magreload: 65 } },
+        WeaponPreset { id: "semi_pistol", cat: "pistol", fr: "Pistolet semi-auto", en: "Semi-auto pistol", w: Weapon { k: Wk::Smg, range: 2100, min: 0, dmg: 28, pen: 6, reload: 15, acc: 16, supp: 4, splash: 0, arc: false, mag: 8, magreload: 55 } },
+        WeaponPreset { id: "smg_std", cat: "pistol", fr: "Pistolet-mitrailleur", en: "Submachine gun", w: Weapon { k: Wk::Smg, range: 2800, min: 0, dmg: 22, pen: 6, reload: 6, acc: 10, supp: 6, splash: 0, arc: false, mag: 24, magreload: 70 } },
+        // Grenades & explosifs
+        WeaponPreset { id: "frag_grenade", cat: "explosive", fr: "Grenade à fragmentation", en: "Frag grenade", w: Weapon { k: Wk::Grenade, range: 3200, min: 500, dmg: 125, pen: 75, reload: 240, acc: 60, supp: 35, splash: 350, arc: true, mag: 0, magreload: 0 } },
+        WeaponPreset { id: "at_grenade", cat: "explosive", fr: "Grenade antichar", en: "Anti-tank grenade", w: Weapon { k: Wk::Grenade, range: 2400, min: 400, dmg: 180, pen: 120, reload: 280, acc: 62, supp: 30, splash: 220, arc: true, mag: 0, magreload: 0 } },
+        WeaponPreset { id: "dynamite", cat: "explosive", fr: "Bâton de dynamite", en: "Dynamite stick", w: Weapon { k: Wk::Grenade, range: 2200, min: 450, dmg: 210, pen: 95, reload: 300, acc: 55, supp: 45, splash: 420, arc: true, mag: 0, magreload: 0 } },
+        // Armes d'appui
+        WeaponPreset { id: "lmg_std", cat: "heavy", fr: "Fusil-mitrailleur", en: "Light machine gun", w: Weapon { k: Wk::Lmg, range: 5600, min: 0, dmg: 24, pen: 14, reload: 5, acc: 5, supp: 18, splash: 0, arc: false, mag: 40, magreload: 100 } },
+        WeaponPreset { id: "flamer_std", cat: "heavy", fr: "Lance-flammes", en: "Flamethrower", w: Weapon { k: Wk::Flame, range: 1700, min: 0, dmg: 16, pen: 40, reload: 5, acc: 75, supp: 24, splash: 0, arc: false, mag: 35, magreload: 90 } },
+    ]
+}
+pub fn weapon_catalog_json() -> String { serde_json::to_string(&weapon_presets()).unwrap_or_else(|_| "[]".into()) }
+
+/// Format ouvert JSON (`escarmouche-unit-v1`) lu depuis `units/*.json`.
+#[derive(Deserialize)]
+struct OpenUnit {
+    id: String,
+    #[serde(default)] name: OpenText,
+    #[serde(default)] description: OpenText,
+    #[serde(default)] class: Option<Class>,
+    #[serde(default = "def_at")] at: String,
+    #[serde(default = "def_squad")] squad: i32,
+    #[serde(default = "def_cost")] cost: [i32; 2],
+    #[serde(default = "def_time")] time: i32,
+    #[serde(default)] appearance: OpenAppear,
+    #[serde(default)] stats: OpenStats,
+    #[serde(default)] weapon1: Option<serde_json::Value>,
+    #[serde(default)] weapon2: Option<serde_json::Value>,
+    #[serde(default)] magic: Option<OpenMagic>,
+}
+#[derive(Deserialize, Default)]
+struct OpenText { #[serde(default)] fr: String, #[serde(default)] en: String }
+#[derive(Deserialize, Default)]
+struct OpenAppear { #[serde(default)] costume: String, #[serde(default)] helmet: String, #[serde(default)] tint: String, #[serde(default)] scale: f32 }
+#[derive(Deserialize, Default)]
+struct OpenStats {
+    #[serde(default)] hp: i32, #[serde(default)] armor: i32, #[serde(default)] speed: i32,
+    #[serde(default)] radius: i32, #[serde(default)] sight: i32,
+    #[serde(default)] aura: i32, #[serde(default)] heal: i32,
+    #[serde(default)] mines: u8, #[serde(default)] smoke: u8, #[serde(default)] smoke_range: i32,
+    #[serde(default)] aa: i32, #[serde(default)] aa_range: i32,
+}
+#[derive(Deserialize, Default)]
+struct OpenMagic { #[serde(default)] id: String, #[serde(default)] cooldown: u16, #[serde(default)] power: i32 }
+fn def_at() -> String { "barracks".into() }
+fn def_squad() -> i32 { 6 }
+fn def_cost() -> [i32; 2] { [90, 0] }
+fn def_time() -> i32 { 180 }
+
+fn resolve_weapon(v: &serde_json::Value) -> Option<Weapon> {
+    if let Some(id) = v.as_str() {
+        if id.is_empty() || id == "none" { return None; }
+        return weapon_presets().into_iter().find(|p| p.id == id).map(|p| p.w);
+    }
+    if let Some(id) = v.get("preset").and_then(|x| x.as_str()) {
+        if let Some(mut w) = weapon_presets().into_iter().find(|p| p.id == id).map(|p| p.w) {
+            if let Some(x) = v.get("range").and_then(|x| x.as_i64()) { w.range = x as i32; }
+            if let Some(x) = v.get("dmg").and_then(|x| x.as_i64()) { w.dmg = x as i32; }
+            if let Some(x) = v.get("pen").and_then(|x| x.as_i64()) { w.pen = x as i32; }
+            if let Some(x) = v.get("reload").and_then(|x| x.as_u64()) { w.reload = x as u16; }
+            if let Some(x) = v.get("acc").and_then(|x| x.as_i64()) { w.acc = x as i32; }
+            return Some(w);
+        }
+    }
+    serde_json::from_value::<Weapon>(v.clone()).ok()
+}
+
+pub fn parse_custom_unit(raw: &str) -> Result<UnitDef, String> {
+    let o: OpenUnit = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    let id: String = o.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
+    if id.is_empty() { return Err("id vide".into()); }
+    let costume = if o.appearance.costume.is_empty() { "rifle".to_string() } else { o.appearance.costume.clone() };
+    let class = o.class.unwrap_or(if costume.starts_with("cav_") { Class::Horse } else { Class::Foot });
+    let mut w = vec![];
+    if let Some(v) = &o.weapon1 { if let Some(wp) = resolve_weapon(v) { w.push(wp); } }
+    if let Some(v) = &o.weapon2 { if let Some(wp) = resolve_weapon(v) { w.push(wp); } }
+    if w.is_empty() { w.push(weapon_presets()[0].w.clone()); }
+    let (magic, magic_cd, magic_power) = match o.magic {
+        Some(m) if !m.id.is_empty() && crate::magic::magic_by_id(&m.id).is_some() => (m.id, m.cooldown, m.power),
+        _ => (String::new(), 0, 0),
+    };
+    Ok(UnitDef {
+        id: id.clone(), class,
+        hp: if o.stats.hp > 0 { o.stats.hp.clamp(40, 5000) } else { 220 },
+        armor: o.stats.armor.clamp(0, 120),
+        speed: if o.stats.speed > 0 { o.stats.speed.clamp(100, 1200) } else if class == Class::Horse { 800 } else { 290 },
+        radius: if o.stats.radius > 0 { o.stats.radius.clamp(24, 150) } else if class == Class::Horse { 75 } else { 32 },
+        sight: if o.stats.sight > 0 { o.stats.sight.clamp(25, 140) } else { 55 },
+        squad: o.squad.clamp(1, 12),
+        cost: [o.cost[0].clamp(10, 2000), o.cost[1].clamp(0, 1000)],
+        time: o.time.clamp(40, 1200),
+        at: if matches!(o.at.as_str(), "hq" | "barracks" | "stable" | "factory" | "shipyard" | "airfield") { o.at } else { "barracks".into() },
+        w,
+        mines: o.stats.mines.min(12), cargo: 0, turret: false, setup: 0, crew: 0,
+        aura: o.stats.aura.clamp(0, 4000), heal: o.stats.heal.clamp(0, 30),
+        smoke: o.stats.smoke.min(6), smoke_range: if o.stats.smoke > 0 { o.stats.smoke_range.max(3000) } else { 0 },
+        aa: o.stats.aa.clamp(0, 60), aa_range: o.stats.aa_range.clamp(0, 12000),
+        costume,
+        helmet: if o.appearance.helmet == "stahlhelm" || o.appearance.helmet == "r" { 1 } else { 0 },
+        tint: o.appearance.tint,
+        scale: if o.appearance.scale > 0.1 { o.appearance.scale.clamp(0.75, 1.4) } else { 1.0 },
+        name_fr: if o.name.fr.is_empty() { id.clone() } else { o.name.fr },
+        name_en: if o.name.en.is_empty() { id } else { o.name.en },
+        desc_fr: o.description.fr, desc_en: o.description.en,
+        magic, magic_cd, magic_power, custom: true,
+    })
+}
+
 impl UnitDef {
     /// Places occupées dans un camion ou une vedette.
     pub fn load(&self) -> usize { match (self.class, self.crew) { (Class::Foot, 0) => 1, (Class::Foot, _) => 3, (Class::Gun, _) => 8, _ => 99 } }
@@ -56,4 +217,4 @@ pub fn unit(k: u8) -> &'static UnitDef { &rules().units[k as usize] }
 pub fn kind(id: &str) -> u8 { rules().units.iter().position(|u| u.id == id).expect("unité inconnue") as u8 }
 /// Indices stables, dans l'ordre de rules.json.
 pub mod k { pub const SABRE: u8 = 0; pub const RIFLE: u8 = 1; pub const SMG: u8 = 2; pub const LMG: u8 = 3; pub const SNIPER: u8 = 4; pub const GRENADIER: u8 = 5; pub const SAPPER: u8 = 6; pub const CAV_SABRE: u8 = 7; pub const CAV_RIFLE: u8 = 8; pub const TANK: u8 = 9; pub const ACAR: u8 = 10; pub const TRUCK: u8 = 11; pub const BRIDGER: u8 = 12; pub const MORTAR: u8 = 13; pub const GUN: u8 = 14; pub const ATGUN: u8 = 15; pub const HMG: u8 = 16; pub const FLAMER: u8 = 17; pub const OFFICER: u8 = 18; pub const MEDIC: u8 = 19; pub const LTANK: u8 = 20; pub const HTANK: u8 = 21; pub const SIDECAR: u8 = 22; pub const FLAK: u8 = 23; pub const BOAT: u8 = 24; pub const GUNBOAT: u8 = 25; pub const MONITOR: u8 = 26; pub const RECON: u8 = 27; pub const FIGHTER: u8 = 28; pub const BOMBER: u8 = 29; pub const N: usize = 30; }
-#[test] fn ordre() { for (i, n) in ["sabre", "rifle", "smg", "lmg", "sniper", "grenadier", "sapper", "cav_sabre", "cav_rifle", "tank", "acar", "truck", "bridger", "mortar", "gun", "atgun", "hmg", "flamer", "officer", "medic", "ltank", "htank", "sidecar", "flak", "assault_boat", "gunboat", "monitor", "recon_plane", "fighter", "bomber"].iter().enumerate() { assert_eq!(kind(n) as usize, i); } assert_eq!(rules().units.len(), k::N); }
+#[test] fn ordre() { for (i, n) in ["sabre", "rifle", "smg", "lmg", "sniper", "grenadier", "sapper", "cav_sabre", "cav_rifle", "tank", "acar", "truck", "bridger", "mortar", "gun", "atgun", "hmg", "flamer", "officer", "medic", "ltank", "htank", "sidecar", "flak", "assault_boat", "gunboat", "monitor", "recon_plane", "fighter", "bomber"].iter().enumerate() { assert_eq!(kind(n) as usize, i); } assert!(rules().units.len() >= k::N); }

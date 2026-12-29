@@ -106,10 +106,12 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 	var fl := PlaneMesh.new(); fl.size = Vector2(1.5, .95); fl.subdivide_width = 10; fl.orientation = PlaneMesh.FACE_Z; fl.center_offset = Vector3(.78, 2.95, 0)
 	var ch := BoxMesh.new(); ch.size = Vector3(.24, .16, .2); var dc := SphereMesh.new(); dc.radius = .11; dc.height = .19; dc.radial_segments = 6; dc.rings = 3
 	var rg := PlaneMesh.new(); rg.size = Vector2(2, 2)
+	var rn := PlaneMesh.new(); rn.size = Vector2(2, 2); rn.subdivide_width = 20; rn.subdivide_depth = 20
 	_add(core, root, "flag", [fl], [World3.END], func(_l): return smat("flag"), 4.)
 	_add(core, root, "chunk_b", [ch], [140.], func(_l): return smat("chunk"), 1.)
 	_add(core, root, "chunk_d", [dc], [140.], func(_l): return smat("chunk", {"base": Vector3(.17, .1, .05)}), 1.)
 	_add(core, root, "ring", [rg], [World3.END], func(_l): return smat("overlay", {"kind": 0}), 1., 1)
+	_add(core, root, "range", [rn], [World3.END], func(_l): return smat("range"), 1., 2)
 	_add(core, root, "spr", [q], [World3.END], func(_l): return smat("sprite", {"smoke": tex("smoke"), "boom": tex("boom")}), 1., 2)
 	_add(core, root, "bar", [q], [World3.END], func(_l): return smat("overlay", {"kind": 1}), 1., 3)
 

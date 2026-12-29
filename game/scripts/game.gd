@@ -4,7 +4,7 @@ extends Node
 enum O { IDLE, MOVE, AMOVE, ATTACK, ATTACKB, GROUND, HOLD, PATROL, GARRISON, BOARD, UNLOAD, MINE, BRIDGE, CHARGE, RETREAT, SMOKE, DIG }
 const CARD := ["amove", "stop", "hold", "patrol", "ground", "unload", "mine", "charge", "detonate", "bridge", "form", "air", "retreat", "smoke", "dig", "mute"]
 const ORD := {"amove": O.AMOVE, "move": O.MOVE, "patrol": O.PATROL, "ground": O.GROUND, "mine": O.MINE, "bridge": O.BRIDGE, "hold": O.HOLD, "charge": O.CHARGE, "garrison": O.GARRISON, "attack": O.ATTACK, "retreat": O.RETREAT, "smoke": O.SMOKE, "dig": O.DIG}  # ordres visant un point
-const FORMS := ["box", "line", "column"]
+const FORMS := ["box", "line", "column", "wedge"]
 const ANY: Array[Plane] = []
 const SELF := [O.HOLD, O.RETREAT]  # ordres sans point visé
 const AUTO := 3  # sauvegardes automatiques conservées
@@ -186,7 +186,7 @@ func _cards() -> void:
 			for k in Rules.made_at(int(b.def)): l.append(["make:%d" % k, "", k, cost.call(Rules.units[k].cost), true, "unit:%d" % k])
 		tail = [["", "", -1, "", false, ""], ["", "", -1, "", false, ""], 		["evict", "unload", -1, "", b.mine, "O_unload"], ["cancel", "cancel", -1, "", not b.queue.is_empty(), "O_cancel"]]
 	else:
-		for i in 11: var k: String = CARD[i]; l.append([k, "form_" + FORMS[form] if k == "form" else k, -1, "%d" % hud.charges.size() if k == "detonate" and hud.charges else "", not sel.is_empty() and (k not in ["mine", "charge"] or 6 in ks) and (k != "detonate" or not hud.charges.is_empty()) and (k != "bridge" or 12 in ks or 6 in ks) and (k != "unload" or det.cap > 0 or det.inside > 0), "O_" + k])
+		for i in 11: var k: String = CARD[i]; l.append([k, "form_" + FORMS[form] if k == "form" else k, -1, tr("FORM_%d" % form) if k == "form" else ("%d" % hud.charges.size() if k == "detonate" and hud.charges else ""), not sel.is_empty() and (k not in ["mine", "charge"] or 6 in ks) and (k != "detonate" or not hud.charges.is_empty()) and (k != "bridge" or 12 in ks or 6 in ks) and (k != "unload" or det.cap > 0 or det.inside > 0), "O_" + k])
 		tail = [["retreat", "retreat", -1, "", not sel.is_empty(), "O_retreat"], ["smoke", "smoke", -1, "×%d" % det.smk if det.get("smk", 0) > 0 else "", det.get("smk", 0) > 0, "O_smoke"], ["dig", "dig", -1, "", ks.any(func(k): return Rules.units[k]["class"] == "foot"), "O_dig"], ["mute", "mute", -1, "", not sel.is_empty(), "O_mute"]]
 	while l.size() < 11: l.append(["", "", -1, "", false, ""])
 	l.append(["air", "air", -1, cost.call(Rules.all.airstrike.cost) if ec else "", hud.air_in <= 0 and (ec or hud.air_left > 0), "O_air"]); l.append_array(tail)
@@ -202,7 +202,7 @@ func _card(i: int) -> void:
 	match k:
 		"stop": core.cmd(JSON.stringify({"Stop": {"units": sel}}))
 		"hold": _order(O.HOLD, core.centroid(sel), 0, q)
-		"form": form = (form + 1) % 3
+		"form": form = (form + 1) % FORMS.size(); say(tr("FORM_SET") % tr("FORM_%d" % form), Color("93d37a")); if sel.size() > 1: _order(O.MOVE, core.centroid(sel), 0, q)
 		"retreat": _order(O.RETREAT, core.centroid(sel), 0, q)
 		"mute": core.cmd(JSON.stringify({"Mute": {"units": sel, "on": det.get("mute", 0) * 2 < sel.size()}})); t_det = .1
 		"detonate": core.cmd("\"Detonate\"")
@@ -322,7 +322,7 @@ func planes(r: Rect2) -> Array[Plane]:
 
 func _order(k: int, p: Vector3, id := 0, q := false, face := -999.) -> void:
 	if sel.is_empty() or not mine(): return
-	core.order(sel, k, p, id, q, form if form or face < -100. else 1, face); ordered.emit(k); if k == O.IDLE: return
+	core.order(sel, k, p, id, q, form, face); ordered.emit(k); if k == O.IDLE: return
 	Snd.ui(("attack" if k in [O.ATTACK, O.ATTACKB, O.AMOVE, O.GROUND] else "order") + str(randi() % 3), -13.); if ok(p) and k not in SELF: _flash(p, Color("ff5a3c") if k in [O.ATTACK, O.ATTACKB, O.AMOVE, O.GROUND] else Color("8aff6a"))
 func _flash(p: Vector3, c: Color) -> void:
 	flash.visible = true; flash.position = Vector3(p.x, core.ground_y(p.x, p.z) + .15, p.z); var m: ShaderMaterial = flash.material_override; m.set_shader_parameter("c", c); flash.scale = Vector3.ONE * 1.6; var t := create_tween().set_parallel(); t.tween_property(flash, "scale", Vector3.ONE * .4, .4); t.tween_method(func(a): m.set_shader_parameter("c", Color(c, a)), 1., 0., .45)

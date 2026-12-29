@@ -1,7 +1,7 @@
 class_name Glyph
 extends Control
 ## Pictogrammes vectoriels des ordres et ressources : ombre portée, deux tons par famille d'action.
-const TONE := {"amove": "ff8a5c", "ground": "ff8a5c", "air": "ff8a5c", "detonate": "ff8a5c", "attack": "ff8a5c", "stop": "f0635a", "cancel": "f0635a", "hold": "7fb8ea", "garrison": "7fb8ea", "unload": "7fb8ea", "patrol": "93d37a", "move": "93d37a", "ready": "93d37a", "mine": "f1c04f", "charge": "f1c04f", "bridge": "f1c04f", "build": "f1c04f", "dig": "f1c04f", "smoke": "cfd6dc", "retreat": "7fb8ea", "mute": "f0635a", "d0": "f1c04f", "d1": "f1c04f", "fuel": "e59a45", "zone": "ffd76a", "form_box": "93d37a", "form_line": "93d37a", "form_column": "93d37a", "form": "93d37a"}
+const TONE := {"amove": "ff8a5c", "ground": "ff8a5c", "air": "ff8a5c", "detonate": "ff8a5c", "attack": "ff8a5c", "stop": "f0635a", "cancel": "f0635a", "hold": "7fb8ea", "garrison": "7fb8ea", "unload": "7fb8ea", "patrol": "93d37a", "move": "93d37a", "ready": "93d37a", "mine": "f1c04f", "charge": "f1c04f", "bridge": "f1c04f", "build": "f1c04f", "dig": "f1c04f", "smoke": "cfd6dc", "retreat": "7fb8ea", "mute": "f0635a", "d0": "f1c04f", "d1": "f1c04f", "fuel": "e59a45", "zone": "ffd76a", "form_box": "93d37a", "form_line": "93d37a", "form_column": "93d37a", "form_wedge": "93d37a", "form": "93d37a", "magic": "c77dff"}
 var kind := ""; var col := App.INK
 func _init(k: String, s := 40.) -> void: kind = k; custom_minimum_size = Vector2(s, s); mouse_filter = MOUSE_FILTER_IGNORE
 func set_kind(k: String) -> void:
@@ -44,6 +44,8 @@ static func _shape(ci: CanvasItem, k: String, c: Color, t: Color) -> void:
 		"form_box": for i in 9: o.call(8 + i % 3 * 12, 14 + i / 3 * 10.5, 4., t if i < 3 else c); f.call([[20, 1], [26, 7], [14, 7]], t)
 		"form_line": for i in 4: o.call(5.5 + i * 9.7, 26, 4.2, t); l.call([[20, 17], [20, 10]], 3.4); f.call([[20, 2], [27, 11], [13, 11]])
 		"form_column": for i in 3: o.call(20, 16 + i * 10., 4.2, t if i == 0 else c); f.call([[20, 1], [27, 9], [13, 9]], t)
+		"form_wedge": o.call(20, 14, 4.2, t); o.call(12, 23, 4., c); o.call(28, 23, 4., c); o.call(6, 32, 3.8, c); o.call(34, 32, 3.8, c); f.call([[20, 1], [26, 8], [14, 8]], t)
+		"magic": f.call([[20, 3], [24, 15], [37, 20], [24, 25], [20, 37], [16, 25], [3, 20], [16, 15]], t); o.call(20, 20, 4.5, c)
 		"air": f.call([[20, 2], [23, 12], [38, 17], [38, 21], [23, 20], [22, 27], [27, 30], [27, 32], [13, 32], [13, 30], [18, 27], [17, 20], [2, 21], [2, 17], [17, 12]]); for i in 3: f.call([[12 + i * 7, 33], [15 + i * 7, 33], [14.6 + i * 7, 39], [12.4 + i * 7, 39]], t)
 		"retreat": l.call([[5, 4], [5, 37]], 3.4); f.call([[6, 5], [19, 9.5], [6, 14]]); f.call([[9, 25], [21, 15], [21, 21], [37, 21], [37, 29], [21, 29], [21, 35]], t)
 		"smoke":

@@ -27,7 +27,7 @@ func _ready() -> void:
 		var c := l.split("|")
 		if c.size() == 3: ts[0].add_message(c[0], c[1].c_unescape()); ts[1].add_message(c[0], c[2].c_unescape())
 	for t in ts: TranslationServer.add_translation(t)
-	for d in ["maps", "saves", "replays", "sons", "captures", "lieux"]: DirAccess.make_dir_recursive_absolute("user://" + d)
+	for d in ["maps", "saves", "replays", "sons", "captures", "lieux", "units"]: DirAccess.make_dir_recursive_absolute("user://" + d)
 	_theme(); apply()
 
 ## Reprend réglages, cartes et sauvegardes de l'ancien dossier utilisateur « diorama-de-guerre ».

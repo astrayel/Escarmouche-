@@ -26,9 +26,10 @@ pub enum Cmd {
     Stop { units: Vec<u32> }, Produce { b: u32, kind: u8 }, Cancel { b: u32 }, Rally { b: u32, x: i32, y: i32 }, Build { def: u8, x: i32, y: i32, rot: u16 }, Defense { k: u8, x: i32, y: i32, rot: u16 },
     Air { x: i32, y: i32, dir: u16 }, Eject { id: u32 }, Surrender, ToAi, /* le joueur reprend la main */ Back, Ready { on: bool }, Give { to: u8, res: [i32; 2] }, GiveUnits { units: Vec<u32>, to: u8 }, Detonate, /* pose immédiate pendant le déploiement : unité, x, y, cap */ Place { units: Vec<(u32, i32, i32, u16)> }, /* consigne : ne pas tirer sans ordre */ Mute { units: Vec<u32>, on: bool },
     /* recrutement libre, pendant le déploiement : `n` escouades, renvoi d'escouades entières, complément selon un modèle d'ARMIES */ Recruit { kind: u8, n: u8 }, Dismiss { units: Vec<u32> }, Muster { army: u8 },
+    /* déclenchement manuel du pouvoir magique d'unités personnalisées */ Magic { units: Vec<u32>, x: i32, y: i32 },
 }
 #[derive(Clone, Serialize, Deserialize, Default, Debug)]
-pub struct Unit { pub id: u32, pub alive: bool, pub kind: u8, pub owner: u8, pub squad: u32, pub x: i32, pub y: i32, pub px: i32, pub py: i32, pub dir: u16, pub tdir: u16, pub pdir: u16, pub ptdir: u16, pub hp: i32, pub spd: i32, pub q: Vec<Order>, pub tgt: u32, pub cool: [u16; 2], pub mag: [u16; 2], pub supp: i32, pub wx: i32, pub wy: i32, pub wt: u32, pub stuck: u16, pub in_b: u32, pub in_u: u32, pub cargo: Vec<u32>, pub mines: u8, pub fire: u32, pub fk: u8, pub still: u16, pub moving: bool, pub work: u16, /* ouverture occupée + 1 */ pub post: u16, /* commandement jusqu'au tic */ pub led: u32, pub mute: bool, /* 0 à 100 */ pub mor: i32, /* en fuite : n'obéit plus */ pub rout: bool, /* camps qui voient l'unité, un bit chacun */ pub spot: u8, pub smk: u8 }
+pub struct Unit { pub id: u32, pub alive: bool, pub kind: u8, pub owner: u8, pub squad: u32, pub x: i32, pub y: i32, pub px: i32, pub py: i32, pub dir: u16, pub tdir: u16, pub pdir: u16, pub ptdir: u16, pub hp: i32, pub spd: i32, pub q: Vec<Order>, pub tgt: u32, pub cool: [u16; 2], pub mag: [u16; 2], pub supp: i32, pub wx: i32, pub wy: i32, pub wt: u32, pub stuck: u16, pub in_b: u32, pub in_u: u32, pub cargo: Vec<u32>, pub mines: u8, pub fire: u32, pub fk: u8, pub still: u16, pub moving: bool, pub work: u16, /* ouverture occupée + 1 */ pub post: u16, /* commandement jusqu'au tic */ pub led: u32, pub mute: bool, /* 0 à 100 */ pub mor: i32, /* en fuite : n'obéit plus */ pub rout: bool, /* camps qui voient l'unité, un bit chacun */ pub spot: u8, pub smk: u8, #[serde(default)] pub magic_cd: u16, #[serde(default)] pub shield: i32, #[serde(default)] pub haste: u32, #[serde(default)] pub stealth: u32 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Tree { pub x: i32, pub y: i32, pub k: u8, pub hp: i16, pub fall: u16, pub down: u32 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -302,7 +303,7 @@ impl World {
     }
     /// Dépense le reste en suivant les proportions d'un modèle, recrues présentes comprises.
     fn muster(&mut self, p: u8, army: u8) {
-        let mut n = [0; k::N]; for u in &self.units { if u.alive && u.owner == p { n[u.kind as usize] += 1; } }
+        let mut n = vec![0; rules().units.len()]; for u in &self.units { if u.alive && u.owner == p { n[u.kind as usize] += 1; } }
         while let Some(k) = ARMIES[army as usize % ARMIES.len()].iter().enumerate().filter(|(k, s)| **s > 0 && self.affords(p, *k as u8)).min_by_key(|(k, s)| ((n[*k] + unit(*k as u8).squad) * 1000 / **s, *k)).map(|q| q.0) { n[k] += unit(k as u8).squad; self.recruit(p, k as u8); }
     }
     /// Renvoie et rembourse les escouades des unités données, sauf celles qui ont déjà posé des mines ou des charges.
@@ -396,8 +397,9 @@ impl World {
             } },
             Cmd::ToAi => self.players[p as usize].ai = LEVEL, Cmd::Back => self.players[p as usize].ai = 0, Cmd::Ready { on } => if self.begun == 0 { self.players[p as usize].ready = on; if on && self.limit == 0 { self.limit = self.tick + if self.setup.players.iter().any(|s| s.army == RECRUIT) { 3600 } else { 2400 }; } },
             Cmd::Recruit { .. } | Cmd::Dismiss { .. } | Cmd::Muster { .. } if self.begun > 0 || !self.recruits(p) => {}
-            Cmd::Recruit { kind, n } => if (kind as usize) < k::N { for _ in 0..n.min(20) { if !self.recruit(p, kind) { self.ev.push(Ev::Msg { p, k: 6 }); break; } } },
+            Cmd::Recruit { kind, n } => if (kind as usize) < rules().units.len() { for _ in 0..n.min(20) { if !self.recruit(p, kind) { self.ev.push(Ev::Msg { p, k: 6 }); break; } } },
             Cmd::Dismiss { units } => self.dismiss(p, &units[..units.len().min(4096)]), Cmd::Muster { army } => self.muster(p, army),
+            Cmd::Magic { units, x, y } => if self.begun > 0 { let (tx, ty) = (lim(x, self.w), lim(y, self.h)); for id in units.into_iter().take(64) { if self.get(id).is_some_and(|u| self.may(p, u.owner) && u.in_u == 0 && !u.rout) { self.cast_magic(id, tx, ty); } } },
             Cmd::Give { to, res } => if to != p && self.players.get(to as usize).is_some_and(|q| q.alive) && self.team(to) == self.team(p) { for i in 0..2 { let v = (res[i].clamp(0, 100000) * 10).min(self.players[p as usize].res[i]); self.players[p as usize].res[i] -= v; self.players[to as usize].res[i] += v; } },
             Cmd::GiveUnits { units, to } => if to != p && self.players.get(to as usize).is_some_and(|q| q.alive) && self.team(to) == self.team(p) { for id in units { let Some(u) = self.get_mut(id).filter(|u| u.owner == p) else { continue }; u.owner = to; let (b, l) = (u.in_b, u.cargo.clone()); self.players[p as usize].pop -= 1; self.players[to as usize].pop += 1; if b != 0 { self.buildings[b as usize - 1].owner = to; } self.apply(p, Cmd::GiveUnits { units: l, to }); } },
             Cmd::Detonate => for c in &mut self.charges { if c.owner == p { c.at = c.at.min(self.tick); } },
@@ -412,11 +414,11 @@ impl World {
     fn pay(&mut self, p: u8, c: [i32; 2]) -> bool { let f = self.funds(p); if (0..2).any(|i| f[i] < c[i] * 10) { return false; } for i in 0..2 { let mut left = c[i] * 10; for q in self.purse(p) { let r = &mut self.players[q].res[i]; let v = left.min((*r).max(0)); *r -= v; left -= v; } } true }
     pub fn start_of(&self, p: u8) -> (i32, i32) { let s = self.setup.players.get(p as usize).and_then(|s| self.map.starts.get(s.start as usize)).copied().unwrap_or((self.w * 50, self.h * 50)); (cm(s.0), cm(s.1)) }
     /// Rayon maximal de la zone de déploiement.
-    pub fn zone_r(&self) -> i32 { (30 + isqrt(self.setup.size as i64 * 6) as i32) * M }
-    /// Étendue de la zone vers un cap : elle s'arrête avant le milieu, mais s'étale sur les flancs et l'arrière.
+    pub fn zone_r(&self) -> i32 { (48 + isqrt(self.setup.size as i64 * 14) as i32) * M }
+    /// Étendue de la zone vers un cap : agrandie sur les flancs/arrière, tout en gardant un large no man's land face aux ennemis.
     pub fn zone_edge(&self, p: u8, a: u16) -> i32 {
         let o = self.start_of(p); let foes: Vec<_> = (0..self.players.len() as u8).filter(|&q| self.foe(p, q)).map(|q| self.start_of(q)).collect(); let (mut lo, mut hi) = (0, self.zone_r());
-        while hi - lo > M / 4 { let r = (lo + hi) / 2; let d = polar(a, r); if foes.iter().all(|e| dist(o.0 + d.0, o.1 + d.1, e.0, e.1) - r >= dist(o.0, o.1, e.0, e.1) / 4) { lo = r; } else { hi = r; } } lo
+        while hi - lo > M / 4 { let r = (lo + hi) / 2; let d = polar(a, r); if foes.iter().all(|e| { let d0 = dist(o.0, o.1, e.0, e.1); let keep = (d0 * 3 / 10).max(36 * M).min(d0 * 4 / 5); dist(o.0 + d.0, o.1 + d.1, e.0, e.1) - r >= keep }) { lo = r; } else { hi = r; } } lo
     }
     fn zone(&self, p: u8, x: i32, y: i32) -> (i32, i32) { let a = self.start_of(p); let h = heading(x - a.0, y - a.1); let r = self.zone_edge(p, h); if dist(a.0, a.1, x, y) <= r { (x, y) } else { let q = polar(h, r - M); (a.0 + q.0, a.1 + q.1) } }
     pub fn order(&mut self, ids: &[u32], k: Ok_, x: i32, y: i32, id: u32, queue: bool, form: u8, face: Option<u16>) {
@@ -428,8 +430,18 @@ impl World {
         // Emplacements triés par profondeur puis largeur pour limiter les croisements.
         let mut v: Vec<(i32, i32, u32)> = ids.iter().map(|&i| { let u = self.get(i).unwrap(); let (dx, dy) = ((u.x - mx) as i64, (u.y - my) as i64); let rank = match (unit(u.kind).class, unit(u.kind).crew) { (Class::Track, _) => 0, (Class::Foot, 0) => 1, (Class::Horse, _) => 2, (Class::Wheel, _) => 3, (Class::Foot, _) => 4, _ => 5 }; (((dx * sin(r) as i64 + dy * cos(r) as i64) >> 14) as i32, rank, i) }).collect();
         v.sort_by_key(|a| (a.1, a.0, a.2)); let mut slots = vec![]; let (mut i, mut depth) = (0usize, 0i32);
-        while i < v.len() { let rk = v[i].1; let sp = match rk { 0 | 3 => 520, 2 => 260, 4 => 320, 5 => 480, _ if k == Ok_::Mine => 350, _ if k == Ok_::Dig => 200, _ => 150 }; let cnt = v[i..].iter().take_while(|a| a.1 == rk).count() as i32; let cols = match form { 1 => cnt.min(40), 2 => 3.min(cnt), _ => (isqrt(cnt as i64 * 3) as i32).max(1) }; let mut left = cnt;
-            while left > 0 { let c = left.min(cols); let s = i + (cnt - left) as usize; let mut row: Vec<_> = v[s..s + c as usize].to_vec(); row.sort_by_key(|a| (a.0, a.2)); for (j, a) in row.iter().enumerate() { slots.push((a.2, cm(j as i32 * sp - (c - 1) * sp / 2), cm(-depth))); } left -= c; depth += sp; } i += cnt as usize; }
+        while i < v.len() { let rk = v[i].1; let sp = match rk { 0 | 3 => 520, 2 => 260, 4 => 320, 5 => 480, _ if k == Ok_::Mine => 350, _ if k == Ok_::Dig => 200, _ => 170 }; let cnt = v[i..].iter().take_while(|a| a.1 == rk).count() as i32;
+            let cols = match form { 1 => cnt.min(40), 2 => if cnt <= 6 { 1 } else { 2 }, 3 => cnt.min(40), _ => (isqrt(cnt as i64) as i32).max(1) };
+            let sp_x = if form == 1 { sp * 5 / 4 } else { sp };
+            let mut left = cnt;
+            while left > 0 { let c = left.min(cols); let s = i + (cnt - left) as usize; let mut row: Vec<_> = v[s..s + c as usize].to_vec(); row.sort_by_key(|a| (a.0, a.2));
+                for (j, a) in row.iter().enumerate() {
+                    let lat = j as i32 * sp_x - (c - 1) * sp_x / 2;
+                    let back = if form == 3 { depth + (lat.abs() * 3 / 4) } else { depth };
+                    slots.push((a.2, cm(lat), cm(-back)));
+                }
+                left -= c; depth += if form == 2 { sp * 6 / 5 } else { sp }; }
+            i += cnt as usize; }
         let off = cm(depth / 2 - 75); if k == Ok_::Smoke { for (j, s) in slots.iter_mut().enumerate() { s.1 = (j as i32 * 2 - n + 1) * PUFF * 2 / 3; s.2 = -off; } }
         for (uid, a, b) in slots {
             let ud = unit(self.get(uid).unwrap().kind); let cl = ci(ud.class);
@@ -485,7 +497,7 @@ impl World {
     pub fn foe(&self, a: u8, b: u8) -> bool { a != b && a != NONE && b != NONE && self.team(a) != self.team(b) }
     pub fn seen(&self, team: u8, x: i32, y: i32) -> bool { !self.setup.fog || self.vis[team as usize & 7][((y / G).clamp(0, self.h / 4) * (self.w / 4 + 1) + (x / G).clamp(0, self.w / 4)) as usize] == 2 }
     /// L'unité `u` est-elle repérée par le camp `team` ?
-    pub fn spots(&self, team: u8, u: &Unit) -> bool { !self.setup.fog || self.team(u.owner) == team || u.spot >> (team & 7) & 1 > 0 }
+    pub fn spots(&self, team: u8, u: &Unit) -> bool { self.team(u.owner) == team || u.stealth <= self.tick && (!self.setup.fog || u.spot >> (team & 7) & 1 > 0) }
     fn vision(&mut self) {
         let t = self.tick; self.smokes.retain(|s| s.end > t); if !self.setup.fog { return; } let gw = self.w / 4 + 1; let gh = self.h / 4 + 1; for v in &mut self.vis { for c in v.iter_mut() { *c = (*c).min(1); } }
         let mut fume = vec![false; if self.smokes.is_empty() { 0 } else { (gw * gh) as usize }]; for s in &self.smokes { let q = PUFF / G + 1; for y in (s.y / G - q).max(0)..=(s.y / G + q).min(gh - 1) { for x in (s.x / G - q).max(0)..=(s.x / G + q).min(gw - 1) { if d2(x * G + G / 2, y * G + G / 2, s.x, s.y) < (PUFF as i64).pow(2) { fume[(y * gw + x) as usize] = true; } } } }
@@ -516,7 +528,7 @@ impl World {
     fn faces(&self, u: &Unit, x: i32, y: i32) -> bool { u.in_b == 0 || u.post > 0 && adiff(self.buildings[u.in_b as usize - 1].post_dir(u.post as usize - 1), heading(x - u.x, y - u.y)) < 13800 }
     pub fn sees(&self, u: &Unit, t: &Unit) -> bool { u.in_b != 0 && u.in_b == t.in_b || self.faces(u, t.x, t.y) && self.faces(t, u.x, u.y) && self.los(u.x, u.y, self.eye(u), t.x, t.y, self.eye(t), [u.in_b, t.in_b]) }
     pub fn cover_of(&self, u: &Unit) -> i32 {
-        if u.in_b != 0 { return if u.post == 0 { 95 } else if self.buildings[u.in_b as usize - 1].shape == 4 { 90 } else { 82 }; } let d = unit(u.kind); if !d.class.foot() { return if d.class == Class::Gun { 20 } else { 0 }; } if self.wet(u) { return 0; } let mut c = 0; let (cx, cy) = (u.x.div_euclid(M), u.y.div_euclid(M));
+        if u.in_b != 0 { return if u.post == 0 { 97 } else if self.buildings[u.in_b as usize - 1].shape == 4 { 94 } else { 88 }; } let d = unit(u.kind); if !d.class.foot() { return if d.class == Class::Gun { 20 } else { 0 }; } if self.wet(u) { return 0; } let mut c = 0; let (cx, cy) = (u.x.div_euclid(M), u.y.div_euclid(M));
         for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { if let Some(i) = self.cell((cx + dx) * M, (cy + dy) * M) { if self.pcell[i] > 0 { c = c.max(match self.props[self.pcell[i] as usize - 1].k { o::SANDBAG => 58, o::WALL | o::BOULDER => 52, o::LOGS | o::PLANKS | o::COAL | o::CASTINGS | o::CARGO => 50, o::CRANE | o::LIGHTHOUSE => 48, o::HAY | o::CART | o::BOLLARD => 36, o::STALL => 18, o::FENCE => 12, _ => 0 }); } if dx == 0 && dy == 0 { c = c.max(self.cover[i] as i32); if self.tcell[i] > 0 { c = c.max(32); } if self.map.ground[i] == g::ROCK { c = c.max(26); } } } }
         if u.still > 40 { c += 12; } if u.supp > 70 { c += 14; } c.min(80)
     }
@@ -637,8 +649,14 @@ impl World {
     }
     fn tick_unit(&mut self, i: usize) {
         let mut u = std::mem::take(&mut self.units[i]); let d = unit(u.kind); let t = self.tick;
-        for w in 0..2 { u.cool[w] = u.cool[w].saturating_sub(1); } u.supp = (u.supp - 1 - ((t + u.id) % 2) as i32 * if u.led > t { 2 } else { 0 }).max(0); u.moving = false; u.still = u.still.saturating_add(1);
+        for w in 0..2 { u.cool[w] = u.cool[w].saturating_sub(if u.haste > t { 2 } else { 1 }); }
+        u.magic_cd = u.magic_cd.saturating_sub(1);
+        u.supp = (u.supp - 1 - ((t + u.id) % 2) as i32 * if u.led > t { 2 } else { 0 }).max(0); u.moving = false; u.still = u.still.saturating_add(1);
         if u.in_u != 0 { if let Some(c) = self.get(u.in_u) { u.x = c.x; u.y = c.y; } else { u.in_u = 0; } self.units[i] = u; return; }
+        if self.begun > 0 && !d.magic.is_empty() && u.magic_cd == 0 && !u.rout && !u.mute && (t + u.id) % 10 == 0 {
+            let auto_pos = if u.tgt != 0 { self.get(u.tgt).map(|q| (q.x, q.y)) } else if u.hp < d.hp * 85 / 100 || u.supp > 40 { Some((u.x, u.y)) } else { None };
+            if let Some((mx, my)) = auto_pos { self.units[i] = u; self.cast_magic(self.units[i].id, mx, my); u = std::mem::take(&mut self.units[i]); }
+        }
         if (d.class.rolls() || d.class.boat()) && u.spd > 0 { u.spd -= 1; }
         if (t + u.id) % 10 == 0 { self.nerve(&mut u); }
         let od = u.q.first().copied().unwrap_or_default(); let mut done = false; let staggered = (t + u.id * 7) % 10 == 0; let reach = Self::reach(&u); let mut hid = 0; let melee = d.w.first().is_some_and(|w| w.k == Wk::Sabre);
@@ -736,13 +754,18 @@ impl World {
             acc = acc * (100 - u.supp.min(110) * 6 / 10) / 100;
             if td.class.vehicle() || td.class.boat() { acc = acc * 3 / 2; }
             if td.class.air() && d.class.air() { acc = acc * 5 / 2; }
+            if !td.class.air() && t.in_b == 0 && adiff(t.dir, h) < 16384 { acc = acc * 125 / 100; }
         }
         let hit = self.rng.below(1000) < acc;
         if hit {
             let mut dm = if td.class.air() && !d.class.air() && d.aa > 0 { w.dmg.max(d.aa * 3) } else { w.dmg };
             if w.pen < td.armor { dm = dm * w.pen / td.armor.max(1) / 2; }
             if w.k == Wk::Sabre && d.class == Class::Horse && u.moving { dm = dm * 3 / 2; }
-            self.hits.push((t.id, dm * self.rng.range(80, 120) / 100, w.supp, u.owner, w.k == Wk::Flame));
+            if t.in_b != 0 && !matches!(w.k, Wk::Flame | Wk::Sabre) {
+                dm = dm * if self.buildings[t.in_b as usize - 1].shape == 4 { 40 } else { 55 } / 100;
+            }
+            let sup = if !td.class.air() && t.in_b == 0 && adiff(t.dir, h) < 16384 { w.supp * 135 / 100 } else { w.supp };
+            self.hits.push((t.id, dm * self.rng.range(80, 120) / 100, sup, u.owner, w.k == Wk::Flame));
         } else if w.supp > 0 && !td.class.air() { self.hits.push((t.id, 0, w.supp / 2 + 1, u.owner, false)); }
         // Tir de saturation et flammes : les voisins de la cible subissent aussi.
         if matches!(w.k, Wk::Lmg | Wk::Hmg | Wk::Flame) && !td.class.air() { let v = if w.k == Wk::Flame { w.dmg / 2 } else { 0 }; let mut l = vec![]; self.near(t.x, t.y, cm(if v > 0 { 190 } else { 330 }), |_, q, _| if q.id != t.id && q.in_b == t.in_b && !unit(q.kind).class.air() && self.team(q.owner) == self.team(t.owner) { l.push((q.id, v, w.supp / 3, u.owner, v > 0)); }); self.hits.extend(l); if v > 0 && t.in_b != 0 && t.post > 0 { if self.rng.pct(6) { self.ignite(t.in_b); } self.damage_elem(t.in_b, t.post as usize - 1, 2, u.owner); self.settle(t.in_b, u.owner); } }
@@ -805,7 +828,7 @@ impl World {
     fn around<T: Copy + Into<u32>>(&self, grid: &[T], x: i32, y: i32, r: i32) -> Vec<usize> { let mut v = vec![]; for cy in ((y - r) / M).max(0)..=((y + r) / M).min(self.h - 1) { for cx in ((x - r) / M).max(0)..=((x + r) / M).min(self.w - 1) { let i: u32 = grid[(cy * self.w + cx) as usize].into(); if i > 0 { v.push(i as usize - 1); } } } v.sort_unstable(); v.dedup(); v }
     pub fn explode(&mut self, x: i32, y: i32, z: i32, r: i32, dmg: i32, pen: i32, owner: u8, kind: u8) {
         self.ev.push(Ev::Boom { x, y, z, r, k: kind }); let mut h = vec![];
-        self.near(x, y, r + 2 * M, |_, u, d| { let def = unit(u.kind); let dz = self.eye(u) - 100 - z; let mut l = (isqrt(d) as i32 - cm(def.radius)).max(0); if u.in_b != 0 { l = isqrt((l as i64).pow(2) + (cm(dz) as i64).pow(2)) as i32; } else if dz.abs() > 350 { return; } if l >= r { return; } let walled = u.in_b == 0 && self.walled(x, y, u.x, u.y); let mut v = if def.class.foot() { dmg.min(190 + kind as i32 / 2 * 160) } else { dmg } * (r - l / 2) / r; if def.armor > pen { v = v * pen / def.armor / 3; } else if def.class.vehicle() && l > M / 2 { v /= 3; } let c = self.cover_of(u); v = v * if def.class.foot() { if kind == 2 { 100 - c / 2 } else { 36 - c * 3 / 10 } } else { 100 - c / 2 } / 100; if walled { v = v * 35 / 100; } h.push((u.id, v, 60, owner, true)); }); self.hits.extend(h);
+        self.near(x, y, r + 2 * M, |_, u, d| { let def = unit(u.kind); let dz = self.eye(u) - 100 - z; let mut l = (isqrt(d) as i32 - cm(def.radius)).max(0); if u.in_b != 0 { l = isqrt((l as i64).pow(2) + (cm(dz) as i64).pow(2)) as i32; } else if dz.abs() > 350 { return; } if l >= r { return; } let walled = u.in_b == 0 && self.walled(x, y, u.x, u.y); let mut v = if def.class.foot() { dmg.min(190 + kind as i32 / 2 * 160) } else { dmg } * (r - l / 2) / r; if def.armor > pen { v = v * pen / def.armor / 3; } else if def.class.vehicle() && l > M / 2 { v /= 3; } let c = self.cover_of(u); v = v * if def.class.foot() { if kind == 2 { 100 - c / 2 } else { 36 - c * 3 / 10 } } else { 100 - c / 2 } / 100; if u.in_b != 0 && kind < 2 { v = v * 60 / 100; } if walled { v = v * 35 / 100; } h.push((u.id, v, 60, owner, true)); }); self.hits.extend(h);
         let rm = r + M;
         for i in self.around(&self.tcell, x, y, rm) { let t = &mut self.trees[i]; let l = dist(t.x, t.y, x, y); if t.hp > 0 && l < r { t.hp -= (dmg * (r - l) / r) as i16; if t.hp <= 0 { t.hp = 1; let d = heading(t.x - x, t.y - y); self.fell(i, d); } } }
         for i in self.around(&self.pcell, x, y, rm) { let p = &self.props[i]; let l = dist(p.x, p.y, x, y); if p.hp <= 0 || l >= r { continue; } let dv = |l: i32| if l < r { (dmg * (r - l * 2 / 3) / r) as i16 } else { 0 };
@@ -875,8 +898,108 @@ impl World {
             let trap = if c.b > 0 { let b = &self.buildings[c.b as usize - 1]; b.inside.len() > 1 && self.foe(b.owner, c.owner) } else { let mut n = 0; self.near_foe(self.team(c.owner), c.x, c.y, 3 * M, |u, _| if !unit(u.kind).class.craft() { n += 1; }); n > 0 }; if trap { self.charges[i].at = self.tick + 30; } }
         for i in boom.into_iter().rev() { let c = self.charges.remove(i); if c.b > 0 { let b = &self.buildings[c.b as usize - 1]; if b.down { continue; } let (r, z, f) = (b.half().0.max(b.half().1).min(9 * M), self.bz(b), (b.floors as i32).min(6)); let fh = b.fh(); for s in 0..f { self.explode(c.x, c.y, z + 60 + s * fh, r + 3 * M, 900 - s * 120, 100, c.owner, 2); } } else { let z = self.foot_z(c.x, c.y); self.explode(c.x, c.y, z, cm(450), 1500, 100, c.owner, 2); } }
     }
+    /// Exécute de manière déterministe le pouvoir magique d'une unité personnalisée (54 pouvoirs, 14 effets).
+    pub fn cast_magic(&mut self, uid: u32, tx: i32, ty: i32) -> bool {
+        use crate::magic::{magic_by_id, Effect};
+        let Some((kind, ow, ux, uy, cd)) = self.get(uid).map(|u| (u.kind, u.owner, u.x, u.y, u.magic_cd)) else { return false };
+        if cd > 0 { return false; }
+        let ud = unit(kind);
+        let Some(m) = magic_by_id(&ud.magic) else { return false };
+        let power = if ud.magic_power > 0 { ud.magic_power } else { m.power };
+        let cool = if ud.magic_cd > 0 { ud.magic_cd } else { m.cooldown };
+        let range = cm(m.range.max(1000));
+        let (gx, gy) = if dist(ux, uy, tx, ty) <= range { (tx, ty) } else { let (dx, dy) = polar(heading(tx - ux, ty - uy), range); ((ux + dx).clamp(M, self.w * M - M), (uy + dy).clamp(M, self.h * M - M)) };
+        let rad = cm(m.radius.max(200));
+        let team = self.team(ow);
+        let t = self.tick;
+        if let Some(u) = self.get_mut(uid) { u.magic_cd = cool; u.fire = t; }
+        let gz = self.foot_z(gx, gy);
+        match m.effect {
+            Effect::Blast => { self.explode(gx, gy, gz, rad, power, 85, ow, 0); }
+            Effect::Quake => { self.explode(gx, gy, gz, rad, power, 120, ow, 2); self.crater(gx, gy, rad / 2); }
+            Effect::Chain => {
+                let mut targets = vec![];
+                self.near_foe(team, gx, gy, rad, |q, d| if q.in_u == 0 { targets.push((d, q.id, q.x, q.y, self.eye(q))); });
+                targets.sort_unstable_by_key(|a| a.0);
+                let (mut px, mut py, mut pz) = (ux, uy, self.foot_z(ux, uy) + 140);
+                for &(_, tid, x, y, z) in targets.iter().take(5) {
+                    self.hits.push((tid, power, 30, ow, false));
+                    self.ev.push(Ev::Shot { id: uid, k: Wk::Sniper, x: px, y: py, z: pz, tx: x, ty: y, tz: z, hit: true });
+                    (px, py, pz) = (x, y, z);
+                }
+            }
+            Effect::Frost => {
+                let mut hit = vec![];
+                self.near_foe(team, gx, gy, rad, |q, _| if q.in_u == 0 { hit.push(q.id); });
+                for tid in hit { self.hits.push((tid, power / 2, 95, ow, false)); }
+                self.ev.push(Ev::Boom { x: gx, y: gy, z: gz, r: rad, k: 0 });
+            }
+            Effect::Heal => {
+                let mut allies = vec![];
+                self.near(ux, uy, rad, |idx, q, _| if self.team(q.owner) == team && q.in_u == 0 { allies.push(idx); });
+                for idx in allies { let q = &mut self.units[idx]; let mh = unit(q.kind).hp; q.hp = (q.hp + power).min(mh); q.supp = (q.supp - 50).max(0); q.mor = (q.mor + 35).min(100); q.rout = false; }
+                self.ev.push(Ev::Boom { x: ux, y: uy, z: self.foot_z(ux, uy), r: rad / 2, k: 0 });
+            }
+            Effect::Shield => {
+                let mut allies = vec![];
+                self.near(ux, uy, rad, |idx, q, _| if self.team(q.owner) == team && q.in_u == 0 { allies.push(idx); });
+                for idx in allies { let q = &mut self.units[idx]; q.shield = q.shield.max(power); }
+                self.ev.push(Ev::Boom { x: ux, y: uy, z: self.foot_z(ux, uy), r: rad / 2, k: 0 });
+            }
+            Effect::Haste => {
+                let mut allies = vec![];
+                self.near(ux, uy, rad, |idx, q, _| if self.team(q.owner) == team && q.in_u == 0 { allies.push(idx); });
+                let until = t + (power.max(100) as u32);
+                for idx in allies { let q = &mut self.units[idx]; q.haste = q.haste.max(until); q.led = q.led.max(until); q.mor = (q.mor + 20).min(100); }
+                self.ev.push(Ev::Boom { x: ux, y: uy, z: self.foot_z(ux, uy), r: rad / 2, k: 0 });
+            }
+            Effect::Stealth => {
+                let mut allies = vec![];
+                self.near(ux, uy, rad, |idx, q, _| if self.team(q.owner) == team && q.in_u == 0 { allies.push(idx); });
+                let until = t + (power.max(120) as u32);
+                for idx in allies { self.units[idx].stealth = self.units[idx].stealth.max(until); }
+                self.ev.push(Ev::Smoke { x: ux, y: uy });
+            }
+            Effect::Blink => {
+                let cl = ci(ud.class);
+                let (nx, ny) = if ud.class.air() { (gx, gy) } else { self.nav.snap(cl, gx, gy) };
+                if let Some(u) = self.get_mut(uid) { u.x = nx; u.y = ny; u.px = nx; u.py = ny; u.wx = nx; u.wy = ny; }
+                self.ev.push(Ev::Smoke { x: ux, y: uy });
+                self.ev.push(Ev::Boom { x: nx, y: ny, z: self.foot_z(nx, ny), r: rad, k: 0 });
+            }
+            Effect::Fear => {
+                let mut foes = vec![];
+                self.near_foe(team, gx, gy, rad, |q, _| if q.in_u == 0 { foes.push(q.id); });
+                for tid in foes { if let Some(q) = self.get_mut(tid) { q.mor = (q.mor - power).max(0); q.supp = (q.supp + 55).min(130); } }
+                self.ev.push(Ev::Boom { x: gx, y: gy, z: gz, r: rad, k: 0 });
+            }
+            Effect::Drain => {
+                let mut foes = vec![];
+                self.near_foe(team, gx, gy, rad, |q, _| if q.in_u == 0 { foes.push(q.id); });
+                let mut total_h = 0;
+                for tid in foes.into_iter().take(4) { self.hits.push((tid, power, 25, ow, false)); total_h += power / 2; }
+                if let Some(u) = self.get_mut(uid) { u.hp = (u.hp + total_h).min(ud.hp); }
+                self.ev.push(Ev::Boom { x: gx, y: gy, z: gz, r: rad / 2, k: 0 });
+            }
+            Effect::Smoke => {
+                self.smokes.push(Smoke { x: gx, y: gy, end: t + 480 });
+                self.ev.push(Ev::Smoke { x: gx, y: gy });
+                if power > 100 { self.explode(gx, gy, gz, rad / 2, power / 2, 30, ow, 0); }
+            }
+            Effect::Transmute => {
+                if let Some(p) = self.players.get_mut(ow as usize) { p.res[0] += power * 10; p.res[1] += (power / 3) * 10; }
+                self.ev.push(Ev::Boom { x: ux, y: uy, z: self.foot_z(ux, uy), r: cm(220), k: 0 });
+            }
+            Effect::Barricade => {
+                let h = self.get(uid).map_or(0, |u| u.dir);
+                self.trench(ux, uy, h);
+                if let Some(u) = self.get_mut(uid) { u.shield = u.shield.max(power); }
+            }
+        }
+        true
+    }
     fn apply_hits(&mut self) {
-        for (id, v, sup, o, blast) in std::mem::take(&mut self.hits) { let Some((dug, uz)) = self.get(id).map(|u| (u.in_b == 0 && self.cell(u.x, u.y).is_some_and(|c| self.cover[c] >= TRENCH), self.unit_z(u))) else { continue }; let u = self.get_mut(id).unwrap(); u.hp -= v; u.supp = (u.supp + if sup > 1 && dug { sup / 2 } else { sup }).min(130); if u.hp > 0 { continue; } let (squad, kind, ow, x, y, dir, b, cargo) = (u.squad, u.kind, u.owner, u.x, u.y, u.dir, u.in_b, std::mem::take(&mut u.cargo)); u.alive = false; u.in_b = 0; u.post = 0; self.free.push(id & 0xffff); if b != 0 { let bl = &mut self.buildings[b as usize - 1]; bl.inside.retain(|&q| q != id); if bl.inside.is_empty() && bl.def == 255 { bl.owner = NONE; } }
+        for (id, mut v, sup, o, blast) in std::mem::take(&mut self.hits) { let Some((dug, uz)) = self.get(id).map(|u| (u.in_b == 0 && self.cell(u.x, u.y).is_some_and(|c| self.cover[c] >= TRENCH), self.unit_z(u))) else { continue }; let u = self.get_mut(id).unwrap(); if u.shield > 0 && v > 0 { let abs = u.shield.min(v); u.shield -= abs; v -= abs; } u.hp -= v; u.supp = (u.supp + if sup > 1 && dug { sup / 2 } else { sup }).min(130); if u.hp > 0 { continue; } let (squad, kind, ow, x, y, dir, b, cargo) = (u.squad, u.kind, u.owner, u.x, u.y, u.dir, u.in_b, std::mem::take(&mut u.cargo)); u.alive = false; u.in_b = 0; u.post = 0; self.free.push(id & 0xffff); if b != 0 { let bl = &mut self.buildings[b as usize - 1]; bl.inside.retain(|&q| q != id); if bl.inside.is_empty() && bl.def == 255 { bl.owner = NONE; } }
             let mut l = vec![]; let t = self.team(ow); self.near(x, y, 14 * M, |i, q, _| if self.team(q.owner) == t { l.push((i, if q.squad == squad { 13 } else if kind == k::OFFICER { 12 } else { 3 })); }); for (i, v) in l { let q = &mut self.units[i]; q.mor -= if q.led > self.tick { v / 2 } else { v }; }
             let p = &mut self.players[ow as usize]; p.pop -= 1; p.lost += 1; if self.foe(o, ow) { self.players[o as usize].kills += 1; }
             if self.setup.mode == MODE_ASSAULT && self.team(ow) != 0 { self.assault_tickets = (self.assault_tickets - 1).max(0); }
@@ -1105,8 +1228,8 @@ impl World {
     fn sane(&self) -> bool {
         let (w, h, np) = (self.w, self.h, self.players.len()); let c = (w.max(0) * h.max(0)) as usize; let own = |o: u8| o == NONE || (o as usize) < np; let at = |x: i32, y: i32| x >= 0 && y >= 0 && x < w * M && y < h * M;
         self.map.w == w && self.map.h == h && MapData::from_bytes(&self.map.to_bytes()).is_some() && self.height.len() == self.map.height.len() && self.cover.len() == c && self.vis.len() == 8 && self.vis.iter().all(|v| v.len() == ((w / 4 + 1) * (h / 4 + 1)) as usize) && np <= 8 && self.setup.players.len() == np
-            && self.units.len() < 65536 && self.units.iter().all(|u| !u.alive || (u.kind as usize) < k::N && (u.owner as usize) < np && at(u.x, u.y) && u.in_b as usize <= self.buildings.len() && (u.in_b == 0 || u.post as usize <= self.buildings[u.in_b as usize - 1].elems.len())) && self.free.iter().all(|f| (*f as usize) < self.units.len())
-            && self.buildings.len() < 65535 && self.buildings.iter().enumerate().all(|(i, b)| b.id as usize == i + 1 && own(b.owner) && (b.free.as_ref().map_or(b.shape != 12 && b.len <= LEN && b.dep <= 10 && b.floors <= FLOORS, |p| b.shape == 12 && p.sane() && b.held.len() == b.elems.len() && (b.face.is_empty() || b.face.len() <= b.elems.len()) && b.elems.iter().all(|e| (e.side as usize) < b.dirs.len().max(2)))) && (b.coat.is_empty() || b.coat.len() == b.elems.len()) && b.signs.iter().all(|s| signed(s.2)) && b.plan as usize <= catalog().len() && b.elems.iter().all(|e| e.f <= 40) && (b.def == 255 || (b.def as usize) < rules().buildings.len()) && b.queue.iter().all(|k| (*k as usize) < k::N)) && self.trees.len() <= OBJS && self.props.len() <= OBJS && self.props.iter().all(|p| p.up.len() < o::ROWS) && self.bridges.len() < 65535 && self.zones.iter().all(|z| own(z.owner)) && self.charges.iter().all(|c| c.b as usize <= self.buildings.len() && own(c.owner)) && self.mines.iter().all(|m| own(m.owner)) && self.falls.iter().all(|f| f.b > 0 && f.b as usize <= self.buildings.len() && own(f.owner))
+            && self.units.len() < 65536 && self.units.iter().all(|u| !u.alive || (u.kind as usize) < rules().units.len() && (u.owner as usize) < np && at(u.x, u.y) && u.in_b as usize <= self.buildings.len() && (u.in_b == 0 || u.post as usize <= self.buildings[u.in_b as usize - 1].elems.len())) && self.free.iter().all(|f| (*f as usize) < self.units.len())
+            && self.buildings.len() < 65535 && self.buildings.iter().enumerate().all(|(i, b)| b.id as usize == i + 1 && own(b.owner) && (b.free.as_ref().map_or(b.shape != 12 && b.len <= LEN && b.dep <= 10 && b.floors <= FLOORS, |p| b.shape == 12 && p.sane() && b.held.len() == b.elems.len() && (b.face.is_empty() || b.face.len() <= b.elems.len()) && b.elems.iter().all(|e| (e.side as usize) < b.dirs.len().max(2)))) && (b.coat.is_empty() || b.coat.len() == b.elems.len()) && b.signs.iter().all(|s| signed(s.2)) && b.plan as usize <= catalog().len() && b.elems.iter().all(|e| e.f <= 40) && (b.def == 255 || (b.def as usize) < rules().buildings.len()) && b.queue.iter().all(|k| (*k as usize) < rules().units.len())) && self.trees.len() <= OBJS && self.props.len() <= OBJS && self.props.iter().all(|p| p.up.len() < o::ROWS) && self.bridges.len() < 65535 && self.zones.iter().all(|z| own(z.owner)) && self.charges.iter().all(|c| c.b as usize <= self.buildings.len() && own(c.owner)) && self.mines.iter().all(|m| own(m.owner)) && self.falls.iter().all(|f| f.b > 0 && f.b as usize <= self.buildings.len() && own(f.owner))
             && self.ctf_flags.len() <= 8 && self.assault_order.iter().all(|&z| (z as usize) < self.zones.len())
     }
 }

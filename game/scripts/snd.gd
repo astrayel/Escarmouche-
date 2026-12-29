@@ -3,7 +3,7 @@ extends Node
 const DIR := "res://assets/audio/"
 const GUN := {1: ["rifle", 3], 2: ["smg", 3], 3: ["lmg", 3], 4: ["sniper", 1], 5: ["throw", 1], 6: ["cannon", 2], 7: ["mortar", 2], 8: ["flame", 3], 9: ["hmg", 3], 0: ["sabre", 3]}
 var bank := {}; var pool: Array[AudioStreamPlayer3D] = []; var flat: Array[AudioStreamPlayer] = []; var loops := {}; var last := {}; var mus: Array[AudioStreamPlayer] = []; var mood := 0.; var want := 0.; var track := ""; var next := 0
-const LIST := ["a", "b", "c", "d", "e"]; var left := 0.; var fade := 1.; var queue := []  # suite aléatoire en partie, sans répétition immédiate
+const LIST := ["a", "b", "c", "d", "e", "f", "g", "h", "i"]; var left := 0.; var fade := 1.; var queue := []  # suite aléatoire en partie, sans répétition immédiate
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
