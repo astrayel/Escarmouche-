@@ -34,6 +34,12 @@ Prérequis : rustup (version de Rust figée par `rust-toolchain.toml` : la 1.101
 tools/build.sh
 ```
 
+Sous Windows natif (PowerShell, installe automatiquement les prérequis manquants, compile et génère `maj.json` / `maj.cfg` sans Python) :
+
+```powershell
+.\tools\build.ps1 -MajUrl "http://192.168.1.10/escarmouche/"
+```
+
 Le résultat va dans `build/linux` et `build/windows`. La CI n'exporte que pour Windows sur un tag poussé (`git tag v2.3.0 && git push origin v2.3.0`), ou pour Windows ou Linux au choix par lancement manuel (Actions > ci > Run workflow) ; sur une PR, elle ne lance que les tests.
 
 ### Mise à jour des clients
