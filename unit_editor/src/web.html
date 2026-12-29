@@ -1,154 +1,1220 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><title>Escarmouche — Éditeur d'unités</title>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Escarmouche — Atelier d'Unités</title>
 <style>
-body{margin:0;font-family:system-ui,sans-serif;background:#161512;color:#efe3c8;display:flex;height:100vh}
-aside{width:260px;background:#1e1c17;border-right:1px solid #3c3426;padding:14px;display:flex;flex-direction:column;gap:8px;overflow:auto}
-main{flex:1;padding:18px 24px;overflow:auto}
-h1,h2{color:#e0a94a;margin:4px 0 10px}
-button{background:#2d281f;color:#efe3c8;border:1px solid #6b5839;border-radius:6px;padding:7px 11px;cursor:pointer}
-button:hover{background:#3d3527}
-button.primary{background:#6d4f1d;border-color:#e0a94a}
-input,select,textarea{background:#24211b;color:#efe3c8;border:1px solid #4d4230;border-radius:5px;padding:6px;width:100%;box-sizing:border-box}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
-label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#c9bba0}
-.card{background:#1e1c17;border:1px solid #3c3426;border-radius:8px;padding:12px;margin-bottom:12px}
-.magic{border-color:#8b5cf6;background:#1d1726}
-.msg{padding:8px;border-radius:6px;background:#233022;color:#9fe08a;margin-top:8px;display:none}
-.err{background:#351c1c;color:#ff9b9b}
-small{color:#9f927a}
-</style></head><body>
-<aside>
-  <h2>Unités</h2>
-  <small id="udir"></small>
-  <button class="primary" onclick="newUnit()">+ Nouvelle unité</button>
-  <div id="ulist" style="display:flex;flex-direction:column;gap:5px"></div>
-</aside>
-<main>
-  <h1>Escarmouche — Éditeur d'unités (escarmouche-unit-v1)</h1>
-  <div class="card"><div class="grid">
-    <label>ID<input id="id"></label>
-    <label>Nom (FR)<input id="name_fr"></label>
-    <label>Nom (EN)<input id="name_en"></label>
-    <label>Description (FR)<input id="desc_fr"></label>
-    <label>Description (EN)<input id="desc_en"></label>
-    <label>Bâtiment<select id="at"></select></label>
-  </div></div>
-  <div class="card"><h2>Apparence</h2><div class="grid">
-    <label>Costume<select id="costume"></select></label>
-    <label>Casque<select id="helmet"><option value="adrian">Adrian (Bleu)</option><option value="stahlhelm">Stahlhelm (Rouge)</option></select></label>
-    <label>Teinte (#RRGGBB, vide=défaut)<input id="tint" placeholder="#5a7a4c"></label>
-    <label>Taille (0.75–1.4)<input id="scale" type="number" step="0.05" value="1.0"></label>
-  </div></div>
-  <div class="card"><h2>Armes (définissent les dégâts)</h2><div class="grid">
-    <label>Arme 1<select id="weapon1"></select></label>
-    <label>Arme 2<select id="weapon2"></select></label>
-  </div></div>
-  <div class="card"><h2>Caractéristiques</h2><div class="grid">
-    <label>Effectif escouade<input id="squad" type="number" value="6"></label>
-    <label>Points de vie<input id="hp" type="number" value="240"></label>
-    <label>Armure<input id="armor" type="number" value="4"></label>
-    <label>Vitesse (cm/s)<input id="speed" type="number" value="300"></label>
-    <label>Vue (m)<input id="sight" type="number" value="58"></label>
-    <label>Aura officier (cm)<input id="aura" type="number" value="0"></label>
-    <label>Soin / réparation<input id="heal" type="number" value="0"></label>
-    <label>Mines<input id="mines" type="number" value="0"></label>
-    <label>Fumigènes<input id="smoke" type="number" value="0"></label>
-    <label>Coût vivres<input id="cost_s" type="number" value="100"></label>
-    <label>Coût carburant<input id="cost_f" type="number" value="0"></label>
-  </div></div>
-  <div class="card magic"><h2>Arcanes (code secret)</h2>
-    <div class="grid">
-      <label>Code secret<input id="secret" placeholder="Entrer le code secret…" oninput="tryUnlock()"></label>
-      <label id="mwrap" style="display:none">Pouvoir magique<select id="magic_id"></select></label>
-    </div>
-    <div id="mpower_editor" style="display:none;margin-top:12px;border-top:1px solid #4c3575;padding-top:10px">
-      <h3 style="color:#c4b5fd;margin:0 0 8px">Créer / modifier un pouvoir personnalisé</h3>
-      <div class="grid">
-        <label>ID pouvoir<input id="cp_id" placeholder="solar_lance"></label>
-        <label>Nom (FR)<input id="cp_fr" placeholder="Lance solaire"></label>
-        <label>Nom (EN)<input id="cp_en" placeholder="Solar Lance"></label>
-        <label>École<select id="cp_school"><option>fire</option><option>ice</option><option>storm</option><option>earth</option><option>light</option><option>shadow</option></select></label>
-        <label>Effet<select id="cp_effect"><option>blast</option><option>chain</option><option>frost</option><option>heal</option><option>shield</option><option>haste</option><option>stealth</option><option>blink</option><option>fear</option><option>drain</option><option>smoke</option><option>transmute</option><option>quake</option><option>barricade</option></select></label>
-        <label>Recharge (tics)<input id="cp_cd" type="number" value="220"></label>
-        <label>Portée (cm)<input id="cp_range" type="number" value="6000"></label>
-        <label>Rayon (cm)<input id="cp_rad" type="number" value="450"></label>
-        <label>Puissance<input id="cp_pow" type="number" value="200"></label>
+:root{
+  --void:#120e0b; --bg:#1a1410; --panel:#241c16; --panel2:#2d231b; --panel3:#372b21;
+  --border:#594630; --border-hi:#8b6d47; --gold:#e0a94a; --gold-dim:#a37930;
+  --ink:#efe3c8; --dim:#b3a383; --muted:#7f7159;
+  --ok:#8cc665; --warn:#e6a23c; --danger:#d9534f; --arcana:#a78bfa; --arcana-bg:#21182d;
+  --font:'Segoe UI',system-ui,-apple-system,sans-serif;
+  --serif:Georgia,'Times New Roman',serif;
+  --mono:ui-monospace,'Cascadia Code',Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--void);color:var(--ink);font-family:var(--font);font-size:13px;user-select:none}
+button,input,select,textarea{font-family:inherit;font-size:12.5px;color:var(--ink)}
+::-webkit-scrollbar{width:7px;height:7px}
+::-webkit-scrollbar-track{background:var(--void)}
+::-webkit-scrollbar-thumb{background:#473827;border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:var(--border-hi)}
+
+/* Shell */
+.app{display:grid;grid-template-rows:48px 1fr 26px;height:100vh}
+.topbar{display:flex;align-items:center;gap:10px;padding:0 14px;background:linear-gradient(180deg,#282018,#1d1712);border-bottom:1px solid var(--border);box-shadow:0 2px 10px rgba(0,0,0,.45);z-index:5}
+.brand{display:flex;align-items:center;gap:9px;padding-right:12px;border-right:1px solid var(--border)}
+.emblem{width:26px;height:26px;border-radius:4px;background:linear-gradient(135deg,#6d5022,#3b2b14);border:1px solid var(--gold);display:grid;place-items:center;font-family:var(--serif);font-weight:700;color:var(--gold);font-size:14px}
+.brand-t{font-family:var(--serif);font-size:15px;letter-spacing:.6px;color:var(--gold);font-weight:700}
+.brand-s{font-size:10px;color:var(--dim);letter-spacing:1.2px;text-transform:uppercase}
+.cur-meta{display:flex;align-items:center;gap:8px;min-width:0}
+.cur-name{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+.cur-id{font-family:var(--mono);font-size:11px;color:var(--dim);background:var(--void);padding:2px 6px;border-radius:3px;border:1px solid #3a2e21}
+.dirty{width:8px;height:8px;border-radius:50%;background:var(--gold);display:none;box-shadow:0 0 6px var(--gold)}
+.dirty.on{display:inline-block}
+.spacer{flex:1}
+.tb-group{display:flex;align-items:center;gap:5px}
+
+.btn{background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:5px 10px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:background .12s,border-color .12s}
+.btn:hover{background:var(--panel3);border-color:var(--gold)}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:linear-gradient(180deg,#7a5926,#583e18);border-color:var(--gold);color:#fff;font-weight:600}
+.btn.primary:hover{background:linear-gradient(180deg,#926b2f,#6c4d1f)}
+.btn.danger{border-color:#6d3030;color:#f3a6a4}
+.btn.danger:hover{background:#471f1f;border-color:var(--danger)}
+.btn.arcana{background:#2d1f42;border-color:var(--arcana);color:#e9ddff}
+.btn.arcana:hover{background:#3c2858}
+.btn.sm{padding:3px 7px;font-size:11.5px}
+.btn.icon{padding:5px 7px;min-width:28px;justify-content:center}
+.btn.active{background:#5c4522;border-color:var(--gold);color:#fff}
+
+/* Workspace 3-pane */
+.workspace{display:grid;grid-template-columns:252px 1fr 428px;min-height:0}
+
+/* Left Library */
+.rail{background:var(--bg);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+.rail-head{padding:10px;border-bottom:1px solid #35291d;display:flex;flex-direction:column;gap:7px}
+.search{background:var(--void);border:1px solid var(--border);border-radius:4px;padding:6px 8px;width:100%}
+.search:focus{outline:none;border-color:var(--gold)}
+.pills{display:flex;gap:4px;flex-wrap:wrap}
+.pill{background:var(--panel);border:1px solid #3d3022;color:var(--dim);border-radius:3px;padding:2px 7px;font-size:11px;cursor:pointer}
+.pill.on{background:#513c1d;border-color:var(--gold);color:var(--ink)}
+.ulist{flex:1;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:6px}
+.ucard{background:var(--panel);border:1px solid #3c2f21;border-radius:5px;padding:8px 9px;cursor:pointer;display:flex;gap:9px;align-items:center;text-align:left;transition:border-color .12s,background .12s}
+.ucard:hover{border-color:var(--border-hi);background:var(--panel2)}
+.ucard.sel{border-color:var(--gold);background:#33271a;box-shadow:inset 3px 0 0 var(--gold)}
+.uswatch{width:28px;height:28px;border-radius:4px;border:1px solid rgba(255,255,255,.22);flex-shrink:0;display:grid;place-items:center;font-weight:700;font-size:11px;color:#fff;text-shadow:0 1px 2px #000}
+.umeta{min-width:0;flex:1}
+.uname{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.usub{font-size:11px;color:var(--dim);display:flex;gap:6px;margin-top:2px}
+.tag-m{color:var(--arcana);font-weight:600}
+.rail-foot{padding:8px 10px;border-top:1px solid #35291d;background:#16110d}
+.tpl-title{font-size:10.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);margin-bottom:5px}
+.tpl-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+
+/* Center Stage */
+.stage{display:flex;flex-direction:column;min-width:0;min-height:0;background:radial-gradient(circle at 50% 40%,#261e16 0%,#15100c 85%);position:relative}
+.stage-bar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid #35291d;background:rgba(20,15,11,.85);gap:8px;flex-wrap:wrap}
+.seg{display:inline-flex;background:var(--void);border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.seg button{border:none;background:transparent;color:var(--dim);padding:5px 11px;cursor:pointer;font-size:12px}
+.seg button.on{background:#5c4522;color:#fff;font-weight:600}
+.stage-body{flex:1;position:relative;min-height:0;overflow:hidden}
+#canvas{width:100%;height:100%;display:block;cursor:grab}
+#canvas:active{cursor:grabbing}
+.bench{position:absolute;inset:0;overflow:auto;padding:16px 20px;display:none;background:var(--bg)}
+.bench.on{display:block}
+.hud-tl{position:absolute;top:12px;left:12px;display:flex;flex-direction:column;gap:5px;pointer-events:none}
+.hud-chip{background:rgba(20,15,11,.86);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-size:11.5px;color:var(--ink);display:inline-flex;gap:8px;align-items:center;backdrop-filter:blur(4px)}
+.hud-chip b{color:var(--gold)}
+.hud-bl{position:absolute;bottom:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;pointer-events:none}
+.hud-bl>*{pointer-events:auto}
+.anim-bar{display:flex;gap:4px;background:rgba(20,15,11,.88);border:1px solid var(--border);padding:4px;border-radius:5px;flex-wrap:wrap}
+
+/* Benchmark panel */
+.bench-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:14px}
+.kpi{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:12px}
+.kpi h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--gold)}
+.kpi-val{font-size:24px;font-weight:700;font-family:var(--serif);color:var(--ink)}
+.kpi-sub{font-size:11.5px;color:var(--dim);margin-top:3px}
+.bar-row{display:grid;grid-template-columns:115px 1fr 56px;align-items:center;gap:8px;margin:6px 0;font-size:12px}
+.bar-bg{height:8px;background:var(--void);border:1px solid #3c2f21;border-radius:3px;overflow:hidden}
+.bar-fill{height:100%;background:linear-gradient(90deg,#a37930,var(--gold))}
+table.duel{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);border-radius:6px;overflow:hidden}
+table.duel th,table.duel td{padding:7px 10px;border-bottom:1px solid #33271b;text-align:left;font-size:12px}
+table.duel th{background:#2d231a;color:var(--gold);font-weight:600;text-transform:uppercase;font-size:11px;letter-spacing:.5px}
+.win{color:var(--ok);font-weight:600} .lose{color:var(--danger);font-weight:600} .even{color:var(--gold)}
+
+/* Right Inspector */
+.insp{background:var(--bg);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+.tabs{display:grid;grid-template-columns:repeat(6,1fr);background:#15100c;border-bottom:1px solid var(--border)}
+.tab{background:transparent;border:none;border-bottom:2px solid transparent;color:var(--dim);padding:9px 4px;cursor:pointer;font-size:11.5px;font-weight:600;text-align:center}
+.tab:hover{color:var(--ink);background:#201913}
+.tab.on{color:var(--gold);border-bottom-color:var(--gold);background:var(--bg)}
+.tab.magic-tab.on{color:var(--arcana);border-bottom-color:var(--arcana)}
+.pane{flex:1;overflow:auto;padding:12px 14px;display:none}
+.pane.on{display:block}
+.sec{background:var(--panel);border:1px solid #3e3123;border-radius:6px;padding:10px 11px;margin-bottom:10px}
+.sec-t{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--gold);font-weight:700;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:7px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin-bottom:7px}
+.fld{display:flex;flex-direction:column;gap:3px;margin-bottom:7px}
+.fld label{font-size:11.5px;color:var(--dim);display:flex;justify-content:space-between}
+.fld label span{color:var(--gold);font-family:var(--mono)}
+input[type=text],input[type=number],select,textarea{background:var(--void);border:1px solid #483826;border-radius:4px;padding:5px 7px;width:100%}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--gold)}
+input[type=range]{width:100%;accent-color:var(--gold);cursor:pointer;margin:2px 0}
+input[type=color]{width:38px;height:28px;border:1px solid var(--border);background:var(--void);border-radius:4px;padding:1px;cursor:pointer}
+
+/* Costume & swatch grids */
+.costume-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.ccard{background:var(--void);border:1px solid #3f3223;border-radius:5px;padding:7px 6px;cursor:pointer;text-align:center;transition:border-color .12s}
+.ccard:hover{border-color:var(--border-hi)}
+.ccard.on{border-color:var(--gold);background:#332617;box-shadow:inset 0 0 0 1px var(--gold)}
+.ccard .ci{font-size:11px;font-weight:600;color:var(--ink)}
+.ccard .cs{font-size:10px;color:var(--muted);margin-top:2px}
+.swatches{display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}
+.sw{width:24px;height:24px;border-radius:4px;border:1px solid rgba(255,255,255,.3);cursor:pointer}
+.sw:hover{transform:scale(1.1);border-color:var(--gold)}
+
+/* Weapon detail box */
+.wstat-bar{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:6px;background:var(--void);padding:6px;border-radius:4px;border:1px solid #35291d;font-size:11px}
+.wstat-bar div{text-align:center}
+.wstat-bar b{display:block;color:var(--gold);font-size:12.5px}
+details.adv{margin-top:7px;border-top:1px solid #382c1f;padding-top:6px}
+details.adv summary{cursor:pointer;color:var(--dim);font-size:11.5px;margin-bottom:6px}
+details.adv summary:hover{color:var(--gold)}
+
+/* Arcana */
+.vault{background:linear-gradient(180deg,#231830,#181122);border:1px solid #593b85;border-radius:6px;padding:16px;text-align:center}
+.vault h3{margin:0 0 6px;color:var(--arcana);font-family:var(--serif)}
+.power-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:260px;overflow:auto;margin-top:8px}
+.pcard{background:#181222;border:1px solid #3e2b59;border-radius:5px;padding:7px 8px;cursor:pointer;text-align:left}
+.pcard:hover{border-color:var(--arcana)}
+.pcard.on{border-color:#d8b4fe;background:#2f1f47;box-shadow:inset 3px 0 0 var(--arcana)}
+.pcard .pn{font-weight:600;color:#efe3ff;font-size:12px}
+.pcard .ps{font-size:10.5px;color:#b49fd6;margin-top:2px}
+
+/* JSON editor */
+#json_box{width:100%;height:420px;font-family:var(--mono);font-size:11.5px;line-height:1.45;resize:vertical}
+
+/* Status bar */
+.statusbar{display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:#120e0b;border-top:1px solid var(--border);font-size:11px;color:var(--dim)}
+.toast{position:fixed;bottom:36px;left:50%;transform:translateX(-50%);background:#25351e;border:1px solid var(--ok);color:#d7f5c4;padding:7px 14px;border-radius:5px;font-size:12.5px;display:none;z-index:20;box-shadow:0 4px 16px rgba(0,0,0,.5)}
+.toast.err{background:#3b1a1a;border-color:var(--danger);color:#ffd0ce}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOP COMMAND BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="emblem">E</div>
+      <div>
+        <div class="brand-t">ESCARMOUCHE</div>
+        <div class="brand-s">Atelier d'Unités · 1914</div>
       </div>
-      <button style="margin-top:8px" onclick="savePower()">Enregistrer ce pouvoir</button>
     </div>
+    <div class="cur-meta">
+      <span id="dirty" class="dirty" title="Modifications non enregistrées"></span>
+      <span id="hdr_name" class="cur-name">—</span>
+      <span id="hdr_id" class="cur-id">—</span>
+    </div>
+    <div class="spacer"></div>
+    <div class="tb-group">
+      <button class="btn icon" title="Annuler (Ctrl+Z)" onclick="undo()">↶</button>
+      <button class="btn icon" title="Rétablir (Ctrl+Y)" onclick="redo()">↷</button>
+      <button class="btn" onclick="duplicateUnit()">Dupliquer</button>
+      <button class="btn" onclick="$('file_in').click()">Importer JSON</button>
+      <input id="file_in" type="file" accept=".json" style="display:none" onchange="importFile(event)">
+      <button class="btn" onclick="exportToGame()">Exporter → Jeu</button>
+      <button class="btn primary" onclick="saveUnit()">Enregistrer (Ctrl+S)</button>
+      <button class="btn danger icon" title="Supprimer l'unité" onclick="delUnit()">✕</button>
+    </div>
+  </header>
+
+  <!-- 3-PANE WORKSPACE -->
+  <div class="workspace">
+    <!-- LEFT LIBRARY -->
+    <aside class="rail">
+      <div class="rail-head">
+        <button class="btn primary" style="width:100%;justify-content:center" onclick="newUnit()">+ Nouvelle unité</button>
+        <input id="q" class="search" placeholder="Rechercher une unité…" oninput="renderList()">
+        <div class="pills">
+          <button class="pill on" data-f="all" onclick="setFilter(this)">Toutes</button>
+          <button class="pill" data-f="foot" onclick="setFilter(this)">Infanterie</button>
+          <button class="pill" data-f="horse" onclick="setFilter(this)">Cavalerie</button>
+          <button class="pill" data-f="magic" onclick="setFilter(this)">Arcanes</button>
+        </div>
+      </div>
+      <div id="ulist" class="ulist"></div>
+      <div class="rail-foot">
+        <div class="tpl-title">Modèles de départ</div>
+        <div class="tpl-grid">
+          <button class="btn sm" onclick="loadTemplate('chasseur')">Chasseur</button>
+          <button class="btn sm" onclick="loadTemplate('sniper')">Tireur d'élite</button>
+          <button class="btn sm" onclick="loadTemplate('hussard')">Hussard</button>
+          <button class="btn sm" onclick="loadTemplate('assaut')">Choc / Sap.</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER INTERACTIVE STAGE -->
+    <section class="stage">
+      <div class="stage-bar">
+        <div class="seg">
+          <button id="vm_model" class="on" onclick="setView('model')">Modèle 360°</button>
+          <button id="vm_tactical" onclick="setView('tactical')">Carte &amp; Portées</button>
+          <button id="vm_bench" onclick="setView('bench')">Banc d'Essai</button>
+        </div>
+        <div id="form_seg" class="seg" style="display:none">
+          <button class="on" onclick="setForm(0,this)">Carré</button>
+          <button onclick="setForm(1,this)">Ligne</button>
+          <button onclick="setForm(2,this)">Colonne</button>
+          <button onclick="setForm(3,this)">Coin</button>
+        </div>
+        <div class="tb-group">
+          <button class="btn sm" onclick="triggerFire()">Tester le tir</button>
+          <button id="btn_cast_stage" class="btn sm arcana" style="display:none" onclick="triggerCast()">Lancer le sort</button>
+        </div>
+      </div>
+
+      <div class="stage-body">
+        <canvas id="canvas"></canvas>
+        <div id="hud_tl" class="hud-tl"></div>
+        <div id="hud_bl" class="hud-bl">
+          <div id="anim_bar" class="anim-bar">
+            <button class="btn sm active" data-a="idle" onclick="setAnim('idle',this)">Repos</button>
+            <button class="btn sm" data-a="run" onclick="setAnim('run',this)">Course</button>
+            <button class="btn sm" data-a="aim" onclick="setAnim('aim',this)">Visée</button>
+            <button class="btn sm" data-a="fire" onclick="setAnim('fire',this)">Tir</button>
+            <button class="btn sm" data-a="melee" onclick="setAnim('melee',this)">Assaut</button>
+            <button class="btn sm" data-a="cast" onclick="setAnim('cast',this)">Sort</button>
+          </div>
+          <div class="hud-chip" id="stage_hint">Glisser pour pivoter 360° · Molette pour zoomer</div>
+        </div>
+        <div id="bench" class="bench"></div>
+      </div>
+    </section>
+
+    <!-- RIGHT INSPECTOR -->
+    <aside class="insp">
+      <nav class="tabs">
+        <button class="tab on" data-t="id" onclick="setTab(this)">Identité</button>
+        <button class="tab" data-t="gfx" onclick="setTab(this)">Graphismes</button>
+        <button class="tab" data-t="wep" onclick="setTab(this)">Armement</button>
+        <button class="tab" data-t="stat" onclick="setTab(this)">Stats</button>
+        <button class="tab magic-tab" data-t="arc" onclick="setTab(this)">Arcanes</button>
+        <button class="tab" data-t="json" onclick="setTab(this)">JSON</button>
+      </nav>
+
+      <!-- TAB 1: IDENTITÉ -->
+      <div id="pane_id" class="pane on">
+        <div class="sec">
+          <div class="sec-t">Désignation</div>
+          <div class="fld"><label>Identifiant fichier (sans .json)</label><input id="f_id" type="text" oninput="fromForm()"></div>
+          <div class="row2">
+            <div class="fld"><label>Nom (FR)</label><input id="f_name_fr" type="text" oninput="fromForm()"></div>
+            <div class="fld"><label>Nom (EN)</label><input id="f_name_en" type="text" oninput="fromForm()"></div>
+          </div>
+          <div class="fld"><label>Description tactique (FR)</label><textarea id="f_desc_fr" rows="2" oninput="fromForm()"></textarea></div>
+          <div class="fld"><label>Description tactique (EN)</label><textarea id="f_desc_en" rows="2" oninput="fromForm()"></textarea></div>
+        </div>
+        <div class="sec">
+          <div class="sec-t">Recrutement &amp; Logistique <button class="btn sm" onclick="applySuggestedCost()">Coût équilibré</button></div>
+          <div class="row2">
+            <div class="fld"><label>Bâtiment</label><select id="f_at" onchange="fromForm()"></select></div>
+            <div class="fld"><label>Effectif escouade <span id="v_squad">6</span></label><input id="f_squad" type="range" min="1" max="12" step="1" oninput="fromForm()"></div>
+          </div>
+          <div class="row3">
+            <div class="fld"><label>Vivres</label><input id="f_cost_s" type="number" min="10" max="2000" step="5" oninput="fromForm()"></div>
+            <div class="fld"><label>Carburant</label><input id="f_cost_f" type="number" min="0" max="1000" step="5" oninput="fromForm()"></div>
+            <div class="fld"><label>Temps (tics)</label><input id="f_time" type="number" min="40" max="1200" step="10" oninput="fromForm()"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: GRAPHISMES & EFFETS -->
+      <div id="pane_gfx" class="pane">
+        <div class="sec">
+          <div class="sec-t">Costume &amp; Silhouette 3D</div>
+          <div id="costume_grid" class="costume-grid"></div>
+        </div>
+        <div class="sec">
+          <div class="sec-t">Casque, Uniforme &amp; Proportions</div>
+          <div class="row2">
+            <div class="fld"><label>Casque</label>
+              <select id="f_helmet" onchange="fromForm()">
+                <option value="adrian">Casque Adrian (Bleu)</option>
+                <option value="stahlhelm">Stahlhelm (Rouge)</option>
+              </select>
+            </div>
+            <div class="fld"><label>Échelle <span id="v_scale">1.00×</span></label><input id="f_scale" type="range" min="0.75" max="1.45" step="0.05" oninput="fromForm()"></div>
+          </div>
+          <div class="fld">
+            <label>Teinte d'uniforme <button class="btn sm" onclick="clearTint()">Défaut du camp</button></label>
+            <div style="display:flex;gap:8px;align-items:center">
+              <input id="f_tint_pick" type="color" value="#4c6b8a" oninput="$('f_tint').value=this.value;fromForm()">
+              <input id="f_tint" type="text" placeholder="Vide = couleur du camp" oninput="syncColorPick();fromForm()">
+            </div>
+            <div class="swatches">
+              <div class="sw" style="background:#5b7fa6" title="Bleu Horizon 1915" onclick="setTint('#5b7fa6')"></div>
+              <div class="sw" style="background:#6d7664" title="Feldgrau 1914" onclick="setTint('#6d7664')"></div>
+              <div class="sw" style="background:#7d714f" title="Kaki Britannique" onclick="setTint('#7d714f')"></div>
+              <div class="sw" style="background:#3e4f39" title="Chasseur Forêt" onclick="setTint('#3e4f39')"></div>
+              <div class="sw" style="background:#7a2e2e" title="Garde Cramoisie" onclick="setTint('#7a2e2e')"></div>
+              <div class="sw" style="background:#2e3038" title="Assaut Nocturne" onclick="setTint('#2e3038')"></div>
+              <div class="sw" style="background:#c9a24c" title="Garde Dorée" onclick="setTint('#c9a24c')"></div>
+              <div class="sw" style="background:#5a3d7a" title="Ordre Arcanique" onclick="setTint('#5a3d7a')"></div>
+            </div>
+          </div>
+          <div class="fld"><label>Intensité de la teinte <span id="v_tstr">65%</span></label><input id="f_tstr" type="range" min="0.1" max="1.0" step="0.05" oninput="fromForm()"></div>
+        </div>
+        <div class="sec">
+          <div class="sec-t">Effets visuels (VFX)</div>
+          <div class="row3">
+            <div class="fld"><label>Flash de tir</label><input id="f_vfx_muzzle" type="color" value="#ffd27a" oninput="fromForm()"></div>
+            <div class="fld"><label>Cercle d'aura</label><input id="f_vfx_aura" type="color" value="#e0a94a" oninput="fromForm()"></div>
+            <div class="fld"><label>Énergie sort</label><input id="f_vfx_magic" type="color" value="#a78bfa" oninput="fromForm()"></div>
+          </div>
+          <div class="fld"><label>Traînée visuelle</label>
+            <select id="f_vfx_trail" onchange="fromForm()">
+              <option value="none">Aucune (standard)</option>
+              <option value="dust">Poussière de marche</option>
+              <option value="sparks">Étincelles de poudre</option>
+              <option value="embers">Braises incandescentes</option>
+              <option value="frost">Cristaux de givre</option>
+              <option value="shadow">Brume d'ombre</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: ARMEMENT -->
+      <div id="pane_wep" class="pane">
+        <div class="sec">
+          <div class="sec-t">Arme principale (Arme 1)</div>
+          <div class="fld"><select id="f_w1" onchange="onPresetChange(1)"></select></div>
+          <div id="w1_stats" class="wstat-bar"></div>
+          <details class="adv">
+            <summary>Réglage fin des caractéristiques de l'arme 1</summary>
+            <div class="row3">
+              <div class="fld"><label>Portée (cm)</label><input id="w1_range" type="number" step="100" oninput="onWeaponTune(1)"></div>
+              <div class="fld"><label>Dégâts</label><input id="w1_dmg" type="number" step="5" oninput="onWeaponTune(1)"></div>
+              <div class="fld"><label>Pénétration</label><input id="w1_pen" type="number" step="2" oninput="onWeaponTune(1)"></div>
+            </div>
+            <div class="row3">
+              <div class="fld"><label>Recharge (tics)</label><input id="w1_reload" type="number" step="2" oninput="onWeaponTune(1)"></div>
+              <div class="fld"><label>Précision</label><input id="w1_acc" type="number" step="1" oninput="onWeaponTune(1)"></div>
+              <div class="fld"><label>Suppression</label><input id="w1_supp" type="number" step="2" oninput="onWeaponTune(1)"></div>
+            </div>
+            <div class="row3">
+              <div class="fld"><label>Souffle (cm)</label><input id="w1_splash" type="number" step="25" oninput="onWeaponTune(1)"></div>
+              <div class="fld"><label>Portée min</label><input id="w1_min" type="number" step="50" oninput="onWeaponTune(1)"></div>
+              <div class="fld"><label>Chargeur</label><input id="w1_mag" type="number" step="1" oninput="onWeaponTune(1)"></div>
+            </div>
+          </details>
+        </div>
+        <div class="sec">
+          <div class="sec-t">Arme secondaire (Arme 2)</div>
+          <div class="fld"><select id="f_w2" onchange="onPresetChange(2)"></select></div>
+          <div id="w2_stats" class="wstat-bar"></div>
+          <details id="w2_adv" class="adv">
+            <summary>Réglage fin des caractéristiques de l'arme 2</summary>
+            <div class="row3">
+              <div class="fld"><label>Portée (cm)</label><input id="w2_range" type="number" step="100" oninput="onWeaponTune(2)"></div>
+              <div class="fld"><label>Dégâts</label><input id="w2_dmg" type="number" step="5" oninput="onWeaponTune(2)"></div>
+              <div class="fld"><label>Pénétration</label><input id="w2_pen" type="number" step="2" oninput="onWeaponTune(2)"></div>
+            </div>
+            <div class="row3">
+              <div class="fld"><label>Recharge (tics)</label><input id="w2_reload" type="number" step="2" oninput="onWeaponTune(2)"></div>
+              <div class="fld"><label>Précision</label><input id="w2_acc" type="number" step="1" oninput="onWeaponTune(2)"></div>
+              <div class="fld"><label>Suppression</label><input id="w2_supp" type="number" step="2" oninput="onWeaponTune(2)"></div>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <!-- TAB 4: CARACTÉRISTIQUES -->
+      <div id="pane_stat" class="pane">
+        <div class="sec">
+          <div class="sec-t">Résistance &amp; Mobilité</div>
+          <div class="fld"><label>Points de vie (Fusilier = 220) <span id="v_hp">240</span></label><input id="f_hp" type="range" min="60" max="1500" step="10" oninput="fromForm()"></div>
+          <div class="fld"><label>Armure (0 = tissu, 60 = char) <span id="v_armor">4</span></label><input id="f_armor" type="range" min="0" max="100" step="1" oninput="fromForm()"></div>
+          <div class="fld"><label>Vitesse (cm/s · Fusilier = 290) <span id="v_speed">300</span></label><input id="f_speed" type="range" min="120" max="1000" step="10" oninput="fromForm()"></div>
+          <div class="fld"><label>Champ de vision (m) <span id="v_sight">58 m</span></label><input id="f_sight" type="range" min="25" max="130" step="1" oninput="fromForm()"></div>
+        </div>
+        <div class="sec">
+          <div class="sec-t">Spécialisations &amp; Soutien</div>
+          <div class="fld"><label>Aura de commandement (cm) <span id="v_aura">0 m</span></label><input id="f_aura" type="range" min="0" max="3500" step="100" oninput="fromForm()"></div>
+          <div class="fld"><label>Soin / réparation par tic <span id="v_heal">0</span></label><input id="f_heal" type="range" min="0" max="25" step="1" oninput="fromForm()"></div>
+          <div class="row2">
+            <div class="fld"><label>Mines antichars <span id="v_mines">0</span></label><input id="f_mines" type="range" min="0" max="12" step="1" oninput="fromForm()"></div>
+            <div class="fld"><label>Fumigènes <span id="v_smoke">0</span></label><input id="f_smoke" type="range" min="0" max="6" step="1" oninput="fromForm()"></div>
+          </div>
+          <div class="row2">
+            <div class="fld"><label>Dégâts antiaériens <span id="v_aa">0</span></label><input id="f_aa" type="range" min="0" max="50" step="2" oninput="fromForm()"></div>
+            <div class="fld"><label>Portée AA (cm) <span id="v_aar">0 m</span></label><input id="f_aar" type="range" min="0" max="11000" step="500" oninput="fromForm()"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: ARCANES -->
+      <div id="pane_arc" class="pane">
+        <div id="vault" class="vault">
+          <h3>Coffre des Arcanes</h3>
+          <p style="color:var(--dim);font-size:12px;margin:0 0 12px">Saisissez le code secret partagé avec le jeu pour déverrouiller les 54 pouvoirs magiques et l'éditeur de sorts personnalisés.</p>
+          <input id="f_secret" type="text" placeholder="Code secret…" style="text-align:center;letter-spacing:2px;font-weight:700;max-width:220px;margin:0 auto" oninput="tryUnlock()">
+        </div>
+        <div id="arc_body" style="display:none">
+          <div class="sec" style="border-color:#593b85;background:var(--arcana-bg)">
+            <div class="sec-t" style="color:var(--arcana)">Grimoire (<span id="p_cnt">54</span> pouvoirs) <button class="btn sm" onclick="clearMagic()">Aucun sort</button></div>
+            <div class="row2">
+              <select id="p_school" onchange="renderPowers()"></select>
+              <input id="p_search" type="text" placeholder="Filtrer un sort…" oninput="renderPowers()">
+            </div>
+            <div id="power_grid" class="power-grid"></div>
+            <div id="sel_power_info" style="margin-top:8px;font-size:11.5px;color:#d8c8f5"></div>
+          </div>
+          <div class="sec" style="border-color:#593b85;background:var(--arcana-bg)">
+            <div class="sec-t" style="color:var(--arcana)">Créer / Modifier un Pouvoir <button class="btn sm arcana" onclick="triggerCast()">Prévisualiser</button></div>
+            <div class="row2">
+              <div class="fld"><label>ID pouvoir</label><input id="cp_id" type="text" placeholder="solar_lance"></div>
+              <div class="fld"><label>Couleur VFX</label><input id="cp_col" type="color" value="#c084fc"></div>
+            </div>
+            <div class="row2">
+              <div class="fld"><label>Nom (FR)</label><input id="cp_fr" type="text" placeholder="Lance solaire"></div>
+              <div class="fld"><label>Nom (EN)</label><input id="cp_en" type="text" placeholder="Solar Lance"></div>
+            </div>
+            <div class="row2">
+              <div class="fld"><label>École</label><select id="cp_school"></select></div>
+              <div class="fld"><label>Effet moteur</label><select id="cp_effect"></select></div>
+            </div>
+            <div class="row2">
+              <div class="fld"><label>Recharge (tics)</label><input id="cp_cd" type="number" value="220"></div>
+              <div class="fld"><label>Puissance</label><input id="cp_pow" type="number" value="200"></div>
+            </div>
+            <div class="row2">
+              <div class="fld"><label>Portée (cm)</label><input id="cp_range" type="number" value="6000"></div>
+              <div class="fld"><label>Rayon (cm)</label><input id="cp_rad" type="number" value="450"></div>
+            </div>
+            <button class="btn arcana" style="width:100%;justify-content:center" onclick="savePower()">Enregistrer &amp; équiper ce pouvoir</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 6: JSON LIVE -->
+      <div id="pane_json" class="pane">
+        <div class="sec">
+          <div class="sec-t">Format ouvert escarmouche-unit-v1
+            <div style="display:flex;gap:5px">
+              <button class="btn sm" onclick="copyJson()">Copier</button>
+              <button class="btn sm primary" onclick="applyJson()">Appliquer</button>
+            </div>
+          </div>
+          <textarea id="json_box" spellcheck="false"></textarea>
+          <div id="json_err" style="color:var(--danger);font-size:11.5px;margin-top:5px"></div>
+        </div>
+      </div>
+    </aside>
   </div>
-  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-    <button class="primary" onclick="saveUnit()">Enregistrer JSON</button>
-    <button onclick="delUnit()">Supprimer</button>
-  </div>
-  <div id="msg" class="msg"></div>
-</main>
+
+  <!-- STATUS BAR -->
+  <footer class="statusbar">
+    <span id="st_dir">Dossier : …</span>
+    <span id="st_info">Prêt · Format escarmouche-unit-v1 · Serveur MCP disponible (--mcp)</span>
+  </footer>
+</div>
+<div id="toast" class="toast"></div>
+
 <script>
-let CAT={}, POWERS=[];
 const $=id=>document.getElementById(id);
+const SCHOOL_COL={fire:'#ff6b35',ice:'#67e8f9',storm:'#facc15',earth:'#d97706',light:'#fef08a',shadow:'#a855f7'};
+const SCHOOL_FR={all:'Toutes les écoles',fire:'Feu',ice:'Glace',storm:'Foudre',earth:'Terre',light:'Lumière',shadow:'Ombre'};
+const BLD_FR={hq:'Quartier général',barracks:'Caserne',stable:'Écurie',factory:'Usine',shipyard:'Chantier naval',airfield:'Aérodrome'};
+
+let CAT={costumes:[],weapons:[],buildings:[],schools:[],effects:[],benchmarks:[]};
+let UNITS=[], POWERS=[], SECRET='', MAGIC_ON=false;
+let CUR=null, DIRTY=false, FILTER='all', VIEW='model', FORM=0, ANIM='idle';
+let HIST=[], HIDX=-1;
+let CAM={yaw:0.42,zoom:1.0,drag:false,lx:0};
+let FX=[]; // animated projectiles / magic bursts on canvas
+
+function clone(o){return JSON.parse(JSON.stringify(o));}
+function toast(msg,err=false){const t=$('toast');t.textContent=msg;t.className=err?'toast err':'toast';t.style.display='block';clearTimeout(t._tm);t._tm=setTimeout(()=>t.style.display='none',2800);}
+
+function defaultUnit(){
+  return {
+    format:'escarmouche-unit-v1',
+    id:'unite_'+(Math.floor(Date.now()/1000)%10000),
+    name:{fr:'Nouveau soldat',en:'New Trooper'},
+    description:{fr:'Unité personnalisée.',en:'Custom unit.'},
+    at:'barracks', squad:6, cost:[100,0], time:180,
+    appearance:{costume:'rifle',helmet:'adrian',tint:'',tint_strength:0.65,scale:1.0,vfx:{muzzle_color:'#ffd27a',aura_color:'#e0a94a',magic_color:'#a78bfa',trail:'none'}},
+    stats:{hp:240,armor:4,speed:300,sight:58,aura:0,heal:0,mines:0,smoke:0,aa:0,aa_range:0},
+    weapon1:'rifle_std', weapon2:null, magic:null
+  };
+}
+
+const TEMPLATES={
+  chasseur:{name:{fr:'Chasseur Alpin',en:'Alpine Chasseur'},description:{fr:'Infanterie légère rapide et précise.',en:'Fast, accurate light infantry.'},at:'barracks',squad:6,cost:[115,0],time:180,appearance:{costume:'rifle',helmet:'adrian',tint:'#3e4f39',tint_strength:0.75,scale:1.0,vfx:{muzzle_color:'#ffe08a',aura_color:'#e0a94a',magic_color:'#a78bfa',trail:'dust'}},stats:{hp:230,armor:4,speed:360,sight:68,aura:0,heal:0,mines:0,smoke:1,aa:0,aa_range:0},weapon1:'carbine',weapon2:'bayonet'},
+  sniper:{name:{fr:'Tireur de Précision',en:'Marksman'},description:{fr:'Élimine l\'infanterie à très longue distance.',en:'Eliminates infantry at extreme range.'},at:'barracks',squad:2,cost:[145,0],time:220,appearance:{costume:'sniper',helmet:'adrian',tint:'#47593c',tint_strength:0.7,scale:1.0,vfx:{muzzle_color:'#fff2b0',aura_color:'#e0a94a',magic_color:'#a78bfa',trail:'none'}},stats:{hp:190,armor:2,speed:310,sight:85,aura:0,heal:0,mines:0,smoke:1,aa:0,aa_range:0},weapon1:'sniper_rifle',weapon2:'revolver'},
+  hussard:{name:{fr:'Hussard d\'Élite',en:'Elite Hussar'},description:{fr:'Cavalerie rapide d\'assaut et de reconnaissance.',en:'Fast assault and recon cavalry.'},at:'stable',squad:4,cost:[165,0],time:210,appearance:{costume:'cav_sabre',helmet:'adrian',tint:'#5b7fa6',tint_strength:0.7,scale:1.05,vfx:{muzzle_color:'#ffd27a',aura_color:'#e0a94a',magic_color:'#a78bfa',trail:'dust'}},stats:{hp:320,armor:8,speed:820,sight:72,aura:1200,heal:0,mines:0,smoke:0,aa:0,aa_range:0},weapon1:'sabre',weapon2:'carbine'},
+  assaut:{name:{fr:'Sapeur d\'Assaut',en:'Storm Sapper'},description:{fr:'Nettoie les bâtiments à courte portée et pose des mines.',en:'Clears buildings at close range and lays mines.'},at:'barracks',squad:5,cost:[140,0],time:200,appearance:{costume:'sapper',helmet:'stahlhelm',tint:'#555b52',tint_strength:0.75,scale:1.05,vfx:{muzzle_color:'#ff9a3c',aura_color:'#e0a94a',magic_color:'#a78bfa',trail:'sparks'}},stats:{hp:280,armor:14,speed:310,sight:55,aura:0,heal:4,mines:6,smoke:2,aa:0,aa_range:0},weapon1:'smg_std',weapon2:'dynamite'}
+};
+
+function resolveWeaponObj(w){
+  if(!w) return null;
+  if(typeof w==='string'){
+    const p=CAT.weapons.find(x=>x.id===w);
+    return p?{preset:p.id,...clone(p.w)}:null;
+  }
+  const base=CAT.weapons.find(x=>x.id===w.preset);
+  return {...(base?clone(base.w):{}),...w};
+}
+
+function pushHist(){
+  if(HIDX<HIST.length-1) HIST=HIST.slice(0,HIDX+1);
+  HIST.push(clone(CUR));
+  if(HIST.length>40) HIST.shift();
+  HIDX=HIST.length-1;
+}
+function undo(){if(HIDX>0){HIDX--;CUR=clone(HIST[HIDX]);syncForm();toast('Annulé');}}
+function redo(){if(HIDX<HIST.length-1){HIDX++;CUR=clone(HIST[HIDX]);syncForm();toast('Rétabli');}}
+
 async function init(){
   CAT=await (await fetch('/api/catalog')).json();
-  $('udir').textContent='Dossier : '+CAT.units_dir;
-  CAT.buildings.forEach(b=>$('at').add(new Option(b,b)));
-  CAT.costumes.forEach(c=>$('costume').add(new Option(`${c.fr} (${c.id})`,c.id)));
-  $('weapon2').add(new Option('Aucune',''));
-  CAT.weapons.forEach(w=>{
-    const l=`[${w.cat}] ${w.fr} (${w.w.dmg} dmg, ${w.w.range/100} m)`;
-    $('weapon1').add(new Option(l,w.id)); $('weapon2').add(new Option(l,w.id));
+  $('st_dir').textContent='Dossier : '+CAT.units_dir;
+  CAT.buildings.forEach(b=>$('f_at').add(new Option(BLD_FR[b]||b,b)));
+  CAT.schools.forEach(s=>$('cp_school').add(new Option(SCHOOL_FR[s]||s,s)));
+  $('p_school').add(new Option(SCHOOL_FR.all,'all'));
+  CAT.schools.forEach(s=>$('p_school').add(new Option(SCHOOL_FR[s]||s,s)));
+  CAT.effects.forEach(e=>$('cp_effect').add(new Option(e,e)));
+  // Costume grid
+  const cg=$('costume_grid'); cg.innerHTML='';
+  CAT.costumes.forEach(c=>{
+    const d=document.createElement('div'); d.className='ccard'; d.dataset.id=c.id;
+    d.innerHTML=`<div class="ci">${c.fr}</div><div class="cs">${c.class==='horse'?'Cavalerie':'Infanterie'}</div>`;
+    d.onclick=()=>{CUR.appearance.costume=c.id;if(c.class==='horse'&&CUR.stats.speed<600){CUR.stats.speed=800;CUR.at='stable';}pushHist();setDirty(true);syncForm();};
+    cg.appendChild(d);
   });
-  await loadList(); newUnit();
+  // Weapon selects grouped by category
+  const cats={rifle:'Fusils',melee:'Armes blanches',pistol:'Pistolets & PM',explosive:'Grenades & Explosifs',heavy:'Armes d\'appui'};
+  const fillW=(sel,allowNone)=>{
+    sel.innerHTML='';
+    if(allowNone) sel.add(new Option('— Aucune arme secondaire —',''));
+    Object.entries(cats).forEach(([ck,label])=>{
+      const g=document.createElement('optgroup'); g.label=label;
+      CAT.weapons.filter(w=>w.cat===ck).forEach(w=>g.appendChild(new Option(`${w.fr} (${w.w.dmg} dmg · ${w.w.range/100}m)`,w.id)));
+      sel.appendChild(g);
+    });
+  };
+  fillW($('f_w1'),false); fillW($('f_w2'),true);
+
+  await loadList();
+  if(UNITS.length) selectUnit(UNITS[0]); else newUnit();
+  initCanvas();
+  window.addEventListener('keydown',e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveUnit();}
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo();}
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();}
+  });
 }
+
 async function loadList(){
-  const list=await (await fetch('/api/units')).json();
+  UNITS=await (await fetch('/api/units')).json();
+  renderList();
+}
+function setFilter(btn){
+  document.querySelectorAll('.pill').forEach(p=>p.classList.remove('on'));
+  btn.classList.add('on'); FILTER=btn.dataset.f; renderList();
+}
+function renderList(){
+  const q=($('q').value||'').toLowerCase();
   const el=$('ulist'); el.innerHTML='';
-  list.forEach(u=>{const b=document.createElement('button'); b.textContent=u.name?.fr||u.id; b.onclick=()=>fill(u); el.appendChild(b);});
+  const list=UNITS.filter(u=>{
+    const name=(u.name?.fr||u.id).toLowerCase();
+    if(q && !name.includes(q) && !u.id.toLowerCase().includes(q)) return false;
+    const horse=(u.appearance?.costume||'').startsWith('cav_');
+    if(FILTER==='foot'&&horse) return false;
+    if(FILTER==='horse'&&!horse) return false;
+    if(FILTER==='magic'&&!u.magic) return false;
+    return true;
+  });
+  if(!list.length){el.innerHTML='<div style="padding:14px;color:var(--muted);text-align:center;font-size:12px">Aucune unité dans ce dossier.<br>Cliquez sur « + Nouvelle unité » ou choisissez un modèle.</div>';return;}
+  list.forEach(u=>{
+    const b=document.createElement('button'); b.className='ucard'+(CUR&&CUR.id===u.id?' sel':'');
+    const col=u.appearance?.tint||(u.appearance?.helmet==='stahlhelm'?'#8a3a35':'#3b679e');
+    b.innerHTML=`<div class="uswatch" style="background:${col}">${(u.name?.fr||u.id).slice(0,2).toUpperCase()}</div>
+      <div class="umeta"><div class="uname">${u.name?.fr||u.id}</div>
+      <div class="usub"><span>×${u.squad||6}</span><span>${(u.cost||[100,0])[0]} vivres</span>${u.magic?'<span class="tag-m">✦ Arcanes</span>':''}</div></div>`;
+    b.onclick=()=>selectUnit(u);
+    el.appendChild(b);
+  });
 }
-function newUnit(){
-  fill({id:'custom_'+(Math.floor(Date.now()/1000)%10000),name:{fr:'Nouveau soldat',en:'New Trooper'},description:{fr:'',en:''},at:'barracks',squad:6,cost:[100,0],appearance:{costume:'rifle',helmet:'adrian',tint:'',scale:1.0},stats:{hp:240,armor:4,speed:300,sight:58,aura:0,heal:0,mines:0,smoke:0},weapon1:'rifle_std',weapon2:'',magic:null});
+
+function selectUnit(u){
+  CUR=clone(u);
+  if(!CUR.appearance) CUR.appearance={costume:'rifle',helmet:'adrian',tint:'',tint_strength:0.65,scale:1.0};
+  if(!CUR.appearance.vfx) CUR.appearance.vfx={muzzle_color:'#ffd27a',aura_color:'#e0a94a',magic_color:'#a78bfa',trail:'none'};
+  if(!CUR.stats) CUR.stats={hp:240,armor:4,speed:300,sight:58,aura:0,heal:0,mines:0,smoke:0,aa:0,aa_range:0};
+  HIST=[clone(CUR)]; HIDX=0; setDirty(false); syncForm(); renderList();
 }
-function fill(u){
-  $('id').value=u.id||''; $('name_fr').value=u.name?.fr||''; $('name_en').value=u.name?.en||'';
-  $('desc_fr').value=u.description?.fr||''; $('desc_en').value=u.description?.en||''; $('at').value=u.at||'barracks';
-  $('costume').value=u.appearance?.costume||'rifle'; $('helmet').value=u.appearance?.helmet||'adrian';
-  $('tint').value=u.appearance?.tint||''; $('scale').value=u.appearance?.scale||1.0;
-  $('weapon1').value=typeof u.weapon1==='string'?u.weapon1:'rifle_std';
-  $('weapon2').value=typeof u.weapon2==='string'?u.weapon2:'';
-  $('squad').value=u.squad||6; $('hp').value=u.stats?.hp||240; $('armor').value=u.stats?.armor||0;
-  $('speed').value=u.stats?.speed||290; $('sight').value=u.stats?.sight||55; $('aura').value=u.stats?.aura||0;
-  $('heal').value=u.stats?.heal||0; $('mines').value=u.stats?.mines||0; $('smoke').value=u.stats?.smoke||0;
-  $('cost_s').value=(u.cost||[100,0])[0]; $('cost_f').value=(u.cost||[100,0])[1];
-  if(u.magic?.id && POWERS.length) $('magic_id').value=u.magic.id;
+function newUnit(){selectUnit(defaultUnit());setDirty(true);}
+function loadTemplate(k){
+  const u=defaultUnit(); Object.assign(u,clone(TEMPLATES[k]));
+  u.id=k+'_'+(Math.floor(Date.now()/1000)%1000);
+  selectUnit(u); setDirty(true); toast('Modèle chargé : '+u.name.fr);
 }
-function refreshPowers(selectedId){
-  $('magic_id').innerHTML='';
-  $('magic_id').add(new Option('Aucun',''));
-  POWERS.forEach(p=>$('magic_id').add(new Option(`[${p.school}] ${p.fr}`,p.id)));
-  if(selectedId) $('magic_id').value=selectedId;
+function duplicateUnit(){
+  if(!CUR) return;
+  const u=clone(CUR); u.id=u.id+'_copie'; u.name.fr+=' (copie)';
+  selectUnit(u); setDirty(true); toast('Unité dupliquée — pensez à enregistrer');
 }
+function setDirty(v){DIRTY=v;$('dirty').className='dirty'+(v?' on':'');}
+
+function setTab(btn){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('on'));
+  document.querySelectorAll('.pane').forEach(p=>p.classList.remove('on'));
+  btn.classList.add('on'); $('pane_'+btn.dataset.t).classList.add('on');
+  if(btn.dataset.t==='json') $('json_box').value=JSON.stringify(CUR,null,2);
+}
+function setView(v){
+  VIEW=v;
+  ['model','tactical','bench'].forEach(k=>$('vm_'+k).classList.toggle('on',k===v));
+  $('form_seg').style.display=v==='tactical'?'inline-flex':'none';
+  $('anim_bar').style.display=v==='model'?'flex':'none';
+  $('bench').classList.toggle('on',v==='bench');
+  $('hud_tl').style.display=v==='bench'?'none':'flex';
+  $('hud_bl').style.display=v==='bench'?'none':'flex';
+  $('stage_hint').textContent=v==='model'?'Glisser pour pivoter 360° · Molette pour zoomer':'Cliquer sur la carte pour tester le tir ou lancer le sort';
+  if(v==='bench') renderBench();
+}
+function setForm(f,btn){FORM=f;btn.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}
+function setAnim(a,btn){ANIM=a;btn.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}
+
+function syncForm(){
+  if(!CUR) return;
+  $('hdr_name').textContent=CUR.name?.fr||CUR.id;
+  $('hdr_id').textContent=CUR.id+'.json';
+  $('f_id').value=CUR.id||''; $('f_name_fr').value=CUR.name?.fr||''; $('f_name_en').value=CUR.name?.en||'';
+  $('f_desc_fr').value=CUR.description?.fr||''; $('f_desc_en').value=CUR.description?.en||'';
+  $('f_at').value=CUR.at||'barracks'; $('f_squad').value=CUR.squad||6; $('v_squad').textContent=CUR.squad||6;
+  $('f_cost_s').value=(CUR.cost||[100,0])[0]; $('f_cost_f').value=(CUR.cost||[100,0])[1]; $('f_time').value=CUR.time||180;
+
+  const ap=CUR.appearance;
+  document.querySelectorAll('.ccard').forEach(c=>c.classList.toggle('on',c.dataset.id===ap.costume));
+  $('f_helmet').value=ap.helmet||'adrian';
+  $('f_tint').value=ap.tint||''; syncColorPick();
+  $('f_tstr').value=ap.tint_strength??0.65; $('v_tstr').textContent=Math.round((ap.tint_strength??0.65)*100)+'%';
+  $('f_scale').value=ap.scale||1.0; $('v_scale').textContent=(ap.scale||1.0).toFixed(2)+'×';
+  $('f_vfx_muzzle').value=ap.vfx?.muzzle_color||'#ffd27a';
+  $('f_vfx_aura').value=ap.vfx?.aura_color||'#e0a94a';
+  $('f_vfx_magic').value=ap.vfx?.magic_color||'#a78bfa';
+  $('f_vfx_trail').value=ap.vfx?.trail||'none';
+
+  const w1p=typeof CUR.weapon1==='string'?CUR.weapon1:(CUR.weapon1?.preset||'rifle_std');
+  const w2p=!CUR.weapon2?'':(typeof CUR.weapon2==='string'?CUR.weapon2:(CUR.weapon2?.preset||''));
+  $('f_w1').value=w1p; $('f_w2').value=w2p;
+  syncWeaponFields(1); syncWeaponFields(2);
+
+  const s=CUR.stats;
+  $('f_hp').value=s.hp; $('v_hp').textContent=s.hp;
+  $('f_armor').value=s.armor; $('v_armor').textContent=s.armor;
+  $('f_speed').value=s.speed; $('v_speed').textContent=s.speed+' cm/s';
+  $('f_sight').value=s.sight; $('v_sight').textContent=s.sight+' m';
+  $('f_aura').value=s.aura||0; $('v_aura').textContent=((s.aura||0)/100).toFixed(0)+' m';
+  $('f_heal').value=s.heal||0; $('v_heal').textContent=s.heal||0;
+  $('f_mines').value=s.mines||0; $('v_mines').textContent=s.mines||0;
+  $('f_smoke').value=s.smoke||0; $('v_smoke').textContent=s.smoke||0;
+  $('f_aa').value=s.aa||0; $('v_aa').textContent=s.aa||0;
+  $('f_aar').value=s.aa_range||0; $('v_aar').textContent=((s.aa_range||0)/100).toFixed(0)+' m';
+
+  $('btn_cast_stage').style.display=CUR.magic?'inline-flex':'none';
+  if(MAGIC_ON) renderPowers();
+  if($('pane_json').classList.contains('on')) $('json_box').value=JSON.stringify(CUR,null,2);
+  if(VIEW==='bench') renderBench();
+  updateHudChips();
+}
+
+function syncWeaponFields(n){
+  const w=resolveWeaponObj(n===1?CUR.weapon1:CUR.weapon2);
+  const box=$(n===1?'w1_stats':'w2_stats');
+  if(!w){box.innerHTML='<div style="grid-column:1/-1;color:var(--muted)">Aucune arme secondaire équipée</div>';if(n===2)$('w2_adv').style.display='none';return;}
+  if(n===2)$('w2_adv').style.display='block';
+  const dps=(w.dmg*(w.acc/100)/(Math.max(1,w.reload)/10)).toFixed(1);
+  box.innerHTML=`<div><b>${w.dmg}</b>Dégâts</div><div><b>${(w.range/100).toFixed(1)}m</b>Portée</div><div><b>${w.pen}</b>Pénétr.</div><div><b>${dps}</b>DPS eff.</div>`;
+  const p=n===1?'w1_':'w2_';
+  $(p+'range').value=w.range; $(p+'dmg').value=w.dmg; $(p+'pen').value=w.pen;
+  $(p+'reload').value=w.reload; $(p+'acc').value=w.acc; $(p+'supp').value=w.supp||0;
+  if(n===1){$('w1_splash').value=w.splash||0; $('w1_min').value=w.min||0; $('w1_mag').value=w.mag||0;}
+}
+
+function onPresetChange(n){
+  const val=$(n===1?'f_w1':'f_w2').value;
+  if(n===1) CUR.weapon1=val||'rifle_std'; else CUR.weapon2=val||null;
+  pushHist(); setDirty(true); syncForm();
+}
+function onWeaponTune(n){
+  const p=n===1?'w1_':'w2_';
+  const preset=$(n===1?'f_w1':'f_w2').value;
+  if(!preset) return;
+  const obj={preset,range:+$(p+'range').value,dmg:+$(p+'dmg').value,pen:+$(p+'pen').value,reload:+$(p+'reload').value,acc:+$(p+'acc').value,supp:+$(p+'supp').value};
+  if(n===1){obj.splash=+$('w1_splash').value; obj.min=+$('w1_min').value; obj.mag=+$('w1_mag').value;}
+  if(n===1) CUR.weapon1=obj; else CUR.weapon2=obj;
+  setDirty(true); syncWeaponFields(n); updateHudChips();
+}
+
+function fromForm(){
+  CUR.id=$('f_id').value.trim().toLowerCase();
+  CUR.name={fr:$('f_name_fr').value,en:$('f_name_en').value};
+  CUR.description={fr:$('f_desc_fr').value,en:$('f_desc_en').value};
+  CUR.at=$('f_at').value; CUR.squad=+$('f_squad').value;
+  CUR.cost=[+$('f_cost_s').value,+$('f_cost_f').value]; CUR.time=+$('f_time').value;
+  CUR.appearance.helmet=$('f_helmet').value;
+  CUR.appearance.tint=$('f_tint').value.trim();
+  CUR.appearance.tint_strength=+$('f_tstr').value;
+  CUR.appearance.scale=+$('f_scale').value;
+  CUR.appearance.vfx={muzzle_color:$('f_vfx_muzzle').value,aura_color:$('f_vfx_aura').value,magic_color:$('f_vfx_magic').value,trail:$('f_vfx_trail').value};
+  CUR.stats={hp:+$('f_hp').value,armor:+$('f_armor').value,speed:+$('f_speed').value,sight:+$('f_sight').value,aura:+$('f_aura').value,heal:+$('f_heal').value,mines:+$('f_mines').value,smoke:+$('f_smoke').value,aa:+$('f_aa').value,aa_range:+$('f_aar').value};
+  setDirty(true);
+  $('hdr_name').textContent=CUR.name.fr||CUR.id; $('hdr_id').textContent=CUR.id+'.json';
+  $('v_squad').textContent=CUR.squad; $('v_tstr').textContent=Math.round(CUR.appearance.tint_strength*100)+'%';
+  $('v_scale').textContent=CUR.appearance.scale.toFixed(2)+'×';
+  $('v_hp').textContent=CUR.stats.hp; $('v_armor').textContent=CUR.stats.armor;
+  $('v_speed').textContent=CUR.stats.speed+' cm/s'; $('v_sight').textContent=CUR.stats.sight+' m';
+  $('v_aura').textContent=(CUR.stats.aura/100).toFixed(0)+' m'; $('v_heal').textContent=CUR.stats.heal;
+  $('v_mines').textContent=CUR.stats.mines; $('v_smoke').textContent=CUR.stats.smoke;
+  $('v_aa').textContent=CUR.stats.aa; $('v_aar').textContent=(CUR.stats.aa_range/100).toFixed(0)+' m';
+  updateHudChips();
+  if(VIEW==='bench') renderBench();
+}
+function setTint(c){$('f_tint').value=c;$('f_tint_pick').value=c;fromForm();pushHist();}
+function clearTint(){$('f_tint').value='';fromForm();pushHist();}
+function syncColorPick(){const t=$('f_tint').value; if(/^#[0-9a-fA-F]{6}$/.test(t)) $('f_tint_pick').value=t;}
+
+function computeMetrics(u){
+  const w1=resolveWeaponObj(u.weapon1)||{dmg:40,range:4000,reload:60,acc:15,pen:10};
+  const dps1=(w1.dmg*(w1.acc/100))/(Math.max(1,w1.reload)/10);
+  const w2=resolveWeaponObj(u.weapon2);
+  const dps2=w2?(w2.dmg*(w2.acc/100))/(Math.max(1,w2.reload)/10):0;
+  const sqDps=(dps1+dps2*0.35)*(u.squad||1);
+  const sqHp=(u.stats.hp||220)*(u.squad||1)*(1+(u.stats.armor||0)/80);
+  const util=(u.stats.aura?25:0)+(u.stats.heal?u.stats.heal*4:0)+(u.stats.mines||0)*4+(u.stats.smoke||0)*6+(u.magic?45:0);
+  const suggested=Math.max(40,Math.round((sqDps*1.7 + sqHp/22 + (u.stats.speed-250)/12 + util)/5)*5);
+  return {w1,w2,dps1,dps2,sqDps,sqHp,suggested};
+}
+function applySuggestedCost(){
+  const m=computeMetrics(CUR); CUR.cost[0]=m.suggested; pushHist(); setDirty(true); syncForm();
+  toast('Coût équilibré appliqué : '+m.suggested+' vivres');
+}
+function updateHudChips(){
+  if(!CUR) return;
+  const m=computeMetrics(CUR);
+  const mg=CUR.magic?`<div class="hud-chip" style="border-color:var(--arcana)"><b style="color:var(--arcana)">✦ Sort</b>${CUR.magic.fr||CUR.magic.id}</div>`:'';
+  $('hud_tl').innerHTML=`
+    <div class="hud-chip"><b>Escouade</b>×${CUR.squad} · ${CUR.stats.hp*CUR.squad} PV tot.</div>
+    <div class="hud-chip"><b>Puissance</b>${m.sqDps.toFixed(1)} DPS · Portée ${(m.w1.range/100).toFixed(0)} m</div>
+    <div class="hud-chip"><b>Coût</b>${CUR.cost[0]} vivres (suggéré ${m.suggested})</div>
+    ${mg}`;
+}
+
+// ---------------- ARCANA ----------------
 async function tryUnlock(){
-  const r=await (await fetch('/api/unlock',{method:'POST',body:JSON.stringify({secret_code:$('secret').value})})).json();
+  const code=$('f_secret').value;
+  const r=await (await fetch('/api/unlock',{method:'POST',body:JSON.stringify({secret_code:code})})).json();
   if(r.unlocked){
-    POWERS=r.powers; $('mwrap').style.display='flex'; $('mpower_editor').style.display='block';
-    refreshPowers($('magic_id').value);
-    show('Arcanes débloquées ('+POWERS.length+' pouvoirs) !');
+    SECRET=code; MAGIC_ON=true; POWERS=r.powers;
+    $('vault').style.display='none'; $('arc_body').style.display='block';
+    $('p_cnt').textContent=POWERS.length;
+    renderPowers();
+    toast('Arcanes déverrouillées ('+POWERS.length+' pouvoirs) !');
   }
 }
-async function savePower(){
-  const body={secret_code:$('secret').value,power:{id:$('cp_id').value,fr:$('cp_fr').value,en:$('cp_en').value,school:$('cp_school').value,effect:$('cp_effect').value,cooldown:+$('cp_cd').value,range:+$('cp_range').value,radius:+$('cp_rad').value,power:+$('cp_pow').value}};
-  const r=await (await fetch('/api/powers',{method:'POST',body:JSON.stringify(body)})).json();
-  if(r.error) show('Erreur : '+r.error,true);
-  else { POWERS=r.powers; refreshPowers(r.power.id); show('Pouvoir enregistré : '+r.power.id); }
+function renderPowers(){
+  const sch=$('p_school').value, q=($('p_search').value||'').toLowerCase();
+  const g=$('power_grid'); g.innerHTML='';
+  const curId=CUR?.magic?.id||'';
+  POWERS.filter(p=>(sch==='all'||p.school===sch)&&(!q||p.fr.toLowerCase().includes(q)||p.id.includes(q)||p.effect.includes(q))).forEach(p=>{
+    const d=document.createElement('button'); d.className='pcard'+(p.id===curId?' on':'');
+    const col=p.color||SCHOOL_COL[p.school]||'#a78bfa';
+    d.innerHTML=`<div class="pn" style="color:${col}">${p.fr}</div><div class="ps">${SCHOOL_FR[p.school]||p.school} · ${p.effect} · ${(p.range/100).toFixed(0)}m</div>`;
+    d.onclick=()=>{
+      CUR.magic={id:p.id,school:p.school,effect:p.effect,cooldown:p.cooldown,range:p.range,radius:p.radius,power:p.power,color:col,fr:p.fr,en:p.en};
+      CUR.appearance.vfx.magic_color=col;
+      // Pré-remplit l'éditeur de pouvoir pour modification facile
+      $('cp_id').value=p.id; $('cp_fr').value=p.fr; $('cp_en').value=p.en||p.fr;
+      $('cp_school').value=p.school; $('cp_effect').value=p.effect;
+      $('cp_cd').value=p.cooldown; $('cp_pow').value=p.power; $('cp_range').value=p.range; $('cp_rad').value=p.radius;
+      $('cp_col').value=/^#[0-9a-fA-F]{6}$/.test(col)?col:'#a78bfa';
+      $('sel_power_info').textContent=(p.desc_fr||'')+` — Recharge ${(p.cooldown/10).toFixed(1)}s · Rayon ${(p.radius/100).toFixed(1)}m · Puissance ${p.power}`;
+      pushHist(); setDirty(true); syncForm(); triggerCast();
+    };
+    g.appendChild(d);
+  });
 }
+function clearMagic(){CUR.magic=null;pushHist();setDirty(true);syncForm();toast('Pouvoir magique retiré');}
+async function savePower(){
+  const body={secret_code:SECRET,power:{
+    id:$('cp_id').value.trim().toLowerCase(), fr:$('cp_fr').value, en:$('cp_en').value,
+    school:$('cp_school').value, effect:$('cp_effect').value,
+    cooldown:+$('cp_cd').value, power:+$('cp_pow').value, range:+$('cp_range').value, radius:+$('cp_rad').value,
+    color:$('cp_col').value
+  }};
+  const r=await (await fetch('/api/powers',{method:'POST',body:JSON.stringify(body)})).json();
+  if(r.error){toast(r.error,true);return;}
+  POWERS=r.powers; $('p_cnt').textContent=POWERS.length;
+  CUR.magic=clone(r.power); CUR.appearance.vfx.magic_color=r.power.color||'#a78bfa';
+  pushHist(); setDirty(true); syncForm(); triggerCast();
+  toast('Pouvoir enregistré & équipé : '+r.power.fr);
+}
+
+// ---------------- SAVE / EXPORT / JSON ----------------
 async function saveUnit(){
-  const mid=$('magic_id').value;
-  const body={id:$('id').value,name:{fr:$('name_fr').value,en:$('name_en').value},description:{fr:$('desc_fr').value,en:$('desc_en').value},at:$('at').value,squad:+$('squad').value,cost:[+$('cost_s').value,+$('cost_f').value],appearance:{costume:$('costume').value,helmet:$('helmet').value,tint:$('tint').value,scale:+$('scale').value},stats:{hp:+$('hp').value,armor:+$('armor').value,speed:+$('speed').value,sight:+$('sight').value,aura:+$('aura').value,heal:+$('heal').value,mines:+$('mines').value,smoke:+$('smoke').value},weapon1:$('weapon1').value,weapon2:$('weapon2').value||null,magic:mid?{id:mid}:null};
-  const r=await (await fetch('/api/units',{method:'POST',body:JSON.stringify(body)})).json();
-  if(r.error) show('Erreur : '+r.error,true); else { show('Enregistré : '+r.id+'.json'); await loadList(); }
+  const r=await (await fetch('/api/units',{method:'POST',body:JSON.stringify(CUR)})).json();
+  if(r.error){toast('Erreur : '+r.error,true);return;}
+  CUR=r; setDirty(false); await loadList(); syncForm();
+  toast('Enregistré : '+r.id+'.json');
 }
 async function delUnit(){
-  await fetch('/api/units?id='+encodeURIComponent($('id').value),{method:'DELETE'});
-  show('Supprimé'); await loadList(); newUnit();
+  if(!CUR||!confirm('Supprimer définitivement « '+(CUR.name?.fr||CUR.id)+' » ?')) return;
+  await fetch('/api/units?id='+encodeURIComponent(CUR.id),{method:'DELETE'});
+  await loadList(); if(UNITS.length) selectUnit(UNITS[0]); else newUnit();
+  toast('Unité supprimée');
 }
-function show(t,isErr){const m=$('msg'); m.textContent=t; m.className=isErr?'msg err':'msg'; m.style.display='block';}
+async function exportToGame(){
+  const dest=prompt('Dossier units/ du jeu cible :', CAT.units_dir);
+  if(!dest) return;
+  await saveUnit();
+  const r=await (await fetch('/api/export',{method:'POST',body:JSON.stringify({dest,id:CUR.id})})).json();
+  if(r.error) toast(r.error,true); else toast('Exporté vers '+dest+' ('+r.count+' fichier)');
+}
+function importFile(ev){
+  const f=ev.target.files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=()=>{
+    try{const u=JSON.parse(rd.result); selectUnit(u); setDirty(true); toast('Importé : '+f.name);}
+    catch(e){toast('JSON invalide : '+e,true);}
+  };
+  rd.readAsText(f); ev.target.value='';
+}
+function copyJson(){navigator.clipboard?.writeText($('json_box').value);toast('JSON copié');}
+function applyJson(){
+  try{const u=JSON.parse($('json_box').value); $('json_err').textContent=''; selectUnit(u); setDirty(true); toast('JSON appliqué');}
+  catch(e){$('json_err').textContent='Erreur JSON : '+e.message;}
+}
+
+// ---------------- BENCHMARK / DUEL SIMULATOR ----------------
+function renderBench(){
+  if(!CUR) return;
+  const m=computeMetrics(CUR);
+  const ref=CAT.benchmarks.find(b=>b.id==='rifle')||{hp:220,squad:8,speed:290,cost:[80,0],w:[{dmg:58,acc:14,reload:70,range:5000,pen:12}]};
+  const ratio=(a,b)=>Math.min(100,Math.round((a/Math.max(1,b))*50));
+  const rows=CAT.benchmarks.map(b=>{
+    const bw=b.w[0]||{dmg:40,acc:15,reload:60,pen:10};
+    const bDps=(bw.dmg*(bw.acc/100)/(Math.max(1,bw.reload)/10))*b.squad;
+    const myEff=m.w1.pen>=b.armor?m.sqDps:m.sqDps*0.18;
+    const foeEff=bw.pen>=CUR.stats.armor?bDps:bDps*0.18;
+    const ttkFoe=myEff>0.1?((b.hp*b.squad)/myEff).toFixed(1)+' s':'∞';
+    const ttkMe=foeEff>0.1?((CUR.stats.hp*CUR.squad)/foeEff).toFixed(1)+' s':'∞';
+    const score=(myEff/(b.hp*b.squad+1)) / (foeEff/(CUR.stats.hp*CUR.squad+1)+0.0001);
+    const verdict=score>1.2?'<span class="win">Avantage net</span>':(score<0.8?'<span class="lose">Désavantage</span>':'<span class="even">Équilibré</span>');
+    return `<tr><td><b>${b.id}</b> (×${b.squad})</td><td>${b.hp} PV · Arm ${b.armor}</td><td>${ttkFoe}</td><td>${ttkMe}</td><td>${verdict}</td></tr>`;
+  }).join('');
+  $('bench').innerHTML=`
+    <div class="bench-grid">
+      <div class="kpi"><h3>Puissance d'escouade</h3><div class="kpi-val">${m.sqDps.toFixed(1)} DPS</div><div class="kpi-sub">Arme 1 : ${m.w1.dmg} dmg · Pénétration ${m.w1.pen} · Portée ${(m.w1.range/100).toFixed(0)} m</div></div>
+      <div class="kpi"><h3>Survivabilité</h3><div class="kpi-val">${CUR.stats.hp*CUR.squad} PV</div><div class="kpi-sub">En bâtiment : ~${Math.round(CUR.stats.hp*CUR.squad*3.6)} PV effectifs · Armure ${CUR.stats.armor}</div></div>
+      <div class="kpi"><h3>Équilibrage Coût</h3><div class="kpi-val">${CUR.cost[0]} <span style="font-size:14px;color:var(--dim)">/ ${m.suggested} sugg.</span></div><div class="kpi-sub"><button class="btn sm primary" style="margin-top:4px" onclick="applySuggestedCost()">Appliquer ${m.suggested} vivres</button></div></div>
+    </div>
+    <div class="kpi" style="margin-bottom:14px">
+      <h3>Profil comparatif (base 50% = Fusilier officiel)</h3>
+      <div class="bar-row"><span>Puissance de feu</span><div class="bar-bg"><div class="bar-fill" style="width:${ratio(m.sqDps,10)}%"></div></div><span>${m.sqDps.toFixed(1)}</span></div>
+      <div class="bar-row"><span>Portée utile</span><div class="bar-bg"><div class="bar-fill" style="width:${ratio(m.w1.range,5000)}%"></div></div><span>${(m.w1.range/100).toFixed(0)} m</span></div>
+      <div class="bar-row"><span>Résistance</span><div class="bar-bg"><div class="bar-fill" style="width:${ratio(m.sqHp,ref.hp*ref.squad)}%"></div></div><span>${Math.round(m.sqHp)}</span></div>
+      <div class="bar-row"><span>Mobilité</span><div class="bar-bg"><div class="bar-fill" style="width:${ratio(CUR.stats.speed,ref.speed)}%"></div></div><span>${(CUR.stats.speed/100).toFixed(1)} m/s</span></div>
+    </div>
+    <table class="duel"><thead><tr><th>Adversaire officiel</th><th>Profil cible</th><th>Temps pour éliminer</th><th>Temps de survie</th><th>Verdict duel</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// ---------------- INTERACTIVE 60FPS CANVAS (360° MODEL + TACTICAL MAP + VFX) ----------------
+function initCanvas(){
+  const cv=$('canvas');
+  cv.addEventListener('mousedown',e=>{
+    if(VIEW==='model'){CAM.drag=true;CAM.lx=e.clientX;}
+    else if(VIEW==='tactical'){
+      const r=cv.getBoundingClientRect();
+      spawnTacticalFx(e.clientX-r.left,e.clientY-r.top);
+    }
+  });
+  window.addEventListener('mouseup',()=>CAM.drag=false);
+  window.addEventListener('mousemove',e=>{
+    if(CAM.drag && VIEW==='model'){CAM.yaw+=(e.clientX-CAM.lx)*0.012; CAM.lx=e.clientX;}
+  });
+  cv.addEventListener('wheel',e=>{
+    e.preventDefault();
+    CAM.zoom=Math.max(0.6,Math.min(1.8,CAM.zoom-(e.deltaY>0?0.08:-0.08)));
+  },{passive:false});
+  requestAnimationFrame(loop);
+}
+
+function triggerFire(){
+  const cv=$('canvas');
+  const col=CUR?.appearance?.vfx?.muzzle_color||'#ffd27a';
+  if(VIEW==='model'){
+    ANIM='fire';
+    document.querySelectorAll('#anim_bar button').forEach(b=>b.classList.toggle('active',b.dataset.a==='fire'));
+    FX.push({type:'muzzle',t:0,dur:0.45,col});
+  } else if(VIEW==='tactical'){
+    spawnTacticalFx(cv.clientWidth*0.72,cv.clientHeight*0.42,false);
+  }
+}
+function triggerCast(){
+  if(!CUR?.magic) return;
+  const cv=$('canvas');
+  const col=CUR.magic.color||CUR.appearance?.vfx?.magic_color||'#a78bfa';
+  if(VIEW==='model'){
+    ANIM='cast';
+    document.querySelectorAll('#anim_bar button').forEach(b=>b.classList.toggle('active',b.dataset.a==='cast'));
+    FX.push({type:'spell_self',t:0,dur:1.2,col,eff:CUR.magic.effect||'blast'});
+  } else if(VIEW==='tactical'){
+    spawnTacticalFx(cv.clientWidth*0.70,cv.clientHeight*0.46,true);
+  }
+}
+function spawnTacticalFx(x,y,forceSpell){
+  const useSpell=forceSpell!==undefined?forceSpell:Boolean(CUR.magic && Math.random()>0.45);
+  const col=useSpell?(CUR.magic?.color||CUR.appearance?.vfx?.magic_color||'#a78bfa'):(CUR.appearance?.vfx?.muzzle_color||'#ffd27a');
+  FX.push({type:useSpell?'map_spell':'map_shot',x,y,t:0,dur:useSpell?1.2:0.55,col,rad:(CUR.magic?.radius||400)/100,eff:CUR.magic?.effect||'blast'});
+}
+
+function uniformRgb(){
+  const base=CUR.appearance.helmet==='stahlhelm'?[118,124,104]:[86,118,154];
+  const hex=CUR.appearance.tint;
+  if(/^#[0-9a-fA-F]{6}$/.test(hex)){
+    const r=parseInt(hex.slice(1,3),16), g=parseInt(hex.slice(3,5),16), b=parseInt(hex.slice(5,7),16);
+    const ts=CUR.appearance.tint_strength??0.65;
+    return [Math.round(base[0]*(1-ts)+r*ts),Math.round(base[1]*(1-ts)+g*ts),Math.round(base[2]*(1-ts)+b*ts)];
+  }
+  return base;
+}
+
+let lastT=0;
+function loop(ts){
+  const dt=Math.min(0.05,(ts-lastT)/1000||0.016); lastT=ts;
+  const cv=$('canvas');
+  if(VIEW!=='bench' && CUR){
+    const dpr=window.devicePixelRatio||1;
+    const w=cv.clientWidth, h=cv.clientHeight;
+    if(cv.width!==Math.floor(w*dpr)||cv.height!==Math.floor(h*dpr)){cv.width=Math.floor(w*dpr);cv.height=Math.floor(h*dpr);}
+    const ctx=cv.getContext('2d');
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    if(VIEW==='model') drawModelStage(ctx,w,h,ts/1000,dt);
+    else drawTacticalStage(ctx,w,h,ts/1000,dt);
+  }
+  FX=FX.filter(f=>{f.t+=dt; return f.t<f.dur;});
+  requestAnimationFrame(loop);
+}
+
+function drawModelStage(ctx,w,h,t){
+  ctx.clearRect(0,0,w,h);
+  // Studio backdrop grid + warm spotlight
+  const cx=w/2, cy=h*0.64;
+  const g=ctx.createRadialGradient(cx,cy-70,20,cx,cy,Math.max(w,h)*0.65);
+  g.addColorStop(0,'rgba(224,169,74,0.12)'); g.addColorStop(1,'rgba(14,10,8,0)');
+  ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
+
+  // Subtle brass measurement grid
+  ctx.strokeStyle='rgba(140,110,70,0.09)'; ctx.lineWidth=1;
+  for(let x=0;x<w;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();}
+  for(let y=0;y<h;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
+
+  const sc=(CUR.appearance.scale||1.0)*CAM.zoom*1.18;
+  const yaw=CAM.yaw;
+  const facing=Math.cos(yaw)>=0?1:-1;
+  const turn=Math.sin(yaw);
+
+  // Wooden diorama plinth with brass rim
+  ctx.save(); ctx.translate(cx,cy);
+  const rx=96*CAM.zoom, ry=28*CAM.zoom;
+  // Aura ring on plinth
+  if((CUR.stats.aura||0)>0 || (CUR.stats.heal||0)>0 || CUR.magic){
+    const acol=CUR.magic?(CUR.appearance.vfx.magic_color||'#a78bfa'):(CUR.stats.heal>0?'#52d17a':(CUR.appearance.vfx.aura_color||'#e0a94a'));
+    ctx.strokeStyle=acol; ctx.lineWidth=2; ctx.globalAlpha=0.45+0.25*Math.sin(t*3);
+    ctx.beginPath(); ctx.ellipse(0,2,rx*1.28,ry*1.28,0,0,Math.PI*2); ctx.stroke();
+    ctx.globalAlpha=1;
+  }
+  ctx.fillStyle='#2a1f16'; ctx.beginPath(); ctx.ellipse(0,10*CAM.zoom,rx,ry,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#3b2d20'; ctx.beginPath(); ctx.ellipse(0,0,rx,ry,0,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle='#b6893c'; ctx.lineWidth=2; ctx.stroke();
+  // Degree ticks
+  ctx.fillStyle='rgba(224,169,74,0.45)';
+  for(let i=0;i<12;i++){const a=yaw+i*Math.PI/6; ctx.fillRect(Math.cos(a)*rx*0.86-1,Math.sin(a)*ry*0.86-1,2,2);}
+
+  // Ground shadow
+  ctx.fillStyle='rgba(0,0,0,0.42)';
+  ctx.beginPath(); ctx.ellipse(0,0,34*sc,11*sc,0,0,Math.PI*2); ctx.fill();
+
+  // Trail particles
+  const trail=CUR.appearance.vfx?.trail||'none';
+  if(trail!=='none'){
+    const tcol={dust:'#b8a484',sparks:'#ffb84d',embers:'#ff5722',frost:'#7dd3fc',shadow:'#9333ea'}[trail];
+    for(let i=0;i<8;i++){
+      const p=((t*1.2+i*0.13)%1);
+      ctx.fillStyle=tcol; ctx.globalAlpha=(1-p)*0.6;
+      ctx.beginPath(); ctx.arc(Math.sin(i*2.1+t)*42*sc,-p*95*sc,2.5+2*(1-p),0,Math.PI*2); ctx.fill();
+    }
+    ctx.globalAlpha=1;
+  }
+
+  // Draw Horse if cavalry
+  const cost=CUR.appearance.costume||'rifle';
+  const horse=cost.startsWith('cav_');
+  const [ur,ug,ub]=uniformRgb();
+  const uni=`rgb(${ur},${ug},${ub})`;
+  const uniDk=`rgb(${Math.max(0,ur-34)},${Math.max(0,ug-34)},${Math.max(0,ub-34)})`;
+  const uniLt=`rgb(${Math.min(255,ur+28)},${Math.min(255,ug+28)},${Math.min(255,ub+28)})`;
+
+  const bob=ANIM==='run'?Math.abs(Math.sin(t*11))*9:(ANIM==='idle'?Math.sin(t*2.4)*1.8:0);
+  const stride=ANIM==='run'?Math.sin(t*11)*18:(ANIM==='melee'?Math.sin(t*9)*14:0);
+
+  ctx.save(); ctx.scale(sc,sc);
+  let riderY=0;
+  if(horse){
+    riderY=-48;
+    ctx.save(); ctx.translate(0,-bob*0.6);
+    // Horse legs
+    ctx.strokeStyle='#4a3121'; ctx.lineWidth=6; ctx.lineCap='round';
+    [[-22,stride],[ -10,-stride],[14,-stride],[24,stride]].forEach(([lx,sw])=>{
+      ctx.beginPath(); ctx.moveTo(lx*facing,-38); ctx.lineTo((lx+sw*0.4)*facing,-2); ctx.stroke();
+    });
+    // Horse body
+    ctx.fillStyle='#6b462d';
+    ctx.beginPath(); ctx.ellipse(0,-48,38,18,0,0,Math.PI*2); ctx.fill();
+    // Neck & head
+    ctx.beginPath(); ctx.moveTo(24*facing,-54); ctx.lineTo(44*facing,-82); ctx.lineTo(58*facing,-72); ctx.lineTo(36*facing,-44); ctx.closePath(); ctx.fill();
+    // Saddle
+    ctx.fillStyle='#3b2416'; ctx.fillRect(-14,-66,28,12);
+    ctx.restore();
+  }
+
+  // Soldier body
+  ctx.save(); ctx.translate(0,riderY-bob);
+  const lean=ANIM==='run'?0.16:(ANIM==='aim'||ANIM==='fire'?0.08:(ANIM==='melee'?0.22:0));
+  ctx.rotate(lean*facing);
+
+  // Legs (if foot)
+  if(!horse){
+    ctx.strokeStyle=uniDk; ctx.lineWidth=9; ctx.lineCap='round';
+    ctx.beginPath(); ctx.moveTo(-6,-46); ctx.lineTo(-8-stride*0.5,-4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(6,-46); ctx.lineTo(8+stride*0.5,-4); ctx.stroke();
+    // Boots
+    ctx.fillStyle='#2a1d14';
+    ctx.fillRect(-13-stride*0.5,-9,12,8); ctx.fillRect(3+stride*0.5,-9,12,8);
+  }
+
+  // Back gear (flamer tanks / sapper pack / ghillie cape)
+  if(cost==='flamer'){
+    ctx.fillStyle='#5c5247'; ctx.fillRect(-18*facing-6,-94,10,32); ctx.fillRect(-12*facing-4,-94,10,32);
+    ctx.strokeStyle='#b6893c'; ctx.lineWidth=2; ctx.strokeRect(-18*facing-6,-94,10,32);
+  } else if(cost==='sapper'){
+    ctx.fillStyle='#5a4632'; ctx.fillRect(-17*facing-6,-92,14,28);
+    ctx.strokeStyle='#c9bba0'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(-16*facing,-100); ctx.lineTo(-16*facing,-60); ctx.stroke();
+  } else if(cost==='sniper'){
+    ctx.fillStyle='#4a5837'; ctx.beginPath(); ctx.moveTo(-14*facing,-104); ctx.lineTo(-28*facing,-38); ctx.lineTo(10*facing,-42); ctx.closePath(); ctx.fill();
+  }
+
+  // Torso / greatcoat
+  ctx.fillStyle=uni;
+  ctx.beginPath(); ctx.roundRect(-14,-98,28,54,7); ctx.fill();
+  ctx.fillStyle=uniLt; ctx.fillRect(-3+turn*4,-96,6,46);
+  // Belt & leather straps
+  ctx.fillStyle='#3a2515'; ctx.fillRect(-15,-64,30,6);
+  ctx.strokeStyle='#4a301c'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(-10,-97); ctx.lineTo(10,-62); ctx.stroke();
+
+  // Costume badges (medic cross / grenadier satchel / officer sash)
+  if(cost==='medic'){
+    ctx.fillStyle='#f4f1ea'; ctx.fillRect(6*facing-6,-86,12,12);
+    ctx.fillStyle='#c9302c'; ctx.fillRect(6*facing-2,-84,4,8); ctx.fillRect(6*facing-4,-82,8,4);
+  } else if(cost==='grenadier'){
+    ctx.fillStyle='#6b5336'; ctx.fillRect(-12,-60,12,14); ctx.fillRect(2,-60,12,14);
+  } else if(cost==='officer'){
+    ctx.strokeStyle='#e0a94a'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(-12,-95); ctx.lineTo(12,-60); ctx.stroke();
+  }
+
+  // Head
+  ctx.fillStyle='#e2be9b'; ctx.beginPath(); ctx.arc(turn*2,-112,10.5,0,Math.PI*2); ctx.fill();
+  // Helmet or Officer Képi
+  if(cost==='officer'){
+    ctx.fillStyle='#2a3b5c'; ctx.fillRect(-10,-125,20,10);
+    ctx.fillStyle='#e0a94a'; ctx.fillRect(-10,-118,20,2.5);
+    ctx.fillStyle='#1d1712'; ctx.fillRect(4*facing,-116,10*facing,3);
+  } else if(CUR.appearance.helmet==='stahlhelm'){
+    ctx.fillStyle='#4b5246';
+    ctx.beginPath(); ctx.arc(0,-114,13,Math.PI,0); ctx.lineTo(14,-108); ctx.lineTo(-14,-108); ctx.closePath(); ctx.fill();
+  } else {
+    ctx.fillStyle='#4c6a8c';
+    ctx.beginPath(); ctx.ellipse(0,-115,14,9,0,Math.PI,0); ctx.fill();
+    ctx.fillRect(-15,-116,30,3.5);
+    ctx.fillStyle='#6b89ab'; ctx.fillRect(-3,-126,6,11); // Adrian crest
+  }
+
+  // Weapon 1 in hands
+  const w1=resolveWeaponObj(CUR.weapon1);
+  const wCol='#2e2824', wood='#6b4423';
+  const aimA=ANIM==='aim'||ANIM==='fire'?0:(ANIM==='melee'?-0.7+Math.sin(t*14)*0.8:(ANIM==='cast'?-0.9:0.25));
+  ctx.save(); ctx.translate(6*facing,-82); ctx.rotate(aimA*facing);
+  if(w1 && w1.k==='sabre'){
+    ctx.strokeStyle='#d6dde5'; ctx.lineWidth=3.2; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(38*facing,-14); ctx.stroke();
+    ctx.strokeStyle='#e0a94a'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(-2,2); ctx.lineTo(6*facing,-6); ctx.stroke();
+  } else if(w1 && w1.k==='grenade'){
+    ctx.fillStyle='#4c5442'; ctx.beginPath(); ctx.arc(14*facing,-4,6,0,Math.PI*2); ctx.fill();
+  } else {
+    const len=w1&&w1.k==='sniper'?52:(w1&&w1.k==='lmg'?46:(w1&&w1.k==='smg'?28:40));
+    ctx.fillStyle=wood; ctx.fillRect(-8*facing,-2,18*facing,5);
+    ctx.fillStyle=wCol; ctx.fillRect(4*facing,-3.5,len*facing,3.5);
+    if(w1&&w1.k==='sniper'){ctx.fillStyle='#1f1b18';ctx.fillRect(8*facing,-8,14*facing,3);}
+    // Muzzle flash
+    if(ANIM==='fire' && Math.sin(t*22)>0.35){
+      const mc=CUR.appearance.vfx?.muzzle_color||'#ffd27a';
+      ctx.fillStyle=mc; ctx.beginPath(); ctx.arc((4+len)*facing,-2,7,0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle=mc; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo((4+len)*facing,-2); ctx.lineTo((4+len+46)*facing,-2); ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  // Active spell VFX on model
+  FX.filter(f=>f.type==='spell_self').forEach(f=>{
+    const p=f.t/f.dur;
+    ctx.strokeStyle=f.col; ctx.lineWidth=3*(1-p); ctx.globalAlpha=1-p;
+    ctx.beginPath(); ctx.arc(0,-72,18+p*90,0,Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,-72,8+p*55,0,Math.PI*2); ctx.stroke();
+    ctx.globalAlpha=1;
+  });
+  ctx.restore(); // soldier
+  ctx.restore(); // scale
+  ctx.restore(); // center
+}
+
+function drawTacticalStage(ctx,w,h,t){
+  ctx.clearRect(0,0,w,h);
+  // 1914 blueprint / staff-map background
+  ctx.fillStyle='#171c19'; ctx.fillRect(0,0,w,h);
+  const ppm=Math.min(w,h)/160 * CAM.zoom; // pixels per meter
+  const cx=w*0.38, cy=h*0.54;
+  // 10m topographic grid
+  const step=10*ppm;
+  ctx.strokeStyle='rgba(224,169,74,0.11)'; ctx.lineWidth=1;
+  for(let x=cx%step;x<w;x+=step){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();}
+  for(let y=cy%step;y<h;y+=step){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
+
+  const m=computeMetrics(CUR);
+  const ring=(r_m,col,dash,label,fill)=>{
+    if(r_m<=0) return;
+    const r=r_m*ppm;
+    ctx.save(); ctx.strokeStyle=col; ctx.lineWidth=1.8; ctx.setLineDash(dash);
+    if(fill){ctx.fillStyle=fill;ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fill();}
+    ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle=col; ctx.font='11px sans-serif';
+    ctx.fillText(label+' ('+r_m.toFixed(0)+'m)',cx+r*0.72,cy-r*0.72);
+    ctx.restore();
+  };
+
+  ring(CUR.stats.sight,'rgba(179,163,131,0.45)',[4,4],'Vue');
+  ring(m.w1.range/100,CUR.appearance.vfx?.muzzle_color||'#e0a94a',[],'Arme 1','rgba(224,169,74,0.06)');
+  if(m.w1.min>0) ring(m.w1.min/100,'#d9534f',[3,3],'Min');
+  if(m.w2) ring(m.w2.range/100,'#7ec8e3',[6,4],'Arme 2');
+  if(CUR.stats.aura>0) ring(CUR.stats.aura/100,CUR.appearance.vfx?.aura_color||'#f5c451',[],'Aura','rgba(224,169,74,0.12)');
+  if(CUR.stats.heal>0) ring(14,'#52d17a',[],'Soin','rgba(82,209,122,0.12)');
+  if(CUR.magic) ring((CUR.magic.range||5000)/100,CUR.magic.color||CUR.appearance.vfx?.magic_color||'#a78bfa',[8,4],'Sort');
+
+  // Squad dots in selected formation (0=box, 1=line, 2=column, 3=wedge)
+  const n=CUR.squad||6;
+  const cols=FORM===1?n:(FORM===2?(n<=6?1:2):Math.max(1,Math.ceil(Math.sqrt(n))));
+  const [ur,ug,ub]=uniformRgb();
+  for(let i=0;i<n;i++){
+    const col=i%cols, row=Math.floor(i/cols);
+    let dx=(row-(Math.ceil(n/cols)-1)/2)*14;
+    let dy=(col-(cols-1)/2)*(FORM===1?17:13);
+    if(FORM===3){const lat=col-(cols-1)/2; dx=-row*12-Math.abs(lat)*10; dy=lat*15;}
+    ctx.fillStyle=`rgb(${ur},${ug},${ub})`; ctx.strokeStyle='#efe3c8'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.arc(cx+dx,cy+dy,5.5,0,Math.PI*2); ctx.fill(); ctx.stroke();
+  }
+
+  // Animated shots / spells on tactical map
+  FX.filter(f=>f.type==='map_shot'||f.type==='map_spell').forEach(f=>{
+    const p=f.t/f.dur;
+    ctx.strokeStyle=f.col; ctx.lineWidth=f.type==='map_spell'?3:2; ctx.globalAlpha=1-p;
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(f.x,f.y); ctx.stroke();
+    const r=(f.type==='map_spell'?Math.max(18,f.rad*ppm):16)*p;
+    ctx.beginPath(); ctx.arc(f.x,f.y,r,0,Math.PI*2); ctx.stroke();
+    ctx.fillStyle=f.col; ctx.globalAlpha=(1-p)*0.25; ctx.fill();
+    ctx.globalAlpha=1;
+  });
+}
+
 init();
-</script></body></html>
+</script>
+</body>
+</html>

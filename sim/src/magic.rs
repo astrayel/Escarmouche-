@@ -111,6 +111,16 @@ pub fn magic_by_id(id: &str) -> Option<&'static MagicDef> {
     MAGIC_POWERS.iter().find(|m| m.id == id)
 }
 
+pub fn effect_from_str(s: &str) -> Option<Effect> {
+    match s.to_ascii_lowercase().as_str() {
+        "blast" => Some(Effect::Blast), "chain" => Some(Effect::Chain), "frost" => Some(Effect::Frost),
+        "heal" => Some(Effect::Heal), "shield" => Some(Effect::Shield), "haste" => Some(Effect::Haste),
+        "stealth" => Some(Effect::Stealth), "blink" => Some(Effect::Blink), "fear" => Some(Effect::Fear),
+        "drain" => Some(Effect::Drain), "smoke" => Some(Effect::Smoke), "transmute" => Some(Effect::Transmute),
+        "quake" => Some(Effect::Quake), "barricade" => Some(Effect::Barricade), _ => None,
+    }
+}
+
 pub fn magic_catalog_json() -> String {
     serde_json::to_string(MAGIC_POWERS).unwrap_or_else(|_| "[]".into())
 }

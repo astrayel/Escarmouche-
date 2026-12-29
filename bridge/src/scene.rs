@@ -415,8 +415,9 @@ impl Scene {
             let mut k = cloth(oc);
             if d.tint.len() >= 6 {
                 let hex = d.tint.trim_start_matches('#');
+                let ts = if d.tint_strength > 0.01 { d.tint_strength.clamp(0.05, 1.0) } else { 0.65 };
                 if hex.len() == 6 { if let (Ok(rr), Ok(gg), Ok(bb)) = (u8::from_str_radix(&hex[0..2], 16), u8::from_str_radix(&hex[2..4], 16), u8::from_str_radix(&hex[4..6], 16)) {
-                    k = [k[0] * 0.35 + (rr as f32 / 255.0).powf(2.2) * 0.65, k[1] * 0.35 + (gg as f32 / 255.0).powf(2.2) * 0.65, k[2] * 0.35 + (bb as f32 / 255.0).powf(2.2) * 0.65];
+                    k = [k[0] * (1.0 - ts) + (rr as f32 / 255.0).powf(2.2) * ts, k[1] * (1.0 - ts) + (gg as f32 / 255.0).powf(2.2) * ts, k[2] * (1.0 - ts) + (bb as f32 / 255.0).powf(2.2) * ts];
                 } }
             }
             let sc = if d.scale > 0.1 { d.scale } else { 1.0 };

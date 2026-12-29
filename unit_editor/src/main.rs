@@ -67,6 +67,8 @@ fn builtin_powers_json() -> Vec<Value> {
                 "school": p.school,
                 "fr": p.fr,
                 "en": p.en,
+                "desc_fr": p.desc_fr,
+                "desc_en": p.desc_en,
                 "effect": format!("{:?}", p.effect).to_lowercase(),
                 "cooldown": p.cooldown,
                 "range": p.range,
@@ -132,11 +134,14 @@ impl UnitStore {
             "school": sch,
             "fr": p.get("fr").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or(&pid),
             "en": p.get("en").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or(&pid),
+            "desc_fr": p.get("desc_fr").and_then(|v| v.as_str()).unwrap_or("Pouvoir personnalisé."),
+            "desc_en": p.get("desc_en").and_then(|v| v.as_str()).unwrap_or("Custom arcane power."),
             "effect": eff,
             "cooldown": p.get("cooldown").and_then(|v| v.as_i64()).unwrap_or(240).clamp(40, 1200),
             "range": p.get("range").and_then(|v| v.as_i64()).unwrap_or(5000).clamp(500, 12000),
             "radius": p.get("radius").and_then(|v| v.as_i64()).unwrap_or(450).clamp(150, 1200),
             "power": p.get("power").and_then(|v| v.as_i64()).unwrap_or(180).clamp(10, 1000),
+            "color": p.get("color").and_then(|v| v.as_str()).unwrap_or(""),
         });
         let mut cur: Vec<Value> = fs::read_to_string(&self.custom_powers_file)
             .ok()
@@ -179,14 +184,18 @@ impl UnitStore {
         }
         let wp = weapon_presets();
         let has_w = |id: &str| wp.iter().any(|w| w.id == id);
-        if let Some(w1) = u.get("weapon1").and_then(|v| v.as_str()) {
-            if !has_w(w1) {
-                errs.push(format!("weapon1 inconnu : {w1}"));
+        if let Some(w1) = u.get("weapon1") {
+            if let Some(s) = w1.as_str() {
+                if !has_w(s) { errs.push(format!("weapon1 inconnu : {s}")); }
+            } else if let Some(p) = w1.get("preset").and_then(|v| v.as_str()) {
+                if !has_w(p) { errs.push(format!("weapon1.preset inconnu : {p}")); }
             }
         }
-        if let Some(w2) = u.get("weapon2").and_then(|v| v.as_str()) {
-            if !w2.is_empty() && w2 != "none" && !has_w(w2) {
-                errs.push(format!("weapon2 inconnu : {w2}"));
+        if let Some(w2) = u.get("weapon2") {
+            if let Some(s) = w2.as_str() {
+                if !s.is_empty() && s != "none" && !has_w(s) { errs.push(format!("weapon2 inconnu : {s}")); }
+            } else if let Some(p) = w2.get("preset").and_then(|v| v.as_str()) {
+                if !has_w(p) { errs.push(format!("weapon2.preset inconnu : {p}")); }
             }
         }
         if let Some(mg) = u.get("magic") {
@@ -196,7 +205,8 @@ impl UnitStore {
                     errs.push("magic doit être null ou un objet {id, cooldown?, power?}".into());
                 } else {
                     let known = self.all_powers();
-                    if !known.iter().any(|p| p["id"].as_str() == Some(mid)) {
+                    let has_eff = mg.get("effect").and_then(|v| v.as_str()).is_some_and(|e| EFFECTS.contains(&e));
+                    if !known.iter().any(|p| p["id"].as_str() == Some(mid)) && !has_eff {
                         errs.push(format!("magic.id inconnu : {mid}"));
                     }
                 }
@@ -208,6 +218,7 @@ impl UnitStore {
     fn normalize(&self, u: &Value) -> Value {
         let uid = u.get("id").and_then(|v| v.as_str()).unwrap_or("").trim().to_lowercase();
         let ap = u.get("appearance").and_then(|v| v.as_object());
+        let vfx = ap.and_then(|a| a.get("vfx")).and_then(|v| v.as_object());
         let st = u.get("stats").and_then(|v| v.as_object());
         let nm = u.get("name").and_then(|v| v.as_object());
         let ds = u.get("description").and_then(|v| v.as_object());
@@ -219,15 +230,33 @@ impl UnitStore {
         let gs = |m: Option<&Map<String, Value>>, k: &str, d: &str| -> String {
             m.and_then(|x| x.get(k)).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or(d).to_string()
         };
-        let scale = (ap.and_then(|x| x.get("scale")).and_then(|v| v.as_f64()).unwrap_or(1.0).clamp(0.75, 1.4) * 100.0).round() / 100.0;
+        let scale = (ap.and_then(|x| x.get("scale")).and_then(|v| v.as_f64()).unwrap_or(1.0).clamp(0.75, 1.45) * 100.0).round() / 100.0;
+        let tint_strength = (ap.and_then(|x| x.get("tint_strength")).and_then(|v| v.as_f64()).unwrap_or(0.65).clamp(0.05, 1.0) * 100.0).round() / 100.0;
         let w2 = match u.get("weapon2") {
             None | Some(Value::Null) => Value::Null,
             Some(Value::String(s)) if s.is_empty() || s == "none" => Value::Null,
             Some(v) => v.clone(),
         };
+        // Si le pouvoir magique est personnalisé (dans _custom_powers.json), embarque ses paramètres pour le moteur sim
         let mg = match u.get("magic") {
             None | Some(Value::Null) => Value::Null,
-            Some(v) => v.clone(),
+            Some(v) => {
+                let mut mv = v.clone();
+                if let Some(mid) = v.get("id").and_then(|x| x.as_str()) {
+                    if sim::magic::magic_by_id(mid).is_none() {
+                        if let Some(cp) = self.all_powers().into_iter().find(|p| p["id"].as_str() == Some(mid)) {
+                            if let Some(obj) = mv.as_object_mut() {
+                                for k in ["school", "effect", "range", "radius", "cooldown", "power", "color", "fr", "en"] {
+                                    if !obj.contains_key(k) {
+                                        if let Some(val) = cp.get(k) { obj.insert(k.to_string(), val.clone()); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                mv
+            }
         };
         json!({
             "format": FORMAT_VERSION,
@@ -242,7 +271,14 @@ impl UnitStore {
                 "costume": gs(ap, "costume", "rifle"),
                 "helmet": gs(ap, "helmet", "adrian"),
                 "tint": gs(ap, "tint", ""),
+                "tint_strength": tint_strength,
                 "scale": scale,
+                "vfx": {
+                    "muzzle_color": gs(vfx, "muzzle_color", "#ffd27a"),
+                    "aura_color": gs(vfx, "aura_color", "#e0a94a"),
+                    "magic_color": gs(vfx, "magic_color", "#a78bfa"),
+                    "trail": gs(vfx, "trail", "none"),
+                },
             },
             "stats": {
                 "hp": gi(st, "hp", 220, 40, 5000),
@@ -559,13 +595,41 @@ fn handle_http(mut stream: TcpStream, store: Arc<Mutex<UnitStore>>) {
         ("GET", "/") => send_http(&mut stream, "200 OK", "text/html; charset=utf-8", WEB_HTML.as_bytes()),
         ("GET", "/api/catalog") => {
             let st = store.lock().unwrap();
+            let benchmarks: Vec<Value> = sim::rules::rules()
+                .units
+                .iter()
+                .filter(|u| matches!(u.id.as_str(), "rifle" | "sniper" | "lmg" | "officer" | "cav_sabre" | "ltank"))
+                .map(|u| {
+                    json!({
+                        "id": u.id, "hp": u.hp, "armor": u.armor, "speed": u.speed,
+                        "sight": u.sight, "squad": u.squad, "cost": u.cost, "w": u.w
+                    })
+                })
+                .collect();
             let payload = json!({
                 "units_dir": st.dir.to_string_lossy(),
                 "costumes": costumes_json(),
                 "weapons": weapon_presets(),
                 "buildings": BUILDINGS,
+                "schools": SCHOOLS,
+                "effects": EFFECTS,
+                "benchmarks": benchmarks,
             });
             send_http(&mut stream, "200 OK", json_ct, payload.to_string().as_bytes());
+        }
+        ("POST", "/api/export") => {
+            let data: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+            let dest = data.get("dest").and_then(|v| v.as_str()).unwrap_or("");
+            let id = data.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+            if dest.is_empty() {
+                send_http(&mut stream, "400 Bad Request", json_ct, br#"{"error":"Chemin de destination vide"}"#);
+                return;
+            }
+            let st = store.lock().unwrap();
+            match st.export_to(Path::new(dest), id) {
+                Ok(copied) => send_http(&mut stream, "200 OK", json_ct, json!({"exported": copied, "count": copied.len()}).to_string().as_bytes()),
+                Err(e) => send_http(&mut stream, "400 Bad Request", json_ct, json!({"error": e}).to_string().as_bytes()),
+            }
         }
         ("GET", "/api/units") => {
             let st = store.lock().unwrap();

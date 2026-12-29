@@ -31,7 +31,17 @@
         "costume": { "type": "string", "enum": ["rifle", "sabre", "smg", "lmg", "sniper", "grenadier", "sapper", "flamer", "officer", "medic", "cav_sabre", "cav_rifle"] },
         "helmet": { "type": "string", "enum": ["adrian", "stahlhelm"], "default": "adrian" },
         "tint": { "type": "string", "pattern": "^(#?[0-9a-fA-F]{6})?$" },
-        "scale": { "type": "number", "minimum": 0.75, "maximum": 1.4, "default": 1.0 }
+        "tint_strength": { "type": "number", "minimum": 0.05, "maximum": 1.0, "default": 0.65 },
+        "scale": { "type": "number", "minimum": 0.75, "maximum": 1.45, "default": 1.0 },
+        "vfx": {
+          "type": "object",
+          "properties": {
+            "muzzle_color": { "type": "string" },
+            "aura_color": { "type": "string" },
+            "magic_color": { "type": "string" },
+            "trail": { "type": "string", "enum": ["none", "dust", "sparks", "embers", "frost", "shadow"] }
+          }
+        }
       }
     },
     "stats": {
@@ -70,8 +80,15 @@
           "required": ["id"],
           "properties": {
             "id": { "type": "string" },
+            "school": { "type": "string", "enum": ["fire", "ice", "storm", "earth", "light", "shadow"] },
+            "effect": { "type": "string", "enum": ["blast", "chain", "frost", "heal", "shield", "haste", "stealth", "blink", "fear", "drain", "smoke", "transmute", "quake", "barricade"] },
             "cooldown": { "type": "integer", "minimum": 40, "maximum": 1200 },
-            "power": { "type": "integer", "minimum": 10, "maximum": 1000 }
+            "range": { "type": "integer", "minimum": 500, "maximum": 12000 },
+            "radius": { "type": "integer", "minimum": 150, "maximum": 1200 },
+            "power": { "type": "integer", "minimum": 10, "maximum": 1000 },
+            "color": { "type": "string" },
+            "fr": { "type": "string" },
+            "en": { "type": "string" }
           }
         }
       ]

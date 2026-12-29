@@ -900,21 +900,37 @@ impl World {
     }
     /// Exécute de manière déterministe le pouvoir magique d'une unité personnalisée (54 pouvoirs, 14 effets).
     pub fn cast_magic(&mut self, uid: u32, tx: i32, ty: i32) -> bool {
-        use crate::magic::{magic_by_id, Effect};
+        use crate::magic::{effect_from_str, magic_by_id, Effect};
         let Some((kind, ow, ux, uy, cd)) = self.get(uid).map(|u| (u.kind, u.owner, u.x, u.y, u.magic_cd)) else { return false };
         if cd > 0 { return false; }
         let ud = unit(kind);
-        let Some(m) = magic_by_id(&ud.magic) else { return false };
-        let power = if ud.magic_power > 0 { ud.magic_power } else { m.power };
-        let cool = if ud.magic_cd > 0 { ud.magic_cd } else { m.cooldown };
-        let range = cm(m.range.max(1000));
+        let (eff, power, cool, m_range, m_radius) = if let Some(m) = magic_by_id(&ud.magic) {
+            (
+                m.effect,
+                if ud.magic_power > 0 { ud.magic_power } else { m.power },
+                if ud.magic_cd > 0 { ud.magic_cd } else { m.cooldown },
+                if ud.magic_range > 0 { ud.magic_range } else { m.range },
+                if ud.magic_radius > 0 { ud.magic_radius } else { m.radius },
+            )
+        } else if let Some(e) = effect_from_str(&ud.magic_effect) {
+            (
+                e,
+                if ud.magic_power > 0 { ud.magic_power } else { 180 },
+                if ud.magic_cd > 0 { ud.magic_cd } else { 240 },
+                if ud.magic_range > 0 { ud.magic_range } else { 5000 },
+                if ud.magic_radius > 0 { ud.magic_radius } else { 450 },
+            )
+        } else {
+            return false;
+        };
+        let range = cm(m_range.max(1000));
         let (gx, gy) = if dist(ux, uy, tx, ty) <= range { (tx, ty) } else { let (dx, dy) = polar(heading(tx - ux, ty - uy), range); ((ux + dx).clamp(M, self.w * M - M), (uy + dy).clamp(M, self.h * M - M)) };
-        let rad = cm(m.radius.max(200));
+        let rad = cm(m_radius.max(200));
         let team = self.team(ow);
         let t = self.tick;
         if let Some(u) = self.get_mut(uid) { u.magic_cd = cool; u.fire = t; }
         let gz = self.foot_z(gx, gy);
-        match m.effect {
+        match eff {
             Effect::Blast => { self.explode(gx, gy, gz, rad, power, 85, ow, 0); }
             Effect::Quake => { self.explode(gx, gy, gz, rad, power, 120, ow, 2); self.crater(gx, gy, rad / 2); }
             Effect::Chain => {

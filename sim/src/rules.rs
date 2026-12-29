@@ -29,9 +29,11 @@ pub struct UnitDef {
     /* dégâts et portée contre avion */ #[serde(default)] pub aa: i32, #[serde(default)] pub aa_range: i32,
     // champs optionnels pour les unités personnalisées (units/*.json)
     #[serde(default)] pub costume: String, #[serde(default)] pub helmet: u8, #[serde(default)] pub tint: String,
+    #[serde(default)] pub tint_strength: f32, #[serde(default)] pub vfx_color: String,
     #[serde(default)] pub scale: f32, #[serde(default)] pub name_fr: String, #[serde(default)] pub name_en: String,
     #[serde(default)] pub desc_fr: String, #[serde(default)] pub desc_en: String,
     #[serde(default)] pub magic: String, #[serde(default)] pub magic_cd: u16, #[serde(default)] pub magic_power: i32,
+    #[serde(default)] pub magic_effect: String, #[serde(default)] pub magic_range: i32, #[serde(default)] pub magic_radius: i32,
     #[serde(default)] pub custom: bool,
 }
 #[derive(Serialize, Deserialize, Clone)]
@@ -126,7 +128,17 @@ struct OpenUnit {
 #[derive(Deserialize, Default)]
 struct OpenText { #[serde(default)] fr: String, #[serde(default)] en: String }
 #[derive(Deserialize, Default)]
-struct OpenAppear { #[serde(default)] costume: String, #[serde(default)] helmet: String, #[serde(default)] tint: String, #[serde(default)] scale: f32 }
+struct OpenVfx {
+    #[serde(default)] muzzle_color: String,
+    #[serde(default)] aura_color: String,
+    #[serde(default)] magic_color: String,
+}
+#[derive(Deserialize, Default)]
+struct OpenAppear {
+    #[serde(default)] costume: String, #[serde(default)] helmet: String,
+    #[serde(default)] tint: String, #[serde(default)] tint_strength: f32,
+    #[serde(default)] scale: f32, #[serde(default)] vfx: OpenVfx,
+}
 #[derive(Deserialize, Default)]
 struct OpenStats {
     #[serde(default)] hp: i32, #[serde(default)] armor: i32, #[serde(default)] speed: i32,
@@ -136,7 +148,10 @@ struct OpenStats {
     #[serde(default)] aa: i32, #[serde(default)] aa_range: i32,
 }
 #[derive(Deserialize, Default)]
-struct OpenMagic { #[serde(default)] id: String, #[serde(default)] cooldown: u16, #[serde(default)] power: i32 }
+struct OpenMagic {
+    #[serde(default)] id: String, #[serde(default)] cooldown: u16, #[serde(default)] power: i32,
+    #[serde(default)] effect: String, #[serde(default)] range: i32, #[serde(default)] radius: i32,
+}
 fn def_at() -> String { "barracks".into() }
 fn def_squad() -> i32 { 6 }
 fn def_cost() -> [i32; 2] { [90, 0] }
@@ -150,10 +165,16 @@ fn resolve_weapon(v: &serde_json::Value) -> Option<Weapon> {
     if let Some(id) = v.get("preset").and_then(|x| x.as_str()) {
         if let Some(mut w) = weapon_presets().into_iter().find(|p| p.id == id).map(|p| p.w) {
             if let Some(x) = v.get("range").and_then(|x| x.as_i64()) { w.range = x as i32; }
+            if let Some(x) = v.get("min").and_then(|x| x.as_i64()) { w.min = x as i32; }
             if let Some(x) = v.get("dmg").and_then(|x| x.as_i64()) { w.dmg = x as i32; }
             if let Some(x) = v.get("pen").and_then(|x| x.as_i64()) { w.pen = x as i32; }
             if let Some(x) = v.get("reload").and_then(|x| x.as_u64()) { w.reload = x as u16; }
             if let Some(x) = v.get("acc").and_then(|x| x.as_i64()) { w.acc = x as i32; }
+            if let Some(x) = v.get("supp").and_then(|x| x.as_i64()) { w.supp = x as i32; }
+            if let Some(x) = v.get("splash").and_then(|x| x.as_i64()) { w.splash = x as i32; }
+            if let Some(x) = v.get("arc").and_then(|x| x.as_bool()) { w.arc = x; }
+            if let Some(x) = v.get("mag").and_then(|x| x.as_u64()) { w.mag = x as u16; }
+            if let Some(x) = v.get("magreload").and_then(|x| x.as_u64()) { w.magreload = x as u16; }
             return Some(w);
         }
     }
@@ -170,10 +191,13 @@ pub fn parse_custom_unit(raw: &str) -> Result<UnitDef, String> {
     if let Some(v) = &o.weapon1 { if let Some(wp) = resolve_weapon(v) { w.push(wp); } }
     if let Some(v) = &o.weapon2 { if let Some(wp) = resolve_weapon(v) { w.push(wp); } }
     if w.is_empty() { w.push(weapon_presets()[0].w.clone()); }
-    let (magic, magic_cd, magic_power) = match o.magic {
-        Some(m) if !m.id.is_empty() && crate::magic::magic_by_id(&m.id).is_some() => (m.id, m.cooldown, m.power),
-        _ => (String::new(), 0, 0),
+    let (magic, magic_cd, magic_power, magic_effect, magic_range, magic_radius) = match o.magic {
+        Some(m) if !m.id.is_empty() && (crate::magic::magic_by_id(&m.id).is_some() || crate::magic::effect_from_str(&m.effect).is_some()) => {
+            (m.id, m.cooldown, m.power, m.effect, m.range, m.radius)
+        }
+        _ => (String::new(), 0, 0, String::new(), 0, 0),
     };
+    let vfx_color = if !o.appearance.vfx.magic_color.is_empty() { o.appearance.vfx.magic_color } else if !o.appearance.vfx.aura_color.is_empty() { o.appearance.vfx.aura_color } else { o.appearance.vfx.muzzle_color };
     Ok(UnitDef {
         id: id.clone(), class,
         hp: if o.stats.hp > 0 { o.stats.hp.clamp(40, 5000) } else { 220 },
@@ -193,11 +217,13 @@ pub fn parse_custom_unit(raw: &str) -> Result<UnitDef, String> {
         costume,
         helmet: if o.appearance.helmet == "stahlhelm" || o.appearance.helmet == "r" { 1 } else { 0 },
         tint: o.appearance.tint,
-        scale: if o.appearance.scale > 0.1 { o.appearance.scale.clamp(0.75, 1.4) } else { 1.0 },
+        tint_strength: if o.appearance.tint_strength > 0.01 { o.appearance.tint_strength.clamp(0.05, 1.0) } else { 0.65 },
+        vfx_color,
+        scale: if o.appearance.scale > 0.1 { o.appearance.scale.clamp(0.75, 1.45) } else { 1.0 },
         name_fr: if o.name.fr.is_empty() { id.clone() } else { o.name.fr },
         name_en: if o.name.en.is_empty() { id } else { o.name.en },
         desc_fr: o.description.fr, desc_en: o.description.en,
-        magic, magic_cd, magic_power, custom: true,
+        magic, magic_cd, magic_power, magic_effect, magic_range, magic_radius, custom: true,
     })
 }
 
