@@ -206,6 +206,9 @@ def bake_tex(name, sfx, q, uv, f, tree, srgb, mask, n, rough, S):
     ix = distance_transform_edt(~hit, return_distances=False, return_indices=True)
     for suf, v in (('a', np.concatenate([mixv(srgb), mixv(mask)[:,None]], 1)), ('n', np.concatenate([N*.5+.5, mixv(rough)[:,None]], 1))):
         im = np.zeros((S, S, 4)); im[hit] = v; Image.fromarray((np.clip(im[tuple(ix)], 0, 1)*255+.5).astype('u1')).save(f'{OUT}/{name}_{suf}{sfx}.png')
+def vertices(name):
+    """Sommets et os (os0, os1, poids) du premier niveau d'un .msh."""
+    b = open(f'{OUT}/{name}.msh', 'rb').read(); n = int(np.frombuffer(b, 'u4', 1, 12)[0]); return np.frombuffer(b, '<f4', n*3, 20).reshape(-1, 3), np.frombuffer(b, 'u1', n*4, 20+n*36).reshape(-1, 4).astype(int)
 def write(name, lods, tex):
     """Format .msh : 'MSH1', nb LOD, texturé ; par LOD nv, ni, pos, nrm, uv, couleur rgba8, os rgba8 (os0, os1, poids), indices."""
     with open(f'{OUT}/{name}.msh', 'wb') as o:

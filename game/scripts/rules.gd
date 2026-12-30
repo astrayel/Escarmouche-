@@ -28,7 +28,7 @@ static func unit_dirs() -> Array[String]:
 	return out
 
 ## Charge toutes les unités personnalisées (`units/*.json`) dans la simulation et rafraîchit le cache.
-static func reload() -> int:
+static func refresh() -> int:
 	var jsons := PackedStringArray(); var seen := {}
 	for dir in unit_dirs():
 		for f in DirAccess.get_files_at(dir):

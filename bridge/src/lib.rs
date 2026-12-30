@@ -8,7 +8,7 @@ mod fx;
 mod scene;
 use godot::{classes::{image::Format, Image, MultiMeshInstance3D}, prelude::*};
 use net::{Ev as Nev, Finder, Kind, Replay, Session};
-use bake::{dye, tangent};
+use bake::{dye, rough, tangent};
 use body::Blast;
 use scene::*;
 use serde_json::{json, Value};
@@ -87,8 +87,10 @@ impl Core {
     /// À appeler avant de recréer les lots : ceux de l'écran précédent sont libérés avec lui.
     #[func] fn drop_batches(&mut self) { self.scene.drop_batches(); }
     #[func] fn set_tables(&mut self, j: GString) { match serde_json::from_str(&j.to_string()) { Ok(t) => self.scene.tabs = t, Err(e) => godot_error!("tables d'animation : {e}") } }
-    /// Textures d'un modèle pour les logiciels 3D : couleur teintée, normale tangente, puis rugosité (canal vert). `t` : tangentes de Godot, `a` et `n` : images RGBA8 du jeu, de côtés `sa` et `sn`.
-    #[func] fn export_maps(p: PackedVector3Array, t: PackedFloat32Array, uv: PackedVector2Array, idx: PackedInt32Array, a: PackedByteArray, sa: i32, n: PackedByteArray, sn: i32, team: Color) -> Array<PackedByteArray> { let c = team.srgb_to_linear(); let (tan, rough) = tangent(p.as_slice(), t.as_slice(), uv.as_slice(), idx.as_slice(), n.as_slice(), sn as usize); [dye(a.as_slice(), sa as usize, [c.r, c.g, c.b]), tan, rough].iter().map(|v| PackedByteArray::from(v.as_slice())).collect() }
+    /// Normales et rugosité entre le jeu (repère objet, rugosité en alpha) et glTF (tangentes, puis rugosité en vert). `t` : tangentes de Godot, images RGBA8 de côté `side`. `rgh` vide : jeu -> glTF, sinon glTF -> jeu.
+    #[func] fn convert_normals(p: PackedVector3Array, t: PackedFloat32Array, uv: PackedVector2Array, idx: PackedInt32Array, n: PackedByteArray, rgh: PackedByteArray, side: i32) -> Array<PackedByteArray> { let back = !rgh.is_empty(); let src = if back { rough(n.as_slice(), Some(rgh.as_slice())) } else { n.to_vec() }; let o = tangent(p.as_slice(), t.as_slice(), uv.as_slice(), idx.as_slice(), &src, side as usize, back); [Some(o), (!back).then(|| rough(&src, None))].into_iter().flatten().map(|v| PackedByteArray::from(v.as_slice())).collect() }
+    /// Image RGBA8 du jeu (masque d'équipe en alpha) teintée comme par le nuanceur, opaque.
+    #[func] fn dyed(a: PackedByteArray, side: i32, team: Color) -> PackedByteArray { let c = team.srgb_to_linear(); PackedByteArray::from(dye(a.as_slice(), side as usize, [c.r, c.g, c.b]).as_slice()) }
     #[func] fn color_of(&self, i: i32) -> Color { let c = rgb(i as u8); Color::from_rgb(c[0], c[1], c[2]).linear_to_srgb() }
     /// Prix de chaque type d'unité au recrutement libre.
     #[func] fn points() -> PackedInt32Array { sim::rules::rules().units.iter().map(|u| u.points()).collect() }
@@ -96,7 +98,7 @@ impl Core {
     #[func] fn model_of(kind: i32, color: i32) -> GString { GString::from(Scene::model(kind as u8, color as u8).as_str()) }
     #[func] fn load_custom_units(jsons: PackedStringArray) -> i32 {
         let mut v = vec![];
-        for s in jsons.as_slice() { if let Ok(u) = sim::rules::parse_custom_unit(&s.to_string()) { v.push(u); } }
+        for s in jsons.as_slice() { match sim::rules::parse_custom_unit(&s.to_string()) { Ok(u) => v.push(u), Err(e) => godot_warn!("unité personnalisée ignorée : {e}") } }
         sim::rules::set_custom_units(v) as i32
     }
     #[func] fn weapon_catalog() -> GString { GString::from(sim::rules::weapon_catalog_json().as_str()) }

@@ -113,8 +113,9 @@ def solve(w, pel, lean, hp, feet, wp, wd, yaw=0, roll=0, sabre=False, hyaw=0, up
     nk = tw((0,.62,.035)); H = euler(hp, yaw+hyaw, hr); J['nk'], J['H'] = nk, H; B[HEAD] = (H, nk)
     if sabre: hands = [right or (wp, W), left or (tw((-.12,.22,.33)), T@basis((0,.1,1)))]
     else: hands = [right or (wp+W@A((0,-.035,-.02)), W), left or (wp+W@A((0,-.012,.33 if w != 'smg' else .22)), W)]
+    fl = np.clip((lean-.9)/.3, 0, 1)  # couché, les coudes s'écartent au sol
     for i, ((p, R), sx) in enumerate(zip(hands, (1, -1))):
-        sh = tw((sx*.19,.45,0)); p = A(p, float); wr = p+R@A((sx*.03,-.01,-.055)); el, wr2, hg = ik(sh, wr, .29, .26, T@A((sx*.75,-1,-.25)) if lean < 1.1 else A((sx,-.7,0))); p = p+wr2-wr; b = 2+i*3; B[b] = (basis(el-sh, hg), sh); B[b+1] = (basis(wr2-el, hg), el); B[b+2] = (R, p); J['arms'].append((sh, el, wr2, p, R))
+        sh = tw((sx*.19,.45,0)); p = A(p, float); wr = p+R@A((sx*.03,-.01,-.055)); el, wr2, hg = ik(sh, wr, .29, .26, (1-fl)*(T@A((sx*.75,-1,-.25)))+fl*A((sx,-.7,0))); p = p+wr2-wr; b = 2+i*3; B[b] = (basis(el-sh, hg), sh); B[b+1] = (basis(wr2-el, hg), el); B[b+2] = (R, p); J['arms'].append((sh, el, wr2, p, R))
     J['bones'] = B; return J
 # ---------------------------------------------------------------- soldat
 def trooper(S, fac, w, sd, pose, sabre=False, gear=True, coat=1, b0=0, extra=None, hat=None):
