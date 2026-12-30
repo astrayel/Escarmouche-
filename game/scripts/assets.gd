@@ -18,6 +18,78 @@ static var meshes := {}      # nom -> [Array[ArrayMesh], texturé]
 static var mats := {}
 static var tables := {}
 static var info := {}
+static var custom_meta := {} # custom_<id> -> {rigged, albedo}
+
+static func drop_custom_cache(cname: String) -> void:
+	meshes.erase(cname); custom_meta.erase(cname)
+	for k in mats.keys().filter(func(x): return str(x).begins_with(cname + ":")): mats.erase(k)
+
+static func _find_unit_file(fname: String) -> String:
+	if fname == "": return ""
+	for d in Rules.unit_dirs():
+		var p: String = d.path_join(fname)
+		if FileAccess.file_exists(p): return p
+	return ""
+
+static func _custom_unit_def(cname: String) -> Dictionary:
+	var uid := cname.trim_prefix("custom_")
+	for u in Rules.units:
+		if str(u.id) == uid: return u
+	return {}
+
+static func _find_mesh_in(n: Node) -> MeshInstance3D:
+	if n is MeshInstance3D and n.mesh != null: return n
+	for c in n.get_children():
+		var r := _find_mesh_in(c)
+		if r != null: return r
+	return null
+
+## Convertit un .glb / .gltf (ex. Blender) au format exact GPU MultiMesh du jeu (ARRAY_CUSTOM0 + texture albedo).
+static func bake_glb_to_game_mesh(glb_path: String) -> Dictionary:
+	var doc := GLTFDocument.new(); var st := GLTFState.new()
+	if doc.append_from_file(glb_path, st) != OK: return {}
+	var sc := doc.generate_scene(st)
+	if sc == null: return {}
+	var found := _find_mesh_in(sc)
+	if found == null: sc.free(); return {}
+	var src: Array = found.mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+	var nv := verts.size()
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = src[Mesh.ARRAY_NORMAL] if src[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+	if arr[Mesh.ARRAY_NORMAL].size() != nv:
+		var ns := PackedVector3Array(); ns.resize(nv); ns.fill(Vector3.UP); arr[Mesh.ARRAY_NORMAL] = ns
+	arr[Mesh.ARRAY_TEX_UV] = src[Mesh.ARRAY_TEX_UV] if src[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+	if arr[Mesh.ARRAY_TEX_UV].size() != nv:
+		var uvs := PackedVector2Array(); uvs.resize(nv); arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_INDEX] = src[Mesh.ARRAY_INDEX] if src[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	var c1 := PackedByteArray(); c1.resize(nv * 4); arr[Mesh.ARRAY_CUSTOM1] = c1
+	var c0 := PackedByteArray(); c0.resize(nv * 4)
+	var rigged := false
+	var bi: Variant = src[Mesh.ARRAY_BONES]
+	var bw: Variant = src[Mesh.ARRAY_WEIGHTS]
+	if bi != null and bw != null and bi.size() >= nv * 4 and bw.size() >= nv * 4:
+		rigged = true
+		for i in nv:
+			c0[i * 4] = clampi(int(bi[i * 4]), 0, 255)
+			c0[i * 4 + 1] = clampi(int(bi[i * 4 + 1]), 0, 255)
+			c0[i * 4 + 2] = clampi(int(round(float(bw[i * 4]) * 255.0)), 0, 255)
+			c0[i * 4 + 3] = 0
+	arr[Mesh.ARRAY_CUSTOM0] = c0
+	var out_mesh := ArrayMesh.new()
+	out_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, FMT)
+	var albedo_tex: ImageTexture = null
+	var smat := found.get_active_material(0)
+	if smat is BaseMaterial3D and smat.albedo_texture != null:
+		var img: Image = smat.albedo_texture.get_image()
+		if img:
+			img = img.duplicate()
+			if img.is_compressed(): img.decompress()
+			img.convert(Image.FORMAT_RGBA8)
+			albedo_tex = ImageTexture.create_from_image(img)
+	sc.free()
+	return {"mesh": out_mesh, "rigged": rigged, "albedo": albedo_tex}
 
 ## Matériaux et textures partagés.
 static func shader(n: String) -> Shader: return load("res://shaders/%s.gdshader" % n)
@@ -33,6 +105,19 @@ static func smat(n: String, p := {}) -> ShaderMaterial:
 
 static func mesh(n: String) -> Array:
 	if n in meshes: return meshes[n]
+	if n.begins_with("custom_"):
+		var u := _custom_unit_def(n)
+		var base_name := str(u.get("costume", "rifle")) + "_" + ("r" if int(u.get("helmet", 0)) == 1 else "b")
+		var glb_path := _find_unit_file(str(u.get("custom_mesh", "")))
+		if glb_path != "":
+			var baked := bake_glb_to_game_mesh(glb_path)
+			if not baked.is_empty():
+				custom_meta[n] = baked
+				meshes[n] = [[baked.mesh], true]
+				return meshes[n]
+		custom_meta[n] = {"rigged": true, "albedo": null}
+		meshes[n] = mesh(base_name)
+		return meshes[n]
 	var b := FileAccess.get_file_as_bytes(DIR + n + ".msh"); var out: Array[ArrayMesh] = []; var o := 12
 	for l in b.decode_u32(4):
 		var nv := b.decode_u32(o); var ni := b.decode_u32(o + 4); o += 8
@@ -71,6 +156,23 @@ static func rate(t: String, clip: String) -> float:
 static func material(n: String, lod: int) -> Material:
 	var leaf := n.ends_with("_f"); var key := "%s:%d" % [n, 0 if leaf else lod]
 	if key in mats: return mats[key]
+	if n.begins_with("custom_"):
+		mesh(n) # garantit custom_meta[n]
+		var u := _custom_unit_def(n)
+		var base_name := str(u.get("costume", "rifle")) + "_" + ("r" if int(u.get("helmet", 0)) == 1 else "b")
+		var tex_a: Texture2D = null
+		var tpath := _find_unit_file(str(u.get("custom_texture", "")))
+		if tpath != "":
+			var im := Image.load_from_file(tpath)
+			if im: im.convert(Image.FORMAT_RGBA8); tex_a = ImageTexture.create_from_image(im)
+		var meta: Dictionary = custom_meta.get(n, {})
+		if tex_a == null and meta.get("albedo") != null: tex_a = meta.albedo
+		if tex_a == null: tex_a = load(DIR + base_name + "_a.png")
+		var m := smat("model", {"tex_a": tex_a, "tex_n": load(DIR + base_name + "_n.png")})
+		if meta.get("rigged", true):
+			var r := rig(base_name)
+			if r: m.set_shader_parameter("bones", bones(r[0])); m.set_shader_parameter("nb", 1); m.set_shader_parameter("pivot", r[1]); m.set_shader_parameter("spin_bone", r[2])
+		mats[key] = m; return m
 	var m: ShaderMaterial
 	if leaf:
 		var conif := n in ["tree3_f", "tree6_f", "tree8_f"]
@@ -107,6 +209,13 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 			d = [95., 240., World3.END] if ms.size() > 2 else [95., 170., World3.END]
 			if ms.size() == 2: ms = ms + [far(ms[1])]
 		_add(core, root, n, ms, d.map(func(v): return v * detail if v < 500. else v), func(l): return material(n, mini(l, mesh(n)[0].size() - 1)), ms[0].get_aabb().size.length())
+	# Unités personnalisées ayant un modèle 3D .glb ou une texture retouchée : intégrées en MultiMesh natif comme les autres
+	for u in Rules.units:
+		if not u.get("custom", false): continue
+		if str(u.get("custom_mesh", "")) == "" and str(u.get("custom_texture", "")) == "": continue
+		var cname := "custom_" + str(u.id)
+		var cms: Array = mesh(cname)[0]
+		_add(core, root, cname, cms, [90. * detail, 200. * detail, World3.END], func(l): return material(cname, mini(l, cms.size() - 1)), cms[0].get_aabb().size.length())
 	var q := QuadMesh.new(); q.size = Vector2(2, 2)
 	var fl := PlaneMesh.new(); fl.size = Vector2(1.5, .95); fl.subdivide_width = 10; fl.orientation = PlaneMesh.FACE_Z; fl.center_offset = Vector3(.78, 2.95, 0)
 	var ch := BoxMesh.new(); ch.size = Vector3(.24, .16, .2); var dc := SphereMesh.new(); dc.radius = .11; dc.height = .19; dc.radial_segments = 6; dc.rings = 3

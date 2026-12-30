@@ -318,6 +318,7 @@ impl Scene {
     pub fn mines(&mut self, w: &World, team: u8) { let l = w.mines.iter().filter(|m| team == NONE || m.seen >> team & 1 == 1).map(|m| (m.x, m.y, 1.3)).chain(w.charges.iter().filter(|c| team == NONE || w.team(c.owner) == team).map(|c| (c.x, c.y, 2.4))); let mut v: Vec<Inst> = l.filter_map(|(x, y, s)| self.inst("mine", xf([x as f32 * F, w.z(x, y) as f32 / 100.0 - 0.03, y as f32 * F], 0.0, [s; 3]), [1.0, 1.0, 1.0, 0.0])).collect(); for q in &mut v { q.key = self.key(); } let k = self.names.get("mine").copied(); self.extra.retain(|i| Some(i.b) != k); self.extra.extend(v); }
     pub fn model(kind: u8, color: u8) -> String {
         let d = unit(kind);
+        if d.custom && (!d.custom_mesh.is_empty() || !d.custom_texture.is_empty()) { return format!("custom_{}", d.id); }
         if !d.costume.is_empty() { return format!("{}_{}", d.costume, if d.helmet == 1 { "r" } else { "b" }); }
         match kind { k::TRUCK => "truck".into(), k::ACAR => "acar".into(), _ => format!("{}_{}", d.id, if color % 2 == 0 { "b" } else { "r" }) }
     }
