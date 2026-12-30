@@ -30,8 +30,6 @@ const ANIMS := [
 	["Mort Alt", "death_alt", "deathf", "deathl"],
 ]
 
-const FOOT_BONES := ["torso", "head", "uaR", "faR", "haR", "uaL", "faL", "haL", "arme", "cuR", "tiR", "piR", "cuL", "tiL", "piL"]
-
 var standalone := false
 var weapons: Array = []
 var powers: Array = []
@@ -688,80 +686,63 @@ static func _skinned_mesh_from_msh(src_mesh: ArrayMesh) -> ArrayMesh:
 	return out
 
 func _build_rigged_export_scene(data: Dictionary, mname: String) -> Node3D:
-	var root_3d := Node3D.new(); root_3d.name = str(data.id)
-	var sc := float(controls.scale.value)
-	var svec := Vector3(sc * float(controls.scale_x.value), sc * float(controls.scale_y.value), sc * float(controls.scale_z.value))
-	var mat := StandardMaterial3D.new()
-	mat.roughness = float(controls.roughness.value); mat.metallic = float(controls.metallic.value)
-	_ensure_texture_loaded()
-	if tex_work_img != null: mat.albedo_texture = ImageTexture.create_from_image(tex_work_img)
-	if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
-	var nt: Texture2D = load(Assets.DIR + mname + "_n.png")
-	if nt: mat.normal_enabled = true; mat.normal_texture = nt
-
+	var root_3d := Node3D.new(); root_3d.name = str(data.id); root_3d.set_meta("extras", {"escarmouche_unit": data})
+	var place := func(n: Node3D) -> void:
+		n.scale = float(controls.scale.value) * Vector3(float(controls.scale_x.value), float(controls.scale_y.value), float(controls.scale_z.value)); n.position.y = float(controls.offset_y.value); n.rotation_degrees = Vector3(float(controls.pitch.value), 0.0, float(controls.roll.value)); root_3d.add_child(n); n.owner = root_3d
+	var mat := StandardMaterial3D.new(); mat.roughness = float(controls.roughness.value); mat.metallic = float(controls.metallic.value); _ensure_texture_loaded()
+	var mi := MeshInstance3D.new(); mi.name = "UnitMesh"; mi.material_override = mat
 	if custom_mesh != null:
-		var mi := MeshInstance3D.new(); mi.name = "UnitMesh"; mi.mesh = custom_mesh; mi.material_override = mat
-		mi.scale = svec; mi.position.y = float(controls.offset_y.value)
-		mi.rotation_degrees = Vector3(float(controls.pitch.value), 0.0, float(controls.roll.value))
-		root_3d.add_child(mi); mi.owner = root_3d
-		root_3d.set_meta("extras", {"escarmouche_unit": data})
-		return root_3d
+		if tex_work_img != null: mat.albedo_texture = ImageTexture.create_from_image(tex_work_img)
+		if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
+		mi.mesh = custom_mesh; place.call(mi); return root_3d
 
-	# Reconstruit un vrai Skeleton3D + Skin + AnimationPlayer à partir de .bones et anims.json
-	var horse: bool = str(COSTUMES[controls.costume.selected]).begins_with("cav_")
-	var rig_name := "horse" if horse else "foot"
-	var bones_tex := Assets.bones(rig_name)
-	var bones_img: Image = bones_tex.get_image()
-	var nb_bones := int(Assets.info[rig_name].bones)
-	var clips: Dictionary = Assets.info[rig_name].clips
+	var st := SurfaceTool.new(); st.create_from(_skinned_mesh_from_msh(Assets.mesh(mname)[0][0]), 0); st.generate_tangents(); mi.mesh = st.commit()
+	_export_textures(mat, mi.mesh.surface_get_arrays(0), mname)
 
-	var skel := Skeleton3D.new(); skel.name = "Armature"
-	skel.scale = svec; skel.position.y = float(controls.offset_y.value)
-	skel.rotation_degrees = Vector3(float(controls.pitch.value), 0.0, float(controls.roll.value))
-	root_3d.add_child(skel); skel.owner = root_3d
+	# Vrai squelette : hiérarchie et repères de repos d'anims.json, poses tirées des matrices de .bones
+	var horse := mname.begins_with("cav_"); var rig_name := "horse" if horse else "foot"
+	var table := Assets.bones(rig_name).get_image(); var inf: Dictionary = Assets.info[rig_name]; var nb := int(inf.bones); var par: Array = inf.rig.parents
+	var skel := Skeleton3D.new(); skel.name = "Armature"; place.call(skel); var skin := Skin.new(); var rest: Array[Transform3D] = []
+	for b in nb:
+		var r: Array = inf.rig.rest[b]; rest.append(Transform3D(Vector3(r[0], r[4], r[8]), Vector3(r[1], r[5], r[9]), Vector3(r[2], r[6], r[10]), Vector3(r[3], r[7], r[11]))); skel.add_bone(inf.rig.names[b]); skin.add_bind(b, rest[b].affine_inverse())
+	var local := func(g: Array, b: int) -> Transform3D: return g[b] if par[b] < 0 else g[int(par[b])].affine_inverse() * g[b]
+	for b in nb: skel.set_bone_parent(b, int(par[b])); skel.set_bone_rest(b, local.call(rest, b)); skel.set_bone_pose(b, local.call(rest, b))
+	skel.add_child(mi); mi.owner = root_3d; mi.skin = skin; mi.skeleton = NodePath("..")
 
-	var skin := Skin.new()
-	var bnames: Array[String] = []
-	for b in nb_bones:
-		var bn: String = FOOT_BONES[b] if (not horse and b < FOOT_BONES.size()) else ("Bone_%02d" % b)
-		bnames.append(bn)
-		skel.add_bone(bn)
-		skel.set_bone_rest(b, Transform3D.IDENTITY)
-		skin.add_bind(b, Transform3D.IDENTITY)
-
-	var mi := MeshInstance3D.new(); mi.name = "UnitMesh"
-	mi.mesh = _skinned_mesh_from_msh(Assets.mesh(mname)[0][0])
-	mi.skin = skin; mi.material_override = mat
-	skel.add_child(mi); mi.owner = root_3d; mi.skeleton = NodePath("..")
-
-	# AnimationPlayer avec les 13 animations nommées
-	var ap := AnimationPlayer.new(); ap.name = "AnimationPlayer"
-	root_3d.add_child(ap); ap.owner = root_3d
-	var lib := AnimationLibrary.new()
+	var ap := AnimationPlayer.new(); ap.name = "AnimationPlayer"; root_3d.add_child(ap); ap.owner = root_3d; var lib := AnimationLibrary.new()
 	for a in ANIMS:
 		var cname: String = a[3] if horse else a[2]
-		if not clips.has(cname): continue
-		var cl: Array = clips[cname]
-		var f0 := int(cl[0]); var nframes := int(cl[1]); var loop_f := int(cl[2]); var spd := float(cl[3])
-		var fps := 14.0 if spd < 3.5 else spd
-		var anim := Animation.new()
-		anim.length = maxf(0.05, float(nframes) / fps)
-		anim.step = 1.0 / fps
-		anim.loop_mode = Animation.LOOP_LINEAR if loop_f > 0 else Animation.LOOP_NONE
-		for b in nb_bones:
-			var tpath := NodePath("Armature:" + bnames[b])
-			var tp := anim.add_track(Animation.TYPE_POSITION_3D); anim.track_set_path(tp, tpath)
-			var tr_rot := anim.add_track(Animation.TYPE_ROTATION_3D); anim.track_set_path(tr_rot, tpath)
-			for k in nframes:
-				var tm := float(k) / fps
-				var xf := _bone_xform(bones_img, b, f0 + k)
-				anim.position_track_insert_key(tp, tm, xf.origin)
-				anim.rotation_track_insert_key(tr_rot, tm, xf.basis.orthonormalized().get_rotation_quaternion())
-		var anim_name := str(a[0]).replace(" ", "_").replace("é", "e").replace("è", "e")
-		lib.add_animation(anim_name, anim)
+		if not inf.clips.has(cname): continue
+		var cl: Array = inf.clips[cname]; var f0 := int(cl[0]); var n := int(cl[1]); var fps := Assets.rate(rig_name, cname); var cyc := int(cl[2]) == n
+		var anim := Animation.new(); anim.step = 1.0 / fps; anim.length = maxf(1, n if cyc else n - 1) / fps; anim.loop_mode = Animation.LOOP_LINEAR if cyc else Animation.LOOP_NONE
+		var poses := range(n + int(cyc)).map(func(k): return range(nb).map(func(b): return _bone_xform(table, b, f0 + k % n) * rest[b]))  # un cycle finit sur sa première image
+		for b in nb:
+			var path := NodePath("Armature:" + str(inf.rig.names[b])); var tr := [anim.add_track(Animation.TYPE_POSITION_3D), anim.add_track(Animation.TYPE_ROTATION_3D)]; var sized := poses.any(func(g): return absf(g[b].basis.x.length() - 1.) > .01)
+			if sized: tr.append(anim.add_track(Animation.TYPE_SCALE_3D))
+			for t in tr: anim.track_set_path(t, path)
+			for k in poses.size():
+				var x: Transform3D = local.call(poses[k], b); var at := k / fps; anim.position_track_insert_key(tr[0], at, x.origin); anim.rotation_track_insert_key(tr[1], at, x.basis.orthonormalized().get_rotation_quaternion())
+				if sized: anim.scale_track_insert_key(tr[2], at, x.basis.get_scale())
+		lib.add_animation(_anim_name(a), anim)
 	ap.add_animation_library("", lib)
-	root_3d.set_meta("extras", {"escarmouche_unit": data})
 	return root_3d
+
+static func _anim_name(a: Array) -> String: return str(a[0]).replace(" ", "_").replace("é", "e").replace("è", "e")
+
+## Couleur teintée, normales tangentes et rugosité : les textures du jeu (masque d'équipe, normales objet) ne se lisent pas telles quelles dans Blender.
+func _export_textures(mat: StandardMaterial3D, arr: Array, mname: String) -> void:
+	var nrm: Image = load(Assets.DIR + mname + "_n.png").get_image().duplicate(); if nrm.is_compressed(): nrm.decompress()
+	nrm.clear_mipmaps(); nrm.convert(Image.FORMAT_RGBA8); var col := tex_work_img if tex_work_img != null else load(Assets.DIR + mname + "_a.png").get_image().duplicate() as Image
+	if col.is_compressed(): col.decompress()
+	col.clear_mipmaps(); col.convert(Image.FORMAT_RGBA8)
+	var maps: Array = ClassDB.class_call_static("Core", "export_maps", arr[Mesh.ARRAY_NORMAL], arr[Mesh.ARRAY_TANGENT], arr[Mesh.ARRAY_TEX_UV], arr[Mesh.ARRAY_INDEX], col.get_data(), col.get_width(), nrm.get_data(), nrm.get_width(), _tint_color())
+	var tex := func(i: int, side: int) -> ImageTexture: return ImageTexture.create_from_image(Image.create_from_data(side, side, false, Image.FORMAT_RGBA8, maps[i]))
+	mat.albedo_texture = tex.call(0, col.get_width()); mat.normal_enabled = true; mat.normal_texture = tex.call(1, nrm.get_width()); mat.roughness = 1.; mat.roughness_texture = tex.call(2, nrm.get_width()); mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+
+## Couleur d'équipe de l'aperçu, mêlée à la teinte choisie.
+func _tint_color() -> Color:
+	var base := Color(0.62, 0.22, 0.20) if controls.helmet.selected == 1 else Color(0.16, 0.34, 0.78)
+	return base.lerp(controls.tint_col.color, clampf(float(controls.tint_strength.value), 0.1, 1.0)) if controls.tint_on.button_pressed else base
 
 func _export_glb_dialog() -> void:
 	if DisplayServer.get_name() == "headless": return
@@ -779,7 +760,7 @@ func _export_glb_dialog() -> void:
 		var jf := FileAccess.open(json_path, FileAccess.WRITE)
 		if jf: jf.store_string(JSON.stringify(data, "\t")); jf.close()
 		if err == OK:
-			note.modulate = Color("86efac"); note.text = "Export 3D riggé + 13 animations réussi : %s + %s" % [p.get_file(), json_path.get_file()]
+			note.modulate = Color("86efac"); note.text = "Export 3D riggé + %d animations réussi : %s + %s" % [ANIMS.size(), p.get_file(), json_path.get_file()]
 		else:
 			note.modulate = Color("ff8a5a"); note.text = "Erreur export 3D (code %d)" % err
 		fd.queue_free()
@@ -853,7 +834,7 @@ func _load_custom_glb(path: String, copy_to_units: bool) -> bool:
 func _clear_custom_mesh() -> void:
 	custom_mesh = null; custom_mesh_file = ""; custom_glb_path = ""; custom_anim_players.clear()
 	if "mesh_lbl" in controls: controls.mesh_lbl.text = "Modèle natif du jeu"
-	_update_preview_mesh()
+	tex_model_key = ""; _ensure_texture_loaded(); _update_preview_mesh()
 
 # ---------------------------------------------------------------- RENDU 3D PREVIEW
 func _update_preview_mesh() -> void:
@@ -900,7 +881,9 @@ func _update_preview_mesh() -> void:
 					if al.size() > 0:
 						var wanted := ""
 						for a in ANIMS:
-							if a[1] == preview_anim: wanted = str(a[0]).replace(" ", "_").replace("é", "e").replace("è", "e"); break
+							if a[1] == preview_anim: wanted = _anim_name(a)
+							var cl: Array = Assets.info["horse" if horse else "foot"].clips[a[3] if horse else a[2]]  # glTF ne transporte pas les boucles : celles du jeu font foi
+							if _anim_name(a) in al and int(cl[2]) == int(cl[1]): ap.get_animation(_anim_name(a)).loop_mode = Animation.LOOP_LINEAR
 						ap.speed_scale = anim_speed
 						ap.play(wanted if wanted in al else al[0])
 			else:
@@ -908,15 +891,9 @@ func _update_preview_mesh() -> void:
 				mi.transform = Transform3D(rot_b, calc_pos.call(i)); custom_root.add_child(mi)
 	else:
 		preview_mi.visible = true
-		var hcode := "r" if controls.helmet.selected == 1 else "b"
 		var ms: ArrayMesh = Assets.mesh(mname)[0][0]
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms; mm.instance_count = n
-		var base := Color(0.62, 0.22, 0.20, 0.0) if hcode == "r" else Color(0.16, 0.34, 0.78, 0.0)
-		if controls.tint_on.button_pressed:
-			var tc: Color = controls.tint_col.color; var ts := clampf(float(controls.tint_strength.value), 0.1, 1.0)
-			base = Color(lerpf(base.r, tc.r, ts), lerpf(base.g, tc.g, ts), lerpf(base.b, tc.b, ts), clampf(float(controls.wear.value), 0.0, 0.65))
-		else:
-			base.a = clampf(float(controls.wear.value), 0.0, 0.65)
+		var base := _tint_color(); base.a = clampf(float(controls.wear.value), 0.0, 0.65)
 		for i in n:
 			mm.set_instance_transform(i, Transform3D(rot_b, calc_pos.call(i)))
 			mm.set_instance_color(i, base)
@@ -934,7 +911,7 @@ func _update_preview_mesh() -> void:
 			if clips.has(wanted): cname = wanted
 			break
 	var c: Array = clips.get(cname, clips.values()[0])
-	preview_clip = Vector4(float(c[0]), float(c[1]), float(c[2]), float(c[3]) / maxf(1.0, float(c[1])))
+	preview_clip = Vector4(float(c[0]), float(c[1]), float(c[2]), Assets.rate("horse" if horse else "foot", cname) / maxf(1.0, float(c[1])))
 	if timeline_slider:
 		timeline_slider.max_value = maxf(0.0, float(c[1]) - 1.0)
 	_update_3d_rings()

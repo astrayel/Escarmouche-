@@ -3,7 +3,7 @@ import json
 from scipy.spatial.transform import Rotation as Q3
 from units import *
 S01 = lambda t: t*t*(3-2*t)
-def norm(p): p = dict(p); p['feet'] = [(tuple(f)+(None, 0.)[len(f)-2:])[:4] for f in p['feet']]; return p
+def norm(p): p = dict(p); p.setdefault('hip', sway(p['lean'], p.get('yaw', 0), p.get('roll', 0))); p['feet'] = [(tuple(f)+(None, 0.)[len(f)-2:])[:4] for f in p['feet']]; return p
 def grip(p, k, sabre=False):
     """Main de la pose : celle imposée, sinon la prise par défaut (voir `solve`)."""
     if p.get(k) is not None: return p[k]
@@ -15,6 +15,20 @@ def mix(a, b, t, sabre=False):
     m = lambda x, y: None if x is None or y is None else tuple(m(i, j) for i, j in zip(x, y)) if isinstance(x, (tuple, list)) else x+(y-x)*t
     a, b = norm(a), norm(b); H = {k for k in ('left', 'right') if a.get(k) is not None or b.get(k) is not None}
     return {**{k: m(a.get(k, 0), b.get(k, 0)) for k in {*a, *b}-{'left', 'right'}}, **{k: slerp(grip(a, k, sabre), grip(b, k, sabre), t) for k in H}}
+def flow(ks, n, sabre=False):
+    """Comme `keys`, mais le geste traverse les poses-clés sans s'y arrêter (courbe d'Hermite) ; une pose répétée marque un arrêt."""
+    T, K = [k[0] for k in ks], [norm(k[1]) for k in ks]; H = {k for k in ('left', 'right') if any(p.get(k) is not None for p in K)}; Q = [{**p, **{k: grip(p, k, sabre)[0] for k in H}} for p in K]; o = []
+    def tan(i): return {} if i in (0, len(K)-1) or ks[i][1] is ks[i-1][1] or ks[i][1] is ks[i+1][1] else {i+1: 1/(T[i+1]-T[i-1]), i-1: -1/(T[i+1]-T[i-1])}
+    def total(L):
+        if any(v is None for v, _ in L): return None
+        if isinstance(L[0][0], (tuple, list)): return tuple(total([(v[j], w) for v, w in L]) for j in range(len(L[0][0])))
+        return sum(v*w for v, w in L)
+    for t in np.linspace(0, 1, n):
+        i = min(max(j for j, a in enumerate(T) if a <= t+1e-9), len(T)-2); d = T[i+1]-T[i]; u = (t-T[i])/d; W = {i: 2*u**3-3*u*u+1, i+1: 3*u*u-2*u**3}
+        for j, h in ((i, u**3-2*u*u+u), (i+1, u**3-u*u)):
+            for q, w in tan(j).items(): W[q] = W.get(q, 0)+w*h*d
+        L = [(Q[j], w) for j, w in W.items()]; p = {k: total([(q.get(k, 0), w) for q, w in L]) for k in set().union(*Q)-H}; o.append({**p, **{k: (total([(q[k], w) for q, w in L]), slerp(grip(K[i], k, sabre), grip(K[i+1], k, sabre), u)[1]) for k in H}})
+    return o
 def keys(ks, n, sabre=False):
     """ks : [(instant 0..1, pose)] -> n poses."""
     o = []
@@ -24,18 +38,24 @@ def keys(ks, n, sabre=False):
 pose = lambda **k: k
 AIM = pose(pel=(0,.9,-.02), lean=.1, hp=.06, feet=[((.13,.0,-.2),0,(.3,0,1),.6),((-.12,0,.22),0,(-.1,0,1),0.)], wp=(.105,1.475,.34), wd=(0,0,1), yaw=.3, hyaw=-.3)
 KNEEL = pose(pel=(0,.52,-.06), lean=.12, hp=.06, feet=[((.13,.09,-.4),.95,(.2,-.6,1),.2),((-.13,0,.33),0,(0,1,.5),0.)], wp=(.105,1.1,.3), wd=(0,0,1), yaw=.25, hyaw=-.25)
-PRONE = pose(pel=(0,.17,-.42), lean=1.38, hp=-.05, feet=[((.27,.07,-1.31),1.5,(.6,-.3,0),0.),((-.22,.07,-1.32),1.5,(-.6,-.3,0),0.)], wp=(.1,.38,.26), wd=(0,0,1))
-def port(b=0, lk=0): return pose(pel=(0,.91+b*.006,0), lean=.04+b*.012, hp=.03, hyaw=lk, feet=[((.13,0,-.06),0,(.25,0,1),.3),((-.13,0,.1),0,(-.2,0,1),-.15)], wp=(.13,1.1+b*.01,.26), wd=(-.62,.5,.6))
-def feet(ph, st=.46, lift=.3):
-    o = []
+PRONE = pose(pel=(0,.15,-.5), lean=1.14, hip=(1.42,0,0), hp=.02, feet=[((.27,.07,-1.38),1.5,(.6,-.3,0),0.),((-.22,.07,-1.39),1.5,(-.6,-.3,0),0.)], wp=(.1,.33,.27), wd=(0,0,1), yaw=-.06, hyaw=.06)
+def port(b=0, lk=0): return pose(pel=(.012*lk,.915+b*.004,0), hip=(.02,.05*lk,-.03*lk), lean=.04+b*.012, hp=.03, hyaw=lk, feet=[((.13,0,-.06),0,(.25,0,1),.3),((-.13,0,.1),0,(-.2,0,1),-.15)], wp=(.13,1.1+b*.01,.26), wd=(-.62,.5,.6))
+STEP, WALK, LOCO = 1.95, 1.35, 20  # mètres par cycle de course et de marche, images par cycle
+def feet(ph, step=STEP, duty=.36, lift=.2, wide=.085, back=.03, toe=.95):
+    """Appui de durée `duty`, à la vitesse exacte du sol (le pied ne glisse pas), pivot sur les orteils, puis retour du pied, talon à la fesse."""
+    o = []; a = step*duty/2; ps = -.12 if duty < .5 else -.28
     for i, sx in enumerate((1, -1)):
         f = (ph+i*.5) % 1
-        if f < .38: q = f/.38; z, y, p = st*(1-2*q)*.9, 0., -.25*(1-q)**3
-        else: q = (f-.38)/.62; z, y, p = -st*.9*np.cos(q*np.pi), lift*np.sin(q*np.pi)**1.2+.0, 1.15*np.sin(min(q*1.6, 1)*np.pi)-.3*q
-        o.append(((sx*.1, float(y), float(z)), float(p), (sx*.1,0,1), 0.))
+        if f < duty: q = f/duty; z = a*(1-2*q); p = ps*max(0, 1-q*4)**2+toe*max(0, (q-.5)*2)**1.7; y = 0.
+        else: q = (f-duty)/(1-duty); m = -step*(1-duty)*.8; z = -a*(2*q**3-3*q*q+1)+a*(3*q*q-2*q**3)+m*(2*q**3-3*q*q+q); y = lift*np.sin(np.pi*q**.8)**1.25; p = toe*(1-q)**2+(1.25 if duty < .5 else .35)*np.sin(np.pi*min(1, q*1.25))**1.3+ps*q**3
+        o.append(((sx*wide, float(y+(.066*np.sin(p) if p > 0 else -.08*np.sin(p))), float(z-back+.066*(1-np.cos(p))*(p > 0))), float(p), (sx*.12,0,1), sx*.06))
     return o
-def run(ph, **k): s = np.sin(ph*2*np.pi); return {**pose(pel=(.012*s,.86+.035*np.sin(ph*4*np.pi+.6),0), lean=.27, hp=.0, yaw=.13*s, hyaw=-.13*s, feet=feet(ph), wp=(.14+.02*s,1.09+.03*np.sin(ph*4*np.pi),.31), wd=(-.55,.42,.75)), **k}
-def kick(P): return [dict(P, wp=(P['wp'][0], P['wp'][1]+.012*r, P['wp'][2]-.055*r), wd=(0,.05*r,1), lean=P['lean']-.035*r) for r in [0,1,.75,.5,.3,.15,.06,0]]
+def gait(ph, step, duty, lift, y0, bob, sway=.012, turn=.16, tip=.05, **k):
+    """Cycle complet : le bassin monte, tourne et bascule avec les jambes, le buste compense, l'arme suit avec retard."""
+    c = lambda d=0., m=1: float(np.cos((ph-duty/2-d)*m*6.2832)); fast = duty < .5; up = lambda d=0.: -c(d, 2) if fast else c(d, 2); s = float(np.cos(ph*6.2832)); p = dict(pel=(sway*c(),y0+bob*up(),.012*c(.1, 2)), hip=(.12 if fast else .03,-turn*s,tip*c()), yaw=.75*turn*s, roll=-.35*tip*c(), hyaw=-.75*turn*s, hr=.2*tip*c(), feet=feet(ph, step, duty, lift))
+    return {**p, 'lean':.27, 'hp':.02*up(.1), 'wp':(.14+.03*s,1.09+y0-.9+1.35*bob*up(.09),.31+.012*s), 'wd':(-.55,.42+.05*up(.16),.75), **k}
+def run(ph, **k): return gait(ph, STEP, .36, .2, .885, .032, **k)
+def kick(P): return [dict(P, wp=(P['wp'][0]+.006*r, P['wp'][1]+.016*r, P['wp'][2]-.075*r), wd=(.02*r,.085*m,1), lean=P['lean']-.055*b, yaw=P.get('yaw', 0)+.05*b, hp=P['hp']-.05*b, pel=(P['pel'][0],P['pel'][1]-.006*b,P['pel'][2]-.02*b)) for r, m, b in ((0,0,0),(1,.75,.5),(.7,1,1),(.38,.7,.95),(.15,.4,.65),(.03,.18,.35),(0,.05,.14),(0,0,0))]
 LOOP = 8  # images de respiration en fin de tir, jouées en boucle
 def fire(P, act=None):
     """Recul, geste de rechargement (culasse à main droite ou chargeur à main gauche), puis respiration."""
@@ -45,16 +65,21 @@ def fire(P, act=None):
     else: g = []
     return kick(P)+g[1:]+[dict(P, wp=(x+.004*np.sin(a),y+.006*np.sin(2*a),z), lean=P['lean']+.012*np.sin(a), hyaw=P.get('hyaw', 0)+.05*np.sin(a)) for a in np.arange(LOOP)/LOOP*6.283]
 FL = lambda x, z, p=0., y=0.: ((x,y,z),p,(x,.3,1),0.)
-DEADB = pose(pel=(0,.13,-.45), lean=-1.52, hp=-1.35, feet=[FL(.2,.4,-1.2,.05),FL(-.26,.33,-1.1,.05)], wp=(.55,.07,-.7), wd=(.3,.02,1), right=(A((.62,.08,-.75)), np.eye(3)), left=(A((-.6,.08,-1.1)), np.eye(3)))
-DEADF = pose(pel=(0,.15,.35), lean=1.5, hp=1.35, feet=[((.18,.07,-.5),1.5,(.6,-.3,0),0.),((-.25,.07,-.42),1.5,(-.6,-.3,0),0.)], wp=(.42,.06,1.0), wd=(.5,.02,1), right=(A((.42,.08,1.15)), np.eye(3)), left=(A((-.4,.08,1.2)), np.eye(3)))
-hit = lambda d: pose(pel=(0,.8,d*.1), lean=d*.35, hp=d*.3, feet=[FL(.14,-.1),FL(-.14,.15)], wp=(.3,1.25,.35), wd=(-.2,.5,.8))
-fall = lambda d: pose(pel=(0,.42,d*.3), lean=d*.95, hp=d*.6, feet=[FL(.17,.12 if d < 0 else -.28,-.4*(d < 0)+.6*(d > 0),.02),FL(-.2,.18 if d < 0 else -.2,-.3*(d < 0)+.6*(d > 0),.02)], wp=(.45,.6,.2 if d < 0 else .7), wd=(.1,.2,1))
+DEADB = pose(pel=(0,.13,-.45), lean=-1.34, hp=-1.15, hip=(-1.45,0,0), feet=[FL(.2,.4,-1.2,.05),FL(-.26,.33,-1.1,.05)], wp=(.55,.07,-.7), wd=(.3,.02,1), right=(A((.62,.08,-.75)), np.eye(3)), left=(A((-.6,.08,-1.1)), np.eye(3)))
+DEADF = pose(pel=(0,.15,.35), hip=(1.4,0,0), lean=1.5, hp=1.35, feet=[((.18,.07,-.5),1.5,(.6,-.3,0),0.),((-.25,.07,-.42),1.5,(-.6,-.3,0),0.)], wp=(.42,.06,1.0), wd=(.5,.02,1), right=(A((.42,.08,1.15)), np.eye(3)), left=(A((-.4,.08,1.2)), np.eye(3)))
+arm = lambda x, y, z, d=(0,0,1): (A((x,y,z)), basis(d))
+def tumble(d, end, *ks):
+    """Chute dans le sens `d` (1 : en avant) : impact, armes lâchées, perte d'appui, choc au sol avec rebond, puis `end`."""
+    drop = lambda y, z, q: dict(wp=(.42,y,z), wd=(.25,q,1)); hit = pose(pel=(0,.86,d*.05), lean=d*.32, hp=-d*.35, yaw=.35, hyaw=-.1, hip=(d*.1,.1,0), feet=[FL(.14,-.12),FL(-.14,.17)], **drop(1.12, .36, .45), right=arm(.42,1.22,.34,(.4,.5,.8)), left=arm(-.4,1.3,.3,(-.4,.6,.7)))
+    b = dict(end, pel=(end['pel'][0],end['pel'][1]+.045,end['pel'][2]), hp=end['hp']+.12*d, feet=[((f[0][0],f[0][1]+q,f[0][2]),*f[1:]) for f, q in zip(end['feet'], (.09,.05))]); return [(0,dict(AIMS[1], hp=.05)), (.09,hit), *ks, (.72,end), (.82,b), (.92,end), (1,end)]
+BACK = pose(pel=(0,.6,-.2), lean=-.72, hp=.35, yaw=.2, hyaw=0, hip=(-.35,.1,0), feet=[FL(.16,-.18,-.1),FL(-.16,.28,-.35,.03)], wp=(.46,.62,.12), wd=(.3,-.1,1), right=arm(.55,1.02,.12,(.6,.5,.5)), left=arm(-.6,1.12,.05,(-.6,.6,.4)))
+FRONT = pose(pel=(0,.56,.2), lean=.78, hp=.1, yaw=-.15, hyaw=0, hip=(.4,-.05,0), feet=[((.15,.03,-.3),.75,(.25,-.2,1),.1),((-.16,.02,-.05),.4,(-.2,0,1),-.1)], wp=(.44,.45,.62), wd=(.35,-.25,1), right=arm(.36,.72,.85,(.2,-.3,1)), left=arm(-.38,.8,.8,(-.3,-.2,1)))
 SW = lambda p, d, **k: pose(**{**dict(pel=(0,.9,0), lean=.08, hp=.02, feet=[FL(.14,-.18),FL(-.13,.2)]), **k, 'wp':p, 'wd':d})
-GR = lambda R, wp=(-.1,1.0,.24), **k: pose(**{**dict(pel=(0,.9,0), lean=0, hp=.05, feet=[FL(.14,-.22),FL(-.13,.24)], wp=wp, wd=(-.5,.6,.5)), **k, 'right':(A(R), np.eye(3))})
+TH = lambda p, d, l, heel=0., **k: pose(**{**dict(pel=(0,.89,0), lean=.02, hp=.03, feet=[((.14,.066*np.sin(heel),-.26),heel,(.2,-.1,1),.35),FL(-.13,.28)]), **k, 'wp':p, 'wd':d, 'left':arm(*l, (.2,.4,1))})  # la charge suit la main droite, `gone` l'efface une fois lancée
 # Variantes de tenue au tir ; la première sert de référence aux autres clips
 AIMS = [AIM, dict(AIM, pel=(0,.8,-.05), lean=.24, hp=-.02, feet=[((.17,.0,-.3),.1,(.4,0,1),.6),((-.14,0,.32),0,(-.1,0,1),0.)], wp=(.105,1.33,.38)), dict(AIM, pel=(0,.92,0), lean=.02, yaw=.62, hyaw=-.62, feet=[FL(.15,-.13),FL(-.1,.13)], wp=(.1,1.5,.33))]
 KNEELS = [KNEEL, dict(KNEEL, pel=(0,.43,-.16), lean=.2, feet=[((.13,.1,-.36),1.1,(.35,-.5,1),.2),((-.17,0,.4),0,(-.1,1,.5),0.)], wp=(.105,1.02,.28)), dict(KNEEL, pel=(0,.47,-.1), lean=.24, feet=[((.2,0,-.06),0,(.6,.4,1),.4),((-.17,0,.24),0,(-.3,.6,1),-.1)], wp=(.105,1.02,.33))]
-PRONES = [PRONE, dict(PRONE, feet=[((.46,.07,-1.02),1.5,(1,-.1,.2),.4),((-.14,.07,-1.33),1.5,(-.6,-.3,0),0.)], roll=.06)]
+PRONES = [PRONE, dict(PRONE, feet=[((.46,.07,-1.09),1.5,(1,-.1,.2),.4),((-.14,.07,-1.4),1.5,(-.6,-.3,0),0.)], roll=.06)]
 def cyc(f, n=12): return [f(t/n*2*np.pi) for t in range(n)]
 P0 = port(); HANG = lambda sx, x=.3, y=.86, z=.04: (A((sx*x,y,z)), basis((0,-1,.12), (0,0,1)))
 # gestes d'attente : partent de la pose de repos et y reviennent
@@ -76,18 +101,24 @@ GUNNER = lambda a: at_(dict(KNEELS[0], yaw=0, hyaw=.12*np.sin(a), lean=.2, hp=.0
 SHELL = lambda y, z, l=.12, h=0.: at_(dict(KNEELS[2], yaw=0, lean=l, hyaw=h), (.09,y,z), (-.09,y,z+.05), (-1,.2,.4), (1,.2,.4))
 GLASS = lambda y: at_(dict(KNEELS[1], lean=.04, yaw=y, hyaw=y*.4), euler(0, y*1.4)@A((.05,1.14,.06)), euler(0, y*1.4)@A((-.05,1.14,.06)), ld=(.1,.2,1))
 WAIT = lambda lk: at_(dict(KNEELS[1], lean=.16, yaw=0, hyaw=lk), (.14,.62,.26), (-.14,.66,.3))
-def haul(ph): s = np.sin(ph*6.283); return at_(dict(run(ph), lean=.5, hp=-.3, yaw=.05*s, hyaw=0), (.24,1.05,.55), (-.24,1.05,.55), (0,.5,1), (0,.5,1))
+def haul(ph): return at_(dict(run(ph), lean=.5, hp=-.3, yaw=0, hyaw=0), (.24,1.05,.55), (-.24,1.05,.55), (0,.5,1), (0,.5,1))
 MEND = lambda a: at_(dict(KNEELS[1], lean=.5, hp=.35, yaw=0, hyaw=.06*np.sin(a), wp=(.42,.12,.12), wd=(0,0,1)), (.13+.05*np.cos(a),.42+.05*np.sin(a),.46), (-.12+.03*np.sin(2*a),.42+.04*np.cos(a),.48))
-def flee(ph): s = np.sin(ph*6.283); return dict(run(ph), lean=.36, wp=(.36,.9+.05*s,.1+.17*s), wd=(.1,-.12,1), yaw=.2*s, hyaw=-.2*s, left=(A((-.29,1.12-.08*s,.14-.24*s)), basis((.1,.45-.4*s,1))))
-TRAIL = lambda ph: (lambda s: dict(run(ph), lean=.2, wp=(.34,.84+.03*s,.08+.1*s), wd=(.03,.1,1), left=(A((-.27,1.02-.06*s,.14-.2*s)), basis((.1,.35-.3*s,1)))))(np.sin(ph*6.283))
-def low(ph): p = run(ph, wp=(.17,.95+.02*np.sin(ph*12.566),.27), wd=(-.12,.06,1)); return dict(p, pel=(p['pel'][0],p['pel'][1]-.12,0), lean=.52, hp=-.25, feet=feet(ph, .42, .24))
-def shoulder(ph): s = np.sin(ph*6.283); p = run(ph); return dict(p, lean=.14, wp=(.21,1.33+.02*np.sin(ph*12.566),.27), wd=(.05,.5,-1), right=(A((.2,1.27+.02*np.sin(ph*12.566),.32)), basis((-.2,.6,.6))), left=(A((-.27,1.02-.06*s,.14-.2*s)), basis((.1,.35-.3*s,1))))
+loco = lambda f: [f(t/LOCO) for t in range(LOCO)]
+def arms(p, ph, k=1., **o):
+    """Arme tenue au creux de la main droite, bras qui balancent à l'opposé des jambes."""
+    s, h = np.cos(ph*6.2832), p['pel'][1]-.885; e = np.cos((ph-.06)*6.2832); return {**p, 'wp':(.345,.85+h+.03*k*abs(e),.1-.13*k*e), 'wd':(.03,.1-.12*k*e,1), 'left':(A((-.28+.05*k*max(0, e),1.02+h+.06*k*e,.12+.22*k*e)), basis((.12+.25*k*max(0, e),.3+.55*k*e,1))), **o}
+walk = lambda ph: gait(ph, WALK, .62, .075, .925, .014, sway=.02, turn=.1, tip=.05, lean=.06)
+flee = lambda ph: arms(gait(ph, STEP*1.05, .33, .26, .88, .04), ph, 1.3, lean=.34, hp=-.05)
+TRAIL = lambda ph: arms(run(ph), ph, .85, lean=.22)
+low = lambda ph: (lambda w: gait(ph, STEP*.9, .42, .15, .78, .016, turn=.12, lean=.52, hp=-.28, wp=(.17+.02*w,.93+.012*np.cos(ph*12.566),.27), wd=(-.12,.06,1)))(np.cos(ph*6.2832))
+sprint = lambda ph: gait(ph, STEP*1.05, .33, .25, .88, .038, turn=.2, lean=.44, hp=-.22, wp=(.12+.03*np.cos(ph*6.2832),.88-.045*np.cos((ph-.255)*12.566),.4), wd=(-.2,.2,.95))
+def shoulder(ph): p = arms(run(ph), ph, .85, lean=.14); y = 1.33-.03*np.cos((ph-.24)*12.566); return dict(p, wp=(.21,y,.27), wd=(.05,.5,-1), right=(A((.2,y-.06,.32)), basis((-.2,.6,.6))))
 S0 = SW((.33,.98,.2), (.1,.75,.6)); SHOULD = lambda lk: SW((.27,1.1,.2), (.05,.75,-.55), lean=0, hyaw=lk, up=(0,0,-1))
 LAST = lambda p: [(.86,p),(1,p)]
-KNEES = lambda d: pose(pel=(0,.5,-.02), lean=.25+.15*d, hp=.5, feet=[((.15,.07,-.42),1.35,(.2,-.6,1),.1),((-.15,.07,-.4),1.35,(-.2,-.6,1),-.1)], wp=(.34,.5,.3), wd=(.3,-.1,1), left=(A((-.05,.85,.24)), basis((1,.2,.2))))
+KNEES = lambda d: pose(pel=(0,.5,-.02), lean=.18+.22*d, hp=.45+.15*d, yaw=0, hyaw=.1, hip=(.05,0,0), feet=[((.15,.07,-.42),1.35,(.2,-.6,1),.1),((-.15,.07,-.4),1.35,(-.2,-.6,1),-.1)], wp=(.42,.05,.35), wd=(.3,.0,1), right=arm(.3,.62,.2,(.1,-.7,.6)), left=arm(-.02,.98,.2,(1,.35,.1)))
 SIDE = lambda d: pose(pel=(.12,.16,d*.2), lean=d*1.42, hp=d*.9, roll=-.5, yaw=.75, feet=[((.42,.06,-d*.5),1.2*d,(.8,.1,.5),.5),((.0,.12,-d*.62),1.2*d,(.8,.1,.4),.5)], wp=(.6,.06,d*.6), wd=(.8,.02,.6), right=(A((.62,.08,d*.7)), np.eye(3)), left=(A((.2,.1,d*1.05)), np.eye(3)))
 # (nom, poses, sabre, images bouclées en fin de clip, images par seconde ou, pour une course, mètres par cycle)
-STEP = 1.95; IDLE = 12/3.2
+IDLE = 12/3.2
 FOOT_CLIPS = [('idle', cyc(lambda a: port(np.sin(a), .35*np.sin(a))), 0, 12, IDLE), ('look', fid(24, *hold(.2,.42,port(0,.75),port(1,.8)), *hold(.62,.82,port(0,-.8),port(1,-.7))), 0, 24, 5),
  *[(n, fid(60, *hold(.09,.4,f(0),f(.5)), *hold(.6,.91,f(-.5),f(0))), 0, 60, 6) for n, f in (('rest', lambda y: dict(REST, hyaw=y)), ('crouch', CROUCH), ('slope', SLOPE), ('aside', ASIDE))], ('helmet', fid(20, *hold(.3,.45,HELM(),HELM(.15)), (.65,HELM(-.1))), 0, 20, 8), ('check', fid(28, *hold(.2,.4,CHECK(),CHECK(.2)), *hold(.6,.8,CHECK(-.1),CHECK(.1))), 0, 28, 7),
  ('shift', fid(28, *hold(.2,.45,SHIFT(1,.3),SHIFT(1,-.1)), *hold(.65,.85,SHIFT(-1,-.4),SHIFT(-1,.1))), 0, 28, 5),
@@ -95,26 +126,27 @@ FOOT_CLIPS = [('idle', cyc(lambda a: port(np.sin(a), .35*np.sin(a))), 0, 12, IDL
  ('stretch', fid(30, *hold(.22,.52,dict(REST, lean=-.14, hp=-.2, hyaw=.35), dict(REST, lean=-.1, hp=-.15, hyaw=-.35)), (.8, port(0, 0))), 0, 30, 6),
  ('lead', cyc(lambda a: dict(OFF, lean=.012*np.sin(a), hyaw=.4*np.sin(a))), 0, 12, IDLE), ('spy', fid(40, *hold(.14,.3,SPY(0),SPY(.35)), *hold(.6,.86,SPY(-.4),SPY(0)), end=OFF), 0, 40, 7), ('point', fid(28, *hold(.2,.5,POINT(0),POINT(.1)), *hold(.65,.82,POINT(-.5),POINT(-.4)), end=OFF), 0, 28, 8),
  ('salute', fid(26, *hold(.2,.68,dict(OFF, lean=-.04, hyaw=.05, right=(A((.16,1.62,.18)), basis((-.3,.9,.2)))), dict(OFF, lean=-.02, hyaw=0, right=(A((.16,1.63,.18)), basis((-.3,.9,.2))))), end=OFF), 0, 26, 8),
- *[(n, [f(t/14) for t in range(14)], 0, 14, d) for n, f, d in (('run', run, STEP), ('trail', TRAIL, STEP), ('low', low, STEP*.9), ('shoulder', shoulder, STEP), ('flee', flee, STEP*1.05), ('haul', haul, STEP), ('sprint', lambda ph: run(ph, lean=.44, hp=-.22, wp=(.12,.88+.03*np.sin(ph*12.566),.4), wd=(-.2,.2,.95)), STEP*1.05), ('walk', lambda ph: pose(pel=(.006*np.sin(ph*6.283),.90+.016*np.sin(ph*12.566+.5),0), lean=.07, hp=.02, yaw=.06*np.sin(ph*6.283), hyaw=-.06*np.sin(ph*6.283), feet=feet(ph, .30, .14), wp=(.14+.01*np.sin(ph*6.283),1.12+.015*np.sin(ph*12.566),.27), wd=(-.58,.48,.66)), 1.35))],
+ *[(n, loco(f), 0, LOCO, d) for n, f, d in (('run', run, STEP), ('trail', TRAIL, STEP), ('low', low, STEP*.9), ('shoulder', shoulder, STEP), ('flee', flee, STEP*1.05), ('haul', haul, STEP), ('sprint', sprint, STEP*1.05), ('walk', walk, WALK), ('stroll', lambda ph: arms(walk(ph), ph, .55), WALK))],
  ('reload', fire(AIM, 'mag')[8:], 0, LOOP, 16),
  *[(f'{n}{b}{i or ""}', fire(P, {'':'mag', 'b':'bolt'}[b]), 0, LOOP, 18) for n, Ps in (('aim', AIMS), ('kneel', KNEELS), ('prone', PRONES)) for b in ('', 'b') for i, P in enumerate(Ps)],
- ('throw', keys([(0,GR((.35,1.15,.2))),(.35,GR((.42,1.62,-.35), lean=-.22, yaw=.5, hyaw=-.45)),(.6,GR((.3,1.75,.35), lean=.3, yaw=-.35, hyaw=.3)),(.75,GR((.05,1.1,.5), lean=.42, yaw=-.5, hyaw=.4)),(1,P0)], 14), 0, 0, 15),
- ('lob', keys([(0,GR((.35,1.05,.2))),(.35,GR((.42,.72,-.38), lean=.3, yaw=.35, hyaw=-.3, pel=(0,.78,0))),(.6,GR((.3,1.3,.55), lean=.12, yaw=-.25, hyaw=.2)),(.75,GR((.2,1.75,.42), lean=-.04, yaw=-.35, hyaw=.3)),(1,P0)], 14), 0, 0, 15),
+ ('throw', flow([(0,P0),(.12,TH((.3,.98,.16), (.1,.6,.8), (-.2,1.12,.3))),(.36,TH((.44,1.5,-.4), (.2,.8,-.6), (-.34,1.5,.42), pel=(.03,.85,-.12), lean=-.2, yaw=.65, hyaw=-.6, hip=(-.05,.45,0))),(.54,TH((.32,1.78,.22), (-.05,.7,.7), (-.36,1.25,.2), pel=(0,.87,.1), lean=.22, yaw=-.15, hyaw=.1, hip=(.1,-.05,0), heel=.7)),(.6,TH((.24,1.6,.5), (-.1,.1,1), (-.34,1.05,.05), pel=(0,.86,.14), lean=.36, yaw=-.35, hyaw=.3, hip=(.15,-.2,0), heel=.9, gone=1)),(.74,TH((-.06,1.0,.5), (-.4,-.5,.8), (-.32,.95,-.05), pel=(0,.84,.15), lean=.45, yaw=-.5, hyaw=.45, hip=(.15,-.25,0), heel=.95, gone=1)),(.9,TH((.2,.95,.2), (-.3,.4,.8), (-.12,1.05,.3), pel=(0,.89,.05), lean=.12, gone=.5)),(1,P0)], 20), 0, 0, 21.4),
+ ('lob', flow([(0,P0),(.12,TH((.3,.98,.16), (.1,.6,.8), (-.2,1.12,.3))),(.36,TH((.4,.78,-.42), (.05,-.5,-.8), (-.32,1.1,.4), pel=(.02,.76,-.08), lean=.32, yaw=.4, hyaw=-.35, hip=(.1,.3,0))),(.54,TH((.3,1.1,.5), (0,.4,.9), (-.36,1.05,.1), pel=(0,.86,.06), lean=.14, yaw=-.15, hyaw=.1, hip=(.1,0,0), heel=.4)),(.6,TH((.26,1.4,.52), (0,.9,.5), (-.36,1.0,.02), pel=(0,.9,.08), lean=.04, yaw=-.22, hyaw=.2, hip=(.05,-.1,0), heel=.6, gone=1)),(.74,TH((.2,1.78,.36), (0,1,.1), (-.34,.95,-.02), pel=(0,.92,.08), lean=-.06, yaw=-.3, hyaw=.25, hip=(0,-.1,0), heel=.6, gone=1)),(.9,TH((.2,1.0,.24), (-.3,.4,.8), (-.12,1.05,.3), pel=(0,.9,.03), lean=.04, gone=.5)),(1,P0)], 20), 0, 0, 21.4),
  ('dig', cyc(lambda a: dict(KNEEL, lean=.75+.18*np.sin(a), hp=.6, wp=(.12,.42+.1*np.sin(a),.5), wd=(-.15,-.75,.65), yaw=.1, hyaw=0)), 0, 12, 15), ('scoop', cyc(lambda a: dict(AIMS[1], pel=(0,.72,-.1), lean=.8+.16*np.sin(a), hp=.35, wp=(.1+.12*max(0, np.sin(a)),.5+.16*np.sin(a),.5), wd=(-.2,-.8,.6), yaw=.3*np.sin(a), hyaw=0), 16), 0, 16, 13), ('mend', cyc(MEND, 16), 0, 16, 10),
  ('gunner', cyc(GUNNER), 0, 12, IDLE), ('loader', keys([(0,SHELL(.95,.3)),(.18,SHELL(.95,.55,.4)),(.3,SHELL(.95,.5,.3)),(.55,SHELL(.42,.3,.62,.3)),(.7,SHELL(.42,.3,.62,.3)),(1,SHELL(.8,.28))], 28)+cyc(lambda a: SHELL(.8+.01*np.sin(a),.28,.12,.3*np.sin(a)), LOOP), 0, LOOP, 14),
  ('spotter', keys([(0,GLASS(-.3)),(.45,GLASS(.35)),(.6,GLASS(.3)),(1,GLASS(-.3))], 32), 0, 32, 6), ('wait', cyc(lambda a: WAIT(.6*np.sin(a)), 16), 0, 16, 3.5),
- ('deathb', keys([(0,hit(-1)),(.45,fall(-1)),(.85,DEADB),(1,DEADB)], 14), 0, 0, 15), ('knelb', keys([(0,hit(-1)),(.3,KNEES(-1)),(.45,KNEES(-1)),(.8,DEADB),(1,DEADB)], 22), 0, 0, 15), ('sideb', keys([(0,hit(-1)),(.4,fall(-1)),*LAST(SIDE(-1))], 16), 0, 0, 15),
- ('deathf', keys([(0,hit(1)),(.45,fall(1)),(.85,DEADF),(1,DEADF)], 14), 0, 0, 15), ('knelf', keys([(0,hit(1)),(.3,KNEES(0)),(.5,KNEES(1)),(.85,DEADF),(1,DEADF)], 24), 0, 0, 15), ('sidef', keys([(0,hit(1)),(.4,fall(1)),*LAST(SIDE(1))], 16), 0, 0, 15),
+ ('deathb', flow(tumble(-1, DEADB, (.42,BACK)), 26), 0, 0, 24), ('knelb', flow(tumble(-1, DEADB, (.3,KNEES(-1)), (.42,KNEES(-1)), (.58,dict(KNEES(-1), lean=-.7, hp=-.3, pel=(0,.34,-.2), right=arm(.5,.5,-.2), left=arm(-.5,.6,-.2)))), 36), 0, 0, 24), ('sideb', flow(tumble(-1, SIDE(-1), (.42,dict(BACK, roll=-.3, yaw=.55))), 26), 0, 0, 24),
+ ('deathf', flow(tumble(1, DEADF, (.42,FRONT)), 26), 0, 0, 24), ('knelf', flow(tumble(1, DEADF, (.28,KNEES(0)), (.46,KNEES(1)), (.6,dict(FRONT, pel=(0,.36,.12), lean=1.05))), 38), 0, 0, 24), ('sidef', flow(tumble(1, SIDE(1), (.42,dict(FRONT, roll=-.3, yaw=.45))), 26), 0, 0, 24),
  ('sidle', cyc(lambda a: SW((.33,.98+.01*np.sin(a),.2), (.1,.75,.6), hyaw=.3*np.sin(a))), 1, 12, IDLE), ('sshoulder', fid(32, *hold(.18,.45,SHOULD(.4),SHOULD(.1)), *hold(.65,.84,SHOULD(-.5),SHOULD(0)), end=dict(S0, up=(0,0,-1)), sabre=True), 1, 32, 6),
  ('flourish', fid(28, (.2,SW((.42,1.2,.35), (.7,.5,.5))), (.4,SW((.4,1.1,.42), (.3,-.6,.8), lean=.12)), (.6,SW((.34,1.15,.4), (-.7,.2,.7), lean=.1)), (.8,SW((.33,1.3,.35), (0,1,.2))), end=S0, sabre=True), 1, 28, 14), ('edge', fid(28, *hold(.25,.75,SW((.22,1.12,.36), (-.85,.35,.3), hp=.3, left=(A((-.2,1.3,.42)), basis((-.8,.3,.3)))),SW((.24,1.14,.36), (-.8,.42,.3), hp=.3, left=(A((-.3,1.38,.42)), basis((-.8,.3,.3))))), end=S0, sabre=True), 1, 28, 7),
  ('scrouch', fid(28, *hold(.2,.75,SW((.34,.82,.26),(.15,.4,.85), pel=(0,.78,0), lean=.28, hyaw=.3), SW((.34,.84,.26),(.1,.45,.85), pel=(0,.79,0), lean=.25, hyaw=-.3)), end=S0, sabre=True), 1, 28, 6),
- ('srun', [run(t/14, wp=(.36,1.05+.03*np.sin(t*.9),.1+.14*np.sin(t/14*6.283)), wd=(.05,.8,.6)) for t in range(14)], 1, 14, STEP), ('sraise', [run(t/14, wp=(.34,1.68+.03*np.sin(t/14*12.566),.1), wd=(.1,.9,.35), hp=-.1) for t in range(14)], 1, 14, STEP), ('slevel', [run(t/14, wp=(.3,1.1+.02*np.sin(t/14*12.566),.34), wd=(-.08,.12,1), lean=.36) for t in range(14)], 1, 14, STEP),
- ('sstrike', keys([(0,SW((.36,1.3,.15),(0,1,.3))),(.3,SW((.34,1.75,-.05),(.2,.8,-.6), lean=-.12, yaw=.4, hyaw=-.35)),(.55,SW((.12,1.25,.52),(-.2,-.1,1), lean=.32, yaw=-.3, hyaw=.25)),(.7,SW((-.12,.95,.42),(-.7,-.5,.5), lean=.3, yaw=-.4, hyaw=.3)),(1,S0)], 12), 1, 0, 20),
- ('sback', keys([(0,SW((.2,1.2,.3),(-.3,1,.3))),(.3,SW((-.16,1.42,.28),(-.8,.5,-.3), lean=.05, yaw=-.5, hyaw=.45)),(.55,SW((.28,1.3,.52),(.3,.05,1), lean=.25, yaw=.05, hyaw=0)),(.7,SW((.55,1.2,.25),(1,.0,.2), lean=.2, yaw=.4, hyaw=-.3)),(1,S0)], 12), 1, 0, 20),
- ('sthrust', keys([(0,SW((.33,1.1,.15),(0,.3,1))),(.3,SW((.34,1.2,-.12),(-.05,.05,1), lean=-.05, yaw=.45, hyaw=-.4)),(.5,SW((.14,1.3,.62),(-.03,.02,1), pel=(0,.8,.1), lean=.38, yaw=-.35, hyaw=.3, feet=[FL(.14,-.4,.3),FL(-.13,.42)])),(.65,SW((.14,1.28,.58),(-.03,.0,1), pel=(0,.8,.1), lean=.35, yaw=-.3, hyaw=.25, feet=[FL(.14,-.4,.3),FL(-.13,.42)])),(1,S0)], 12), 1, 0, 20),
- ('slunge', keys([(0,SW((.35,1.2,.1),(.2,.6,.7))),(.28,SW((.42,1.55,-.15),(.5,.7,-.4), lean=-.1, yaw=.5, hyaw=-.4)),(.55,SW((.05,1.15,.58),(-.4,-.2,.88), pel=(0,.78,.12), lean=.4, yaw=-.4, hyaw=.3)),(1,S0)], 12), 1, 0, 20)]
+ ('srun', [run(t/14, wp=(.36,1.05+.03*np.sin(t*.9),.1+.14*np.sin(t/14*6.283)), wd=(.05,.8,.6)) for t in np.arange(LOCO)*14/LOCO], 1, LOCO, STEP), ('sraise', [run(t/14, wp=(.34,1.68+.03*np.sin(t/14*12.566),.1), wd=(.1,.9,.35), hp=-.1) for t in np.arange(LOCO)*14/LOCO], 1, LOCO, STEP), ('slevel', [run(t/14, wp=(.3,1.1+.02*np.sin(t/14*12.566),.34), wd=(-.08,.12,1), lean=.36) for t in np.arange(LOCO)*14/LOCO], 1, LOCO, STEP),
+ ('sstrike', flow([(0,SW((.36,1.3,.15),(0,1,.3))),(.3,SW((.34,1.75,-.05),(.2,.8,-.6), lean=-.12, yaw=.4, hyaw=-.35)),(.55,SW((.12,1.25,.52),(-.2,-.1,1), lean=.32, yaw=-.3, hyaw=.25)),(.7,SW((-.12,.95,.42),(-.7,-.5,.5), lean=.3, yaw=-.4, hyaw=.3)),(1,S0)], 16, True), 1, 0, 26),
+ ('sback', flow([(0,SW((.2,1.2,.3),(-.3,1,.3))),(.3,SW((-.16,1.42,.28),(-.8,.5,-.3), lean=.05, yaw=-.5, hyaw=.45)),(.55,SW((.28,1.3,.52),(.3,.05,1), lean=.25, yaw=.05, hyaw=0)),(.7,SW((.55,1.2,.25),(1,.0,.2), lean=.2, yaw=.4, hyaw=-.3)),(1,S0)], 16, True), 1, 0, 26),
+ ('sthrust', flow([(0,SW((.33,1.1,.15),(0,.3,1))),(.3,SW((.34,1.2,-.12),(-.05,.05,1), lean=-.05, yaw=.45, hyaw=-.4)),(.5,SW((.14,1.3,.62),(-.03,.02,1), pel=(0,.8,.1), lean=.38, yaw=-.35, hyaw=.3, feet=[FL(.14,-.4,.3),FL(-.13,.42)])),(.65,SW((.14,1.28,.58),(-.03,.0,1), pel=(0,.8,.1), lean=.35, yaw=-.3, hyaw=.25, feet=[FL(.14,-.4,.3),FL(-.13,.42)])),(1,S0)], 16, True), 1, 0, 26),
+ ('slunge', flow([(0,SW((.35,1.2,.1),(.2,.6,.7))),(.28,SW((.42,1.55,-.15),(.5,.7,-.4), lean=-.1, yaw=.5, hyaw=-.4)),(.55,SW((.05,1.15,.58),(-.4,-.2,.88), pel=(0,.78,.12), lean=.4, yaw=-.4, hyaw=.3)),(1,S0)], 16, True), 1, 0, 26)]
+GAIT = ['run','trail','low','shoulder','flee','haul','sprint','walk','stroll','srun','sraise','slevel']  # cadence donnée en mètres par cycle
 # Jeux de variantes tirés par le rendu (scene.rs) ; le premier clip est le plus courant à l'attente
-FOOT_SETS = dict(idle=['idle','look','rest','helmet','check','crouch','shift','slope','aside','wipe','stretch'], idle_short=['idle','look','helmet','check','crouch','shift','aside','wipe','stretch'], idle_lead=['lead','spy','point','salute'], run=['run','trail','low','shoulder','sprint'], run_fight=['low','sprint','run','trail'], flee=['flee'], haul=['haul'],
+FOOT_SETS = dict(idle=['idle','look','rest','helmet','check','crouch','shift','slope','aside','wipe','stretch'], idle_short=['idle','look','helmet','check','crouch','shift','aside','wipe','stretch'], idle_lead=['lead','spy','point','salute'], run=['run','trail','low','shoulder','sprint'], run_fight=['low','sprint','run','trail'], walk=['walk','stroll'], flee=['flee'], haul=['haul'],
  **{n+b: [f'{n}{b}{i or ""}' for i in range(k)] for n, k in (('aim', 3), ('kneel', 3), ('prone', 2)) for b in ('', 'b')}, throw=['throw','lob'], dig=['dig','scoop'], mend=['mend'], gunner=['gunner'], loader=['loader'], spotter=['spotter','wait'], deathb=['deathb','knelb','sideb'], deathf=['deathf','knelf','sidef'],
  sidle=['sidle','sshoulder','flourish','edge','scrouch'], srun=['srun','sraise','slevel'], sstrike=['sstrike','sback','sthrust','slunge'])
 # ---------------------------------------------------------------- cheval
@@ -164,24 +196,29 @@ def ease(J, B0):
         T, (R, o) = J[0][0], J[b]; Q = T.T@R@B0[b][0].T@B0[0][0]; a = B0[0][0].T@B0[b][0][:,2]; c = Q@a; w = np.cross(a, c); n = np.linalg.norm(w); swing = Q3.from_rotvec(w/max(n, 1e-9)*np.arctan2(n, a@c)).as_matrix()
         m = 90 if b == 2 else -90; t = (np.degrees(Q3.from_matrix(swing.T@Q).as_rotvec()@a)-m+180) % 360-180+m; J[b] = T@swing@Q3.from_rotvec(a*np.radians(t/2)).as_matrix()@B0[0][0].T@B0[b][0], o  # `m` : sens naturel, sans saut à un demi-tour
     return J
-def body(p, sabre, B0): return ease(solve('rifle', sabre=bool(sabre), **{k: v for k, v in p.items() if v is not None})['bones'], B0)
-def rel(P, B0, n):
-    """Matrices 3x4 ramenant chaque os de la pose de référence à la pose animée."""
+def body(p, sabre, B0): return ease(solve('rifle', sabre=bool(sabre), **{k: v for k, v in p.items() if v is not None and k != 'gone'})['bones'], B0)
+def rel(P, B0, n, held=1):
+    """Matrices 3x4 ramenant chaque os de la pose de référence à la pose animée ; `held` : taille de l'arme."""
     M = np.zeros((n, 3, 4), 'f4'); M[:,:3,:3] = np.eye(3)
-    for b, (R, o) in P.items(): R0, o0 = B0[b]; Q = R@R0.T; M[b,:,:3] = Q; M[b,:,3] = o-Q@o0
+    for b, (R, o) in P.items(): R0, o0 = B0[b]; Q = R@R0.T*(np.clip(held, .001, 1) if b == WPN and held < 1 else 1); M[b,:,:3] = Q; M[b,:,3] = o-Q@o0
     return M
-def save_tab(name, rows, clips, bones, meta, sets={}):
-    np.stack(rows).astype('<f4').tofile(f'{OUT}/{name}.bones'); meta[name] = dict(bones=bones, frames=len(rows), clips=clips, sets=sets); print(name, len(rows), 'images')
+def rig(B0, horse=0):
+    """Squelette de repos pour les logiciels 3D : nom, parent et repère de chaque os, axe y le long du membre."""
+    up = lambda b: b in (TOR, HEAD, PEL) or b in (NB, NB+3); par = [PEL,TOR,TOR,2,3,TOR,5,6,4,PEL,9,10,PEL,12,13,NB if horse else -1,11,14]+([-1,NB,NB+1,NB]+[p for q in range(NB+4, NB+16, 3) for p in (NB,q,q+1)] if horse else [])
+    names = BONES+(['corps','encolure','tete_ch','queue']+[a+b for b in ('AVD','AVG','ARD','ARG') for a in ('cuisse','canon','sabot')] if horse else [])
+    return dict(names=names, parents=par, rest=[np.round(np.c_[R if up(b) else R@euler(np.pi/2), o], 5).ravel().tolist() for b, (R, o) in sorted(B0.items())])
+def save_tab(name, rows, clips, bones, meta, sets={}, **k):
+    np.stack(rows).astype('<f4').tofile(f'{OUT}/{name}.bones'); meta[name] = dict(bones=bones, frames=len(rows), clips=clips, sets=sets, **k); print(name, len(rows), 'images')
 def main():
     meta = {}; B0 = [solve('rifle', sabre=s, **BIND)['bones'] for s in (False, True)]; rows, clips = [], {}
-    for n, ps, sb, loop, rate in FOOT_CLIPS: clips[n] = [len(rows), len(ps), loop, rate]; rows += [rel(body(p, sb, B0[sb]), B0[sb], 15) for p in ps]
-    save_tab('foot', rows, clips, 15, meta, FOOT_SETS); rows, clips = [], {}; H0 = hbind(); B0 = [{**solve('rifle', sabre=s, **RBIND)['bones'], **H0} for s in (False, True)]
+    for n, ps, sb, loop, rate in FOOT_CLIPS: clips[n] = [len(rows), len(ps), loop, rate]; rows += [rel(body(p, sb, B0[sb]), B0[sb], NB, 1-p.get('gone', 0)) for p in ps]
+    save_tab('foot', rows, clips, NB, meta, FOOT_SETS, gait=GAIT, rig=rig(B0[0])); rows, clips = [], {}; H0 = hbind(); B0 = [{**solve('rifle', sabre=s, **RBIND)['bones'], **H0} for s in (False, True)]
     for n, ps, sb, loop, rate in CAV_CLIPS:
         clips[n] = [len(rows), len(ps), loop, rate]
         for ph, t, p, *d in ps:
-            B, R, piv, mv = horse(ph, t, *d); J = {b: (R@r, R@(o-piv)+piv+mv) for b, (r, o) in body(p, sb, B0[sb]).items()}; rows.append(rel({**J, **B}, B0[sb], 31))
-    save_tab('horse', rows, clips, 31, meta, CAV_SETS)
-    for n, wh in (('tank', [(.29, -1.45+i*.48) for i in range(7)]+[(.76,1.93),(.72,-1.78)]), ('truck', [(.5,z) for z in (1.75,-.95,-2.05)]), ('acar', [(.5,1.45),(.5,-1.3)]), ('ltank', [(.25,-1.0+i*.4) for i in range(6)]+[(.74,1.36),(.56,-1.4)]), ('htank', [(.31,-2.1+i*.5) for i in range(9)]+[(1.2,2.7),(1.12,-2.68)]), ('gun', [(.56,0)]), ('atgun', [(.42,0)]), ('flak', [(.36,-.1)]), ('sidecar', [(.34,.95),(.34,-.75),(.34,-.35)]+[(0,0)]*30), ('assault_boat', []), ('gunboat', []), ('monitor', [])):
+            B, R, piv, mv = horse(ph, t, *d); J = {b: (R@r, R@(o-piv)+piv+mv) for b, (r, o) in body(p, sb, B0[sb]).items()}; rows.append(rel({**J, **B}, B0[sb], NB+16))
+    save_tab('horse', rows, clips, NB+16, meta, CAV_SETS, gait=[c for c in clips if c[:2] in ('sg', 'rg') and c != 'sglance' and c != 'rglance'], rig=rig(B0[0], 1))
+    for n, wh in (('tank', [(.29, -1.45+i*.48) for i in range(7)]+[(.76,1.93),(.72,-1.78)]), ('truck', [(.5,z) for z in (1.75,-.95,-2.05)]), ('acar', [(.5,1.45),(.5,-1.3)]), ('ltank', [(.25,-1.0+i*.4) for i in range(6)]+[(.74,1.36),(.56,-1.4)]), ('htank', [(.31,-2.1+i*.5) for i in range(9)]+[(1.2,2.7),(1.12,-2.68)]), ('gun', [(.56,0)]), ('atgun', [(.42,0)]), ('flak', [(.36,-.1)]), ('sidecar', [(.34,.95),(.34,-.75),(.34,-.35)]+[(0,0)]*2*NB), ('assault_boat', []), ('gunboat', []), ('monitor', [])):
         rows = []
         for f in range(16): rows.append(rel({**{0:(np.eye(3),A((0,0,0.))), 1:(np.eye(3),A((0,0,0.)))}, **{2+i:(euler(f/16*2*np.pi*(y > 0)), A((0,y,z))) for i, (y, z) in enumerate(wh)}}, {i:(np.eye(3), A((0,*((0,0.) if i < 2 else wh[i-2])))) for i in range(2+len(wh))}, 2+len(wh)))
         save_tab(n, rows, {'roll':[0,16,16,16]}, 2+len(wh), meta)

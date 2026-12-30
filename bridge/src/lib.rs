@@ -1,12 +1,14 @@
 //! Pont GDExtension : session réseau, fil de simulation, requêtes de l'interface.
 #![recursion_limit = "256"]
 mod body;
+mod bake;
 mod eglise;
 mod roads;
 mod fx;
 mod scene;
 use godot::{classes::{image::Format, Image, MultiMeshInstance3D}, prelude::*};
 use net::{Ev as Nev, Finder, Kind, Replay, Session};
+use bake::{dye, tangent};
 use body::Blast;
 use scene::*;
 use serde_json::{json, Value};
@@ -81,10 +83,12 @@ fn mi(x: f32) -> i32 { (x * M as f32) as i32 }
 #[godot_api]
 impl Core {
     // ------------------------------------------------------------ rendu
-    #[func] fn add_batch(&mut self, name: GString, mms: Array<Gd<MultiMeshInstance3D>>, dist: PackedFloat32Array, radius: f32, shade: Option<Gd<MultiMeshInstance3D>>) { let mut shade = shade; self.scene.add_batch(name.to_string(), mms.iter_shared().zip(dist.as_slice().iter().copied()).map(|(m, d)| (std::iter::once(m).chain(shade.take()).collect(), d)), radius); }
+    #[func] fn add_batch(&mut self, name: GString, mms: Array<Gd<MultiMeshInstance3D>>, dist: PackedFloat32Array, radius: f32, shades: Array<Gd<MultiMeshInstance3D>>) { self.scene.add_batch(name.to_string(), mms.iter_shared().zip(dist.as_slice().iter().copied()).enumerate().map(|(i, (m, d))| (std::iter::once(m).chain(shades.get(i)).collect(), d)), radius); }
     /// À appeler avant de recréer les lots : ceux de l'écran précédent sont libérés avec lui.
     #[func] fn drop_batches(&mut self) { self.scene.drop_batches(); }
     #[func] fn set_tables(&mut self, j: GString) { match serde_json::from_str(&j.to_string()) { Ok(t) => self.scene.tabs = t, Err(e) => godot_error!("tables d'animation : {e}") } }
+    /// Textures d'un modèle pour les logiciels 3D : couleur teintée, normale tangente, puis rugosité (canal vert). `t` : tangentes de Godot, `a` et `n` : images RGBA8 du jeu, de côtés `sa` et `sn`.
+    #[func] fn export_maps(p: PackedVector3Array, t: PackedFloat32Array, uv: PackedVector2Array, idx: PackedInt32Array, a: PackedByteArray, sa: i32, n: PackedByteArray, sn: i32, team: Color) -> Array<PackedByteArray> { let c = team.srgb_to_linear(); let (tan, rough) = tangent(p.as_slice(), t.as_slice(), uv.as_slice(), idx.as_slice(), n.as_slice(), sn as usize); [dye(a.as_slice(), sa as usize, [c.r, c.g, c.b]), tan, rough].iter().map(|v| PackedByteArray::from(v.as_slice())).collect() }
     #[func] fn color_of(&self, i: i32) -> Color { let c = rgb(i as u8); Color::from_rgb(c[0], c[1], c[2]).linear_to_srgb() }
     /// Prix de chaque type d'unité au recrutement libre.
     #[func] fn points() -> PackedInt32Array { sim::rules::rules().units.iter().map(|u| u.points()).collect() }
