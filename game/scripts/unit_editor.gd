@@ -30,6 +30,8 @@ const ANIMS := [
 	["Mort Alt", "death_alt", "deathf", "deathl"],
 ]
 
+const FOOT_BONES := ["torso", "head", "uaR", "faR", "haR", "uaL", "faL", "haL", "arme", "cuR", "tiR", "piR", "cuL", "tiL", "piL"]
+
 var standalone := false
 var weapons: Array = []
 var powers: Array = []
@@ -54,7 +56,9 @@ var vp: SubViewport
 var preview_mi: MultiMeshInstance3D
 var custom_root: Node3D
 var custom_mesh: Mesh = null
+var custom_glb_path := ""
 var custom_mesh_file := ""
+var custom_anim_players: Array = []
 var preview_cam: Camera3D
 var preview_sun: DirectionalLight3D
 var preview_rim: DirectionalLight3D
@@ -649,32 +653,124 @@ func _import_png_dialog() -> void:
 	)
 	add_child(fd); fd.popup_centered(Vector2i(720, 460))
 
-# ---------------------------------------------------------------- EXPORT / IMPORT 3D BLENDER (.GLB / .GLTF)
+# ---------------------------------------------------------------- EXPORT / IMPORT 3D BLENDER (.GLB / .GLTF + SQUELETTE & ANIMATIONS)
+static func _bone_xform(bones_img: Image, b: int, frame: int) -> Transform3D:
+	var a: Color = bones_img.get_pixel(b * 3, frame)
+	var c: Color = bones_img.get_pixel(b * 3 + 1, frame)
+	var d: Color = bones_img.get_pixel(b * 3 + 2, frame)
+	var basis := Basis(Vector3(a.r, c.r, d.r), Vector3(a.g, c.g, d.g), Vector3(a.b, c.b, d.b))
+	return Transform3D(basis, Vector3(a.a, c.a, d.a))
+
+static func _skinned_mesh_from_msh(src_mesh: ArrayMesh) -> ArrayMesh:
+	var src: Array = src_mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+	var nv := verts.size()
+	var c0: PackedByteArray = src[Mesh.ARRAY_CUSTOM0]
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = src[Mesh.ARRAY_NORMAL]
+	arr[Mesh.ARRAY_TEX_UV] = src[Mesh.ARRAY_TEX_UV]
+	arr[Mesh.ARRAY_INDEX] = src[Mesh.ARRAY_INDEX]
+	if c0.size() == nv * 4:
+		var bi := PackedInt32Array(); bi.resize(nv * 4)
+		var bw := PackedFloat32Array(); bw.resize(nv * 4)
+		for i in nv:
+			var b0 := int(c0[i * 4])
+			var b1 := int(c0[i * 4 + 1])
+			var w0 := float(c0[i * 4 + 2]) / 255.0
+			var w1 := 1.0 - w0
+			bi[i * 4] = b0; bi[i * 4 + 1] = b1; bi[i * 4 + 2] = 0; bi[i * 4 + 3] = 0
+			bw[i * 4] = w0; bw[i * 4 + 1] = w1; bw[i * 4 + 2] = 0.0; bw[i * 4 + 3] = 0.0
+		arr[Mesh.ARRAY_BONES] = bi
+		arr[Mesh.ARRAY_WEIGHTS] = bw
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return out
+
+func _build_rigged_export_scene(data: Dictionary, mname: String) -> Node3D:
+	var root_3d := Node3D.new(); root_3d.name = str(data.id)
+	var sc := float(controls.scale.value)
+	var svec := Vector3(sc * float(controls.scale_x.value), sc * float(controls.scale_y.value), sc * float(controls.scale_z.value))
+	var mat := StandardMaterial3D.new()
+	mat.roughness = float(controls.roughness.value); mat.metallic = float(controls.metallic.value)
+	_ensure_texture_loaded()
+	if tex_work_img != null: mat.albedo_texture = ImageTexture.create_from_image(tex_work_img)
+	if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
+	var nt: Texture2D = load(Assets.DIR + mname + "_n.png")
+	if nt: mat.normal_enabled = true; mat.normal_texture = nt
+
+	if custom_mesh != null:
+		var mi := MeshInstance3D.new(); mi.name = "UnitMesh"; mi.mesh = custom_mesh; mi.material_override = mat
+		mi.scale = svec; mi.position.y = float(controls.offset_y.value)
+		mi.rotation_degrees = Vector3(float(controls.pitch.value), 0.0, float(controls.roll.value))
+		root_3d.add_child(mi); mi.owner = root_3d
+		root_3d.set_meta("extras", {"escarmouche_unit": data})
+		return root_3d
+
+	# Reconstruit un vrai Skeleton3D + Skin + AnimationPlayer à partir de .bones et anims.json
+	var horse: bool = str(COSTUMES[controls.costume.selected]).begins_with("cav_")
+	var rig_name := "horse" if horse else "foot"
+	var bones_tex := Assets.bones(rig_name)
+	var bones_img: Image = bones_tex.get_image()
+	var nb_bones := int(Assets.info[rig_name].bones)
+	var clips: Dictionary = Assets.info[rig_name].clips
+
+	var skel := Skeleton3D.new(); skel.name = "Armature"
+	skel.scale = svec; skel.position.y = float(controls.offset_y.value)
+	skel.rotation_degrees = Vector3(float(controls.pitch.value), 0.0, float(controls.roll.value))
+	root_3d.add_child(skel); skel.owner = root_3d
+
+	var skin := Skin.new()
+	var bnames: Array[String] = []
+	for b in nb_bones:
+		var bn: String = FOOT_BONES[b] if (not horse and b < FOOT_BONES.size()) else ("Bone_%02d" % b)
+		bnames.append(bn)
+		skel.add_bone(bn)
+		skel.set_bone_rest(b, Transform3D.IDENTITY)
+		skin.add_bind(b, Transform3D.IDENTITY)
+
+	var mi := MeshInstance3D.new(); mi.name = "UnitMesh"
+	mi.mesh = _skinned_mesh_from_msh(Assets.mesh(mname)[0][0])
+	mi.skin = skin; mi.material_override = mat
+	skel.add_child(mi); mi.owner = root_3d; mi.skeleton = NodePath("..")
+
+	# AnimationPlayer avec les 13 animations nommées
+	var ap := AnimationPlayer.new(); ap.name = "AnimationPlayer"
+	root_3d.add_child(ap); ap.owner = root_3d
+	var lib := AnimationLibrary.new()
+	for a in ANIMS:
+		var cname: String = a[3] if horse else a[2]
+		if not clips.has(cname): continue
+		var cl: Array = clips[cname]
+		var f0 := int(cl[0]); var nframes := int(cl[1]); var loop_f := int(cl[2]); var spd := float(cl[3])
+		var fps := 14.0 if spd < 3.5 else spd
+		var anim := Animation.new()
+		anim.length = maxf(0.05, float(nframes) / fps)
+		anim.step = 1.0 / fps
+		anim.loop_mode = Animation.LOOP_LINEAR if loop_f > 0 else Animation.LOOP_NONE
+		for b in nb_bones:
+			var tpath := NodePath("Armature:" + bnames[b])
+			var tp := anim.add_track(Animation.TYPE_POSITION_3D); anim.track_set_path(tp, tpath)
+			var tr_rot := anim.add_track(Animation.TYPE_ROTATION_3D); anim.track_set_path(tr_rot, tpath)
+			for k in nframes:
+				var tm := float(k) / fps
+				var xf := _bone_xform(bones_img, b, f0 + k)
+				anim.position_track_insert_key(tp, tm, xf.origin)
+				anim.rotation_track_insert_key(tr_rot, tm, xf.basis.orthonormalized().get_rotation_quaternion())
+		var anim_name := str(a[0]).replace(" ", "_").replace("é", "e").replace("è", "e")
+		lib.add_animation(anim_name, anim)
+	ap.add_animation_library("", lib)
+	root_3d.set_meta("extras", {"escarmouche_unit": data})
+	return root_3d
+
 func _export_glb_dialog() -> void:
 	if DisplayServer.get_name() == "headless": return
 	var fd := FileDialog.new(); fd.file_mode = FileDialog.FILE_MODE_SAVE_FILE; fd.access = FileDialog.ACCESS_FILESYSTEM
-	fd.filters = PackedStringArray(["*.glb ; Modèle 3D binaire glTF/Blender", "*.gltf ; Modèle 3D glTF JSON"])
+	fd.filters = PackedStringArray(["*.glb ; Modèle 3D riggé + animations (Blender)", "*.gltf ; Modèle 3D glTF JSON"])
 	fd.current_file = str(_collect_form().id) + ".glb"
 	fd.file_selected.connect(func(p: String):
 		var data := _collect_form()
-		var mname := _current_model_name()
-		var root_3d := Node3D.new(); root_3d.name = str(data.id)
-		var mi := MeshInstance3D.new(); mi.name = "UnitMesh"
-		mi.mesh = custom_mesh if custom_mesh != null else Assets.mesh(mname)[0][0]
-		var sc := float(controls.scale.value)
-		mi.scale = Vector3(sc * float(controls.scale_x.value), sc * float(controls.scale_y.value), sc * float(controls.scale_z.value))
-		mi.position.y = float(controls.offset_y.value)
-		mi.rotation_degrees = Vector3(float(controls.pitch.value), 0.0, float(controls.roll.value))
-		var mat := StandardMaterial3D.new()
-		mat.roughness = float(controls.roughness.value); mat.metallic = float(controls.metallic.value)
-		_ensure_texture_loaded()
-		if tex_work_img != null: mat.albedo_texture = ImageTexture.create_from_image(tex_work_img)
-		if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
-		var nt: Texture2D = load(Assets.DIR + mname + "_n.png")
-		if nt: mat.normal_enabled = true; mat.normal_texture = nt
-		mi.material_override = mat; root_3d.add_child(mi); mi.owner = root_3d
-		# Embarque les caractéristiques de l'unité dans glTF extras ET écrit un .json compagnon
-		root_3d.set_meta("extras", {"escarmouche_unit": data})
+		var root_3d := _build_rigged_export_scene(data, _current_model_name())
 		var doc := GLTFDocument.new(); var st := GLTFState.new()
 		var err := doc.append_from_scene(root_3d, st)
 		if err == OK: err = doc.write_to_filesystem(st, p)
@@ -683,7 +779,7 @@ func _export_glb_dialog() -> void:
 		var jf := FileAccess.open(json_path, FileAccess.WRITE)
 		if jf: jf.store_string(JSON.stringify(data, "\t")); jf.close()
 		if err == OK:
-			note.modulate = Color("86efac"); note.text = "Export 3D Blender réussi : %s + %s" % [p.get_file(), json_path.get_file()]
+			note.modulate = Color("86efac"); note.text = "Export 3D riggé + 13 animations réussi : %s + %s" % [p.get_file(), json_path.get_file()]
 		else:
 			note.modulate = Color("ff8a5a"); note.text = "Erreur export 3D (code %d)" % err
 		fd.queue_free()
@@ -696,7 +792,6 @@ func _import_glb_dialog() -> void:
 	fd.filters = PackedStringArray(["*.glb, *.gltf ; Modèle 3D Blender / glTF 2.0"])
 	fd.file_selected.connect(func(p: String):
 		if _load_custom_glb(p, true):
-			# Si un fichier .json compagnon existe à côté du .glb, recharge aussi les caractéristiques
 			var jpath := p.get_basename() + ".json"
 			if FileAccess.file_exists(jpath):
 				var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(jpath))
@@ -716,6 +811,13 @@ func _find_first_mesh_node(n: Node) -> MeshInstance3D:
 		if r != null: return r
 	return null
 
+func _find_anim_player(n: Node) -> AnimationPlayer:
+	if n is AnimationPlayer: return n
+	for c in n.get_children():
+		var r := _find_anim_player(c)
+		if r != null: return r
+	return null
+
 func _load_custom_glb(path: String, copy_to_units: bool) -> bool:
 	var doc := GLTFDocument.new(); var st := GLTFState.new()
 	if doc.append_from_file(path, st) != OK: return false
@@ -724,7 +826,6 @@ func _load_custom_glb(path: String, copy_to_units: bool) -> bool:
 	var found := _find_first_mesh_node(sc)
 	if found == null: sc.free(); return false
 	custom_mesh = found.mesh.duplicate()
-	# Récupère la texture albedo si présente sur le modèle Blender
 	var smat := found.get_active_material(0)
 	if smat is BaseMaterial3D and smat.albedo_texture != null:
 		var img: Image = smat.albedo_texture.get_image()
@@ -740,15 +841,17 @@ func _load_custom_glb(path: String, copy_to_units: bool) -> bool:
 		if id == "": id = "custom_mesh"
 		var ext := path.get_extension().to_lower()
 		custom_mesh_file = id + "." + (ext if ext in ["glb", "gltf"] else "glb")
-		DirAccess.copy_absolute(path, Rules.units_dir().path_join(custom_mesh_file))
+		custom_glb_path = Rules.units_dir().path_join(custom_mesh_file)
+		DirAccess.copy_absolute(path, custom_glb_path)
 	else:
 		custom_mesh_file = path.get_file()
+		custom_glb_path = path
 	if "mesh_lbl" in controls: controls.mesh_lbl.text = "Modèle 3D personnalisé : " + custom_mesh_file
 	_update_preview_mesh()
 	return true
 
 func _clear_custom_mesh() -> void:
-	custom_mesh = null; custom_mesh_file = ""
+	custom_mesh = null; custom_mesh_file = ""; custom_glb_path = ""; custom_anim_players.clear()
 	if "mesh_lbl" in controls: controls.mesh_lbl.text = "Modèle natif du jeu"
 	_update_preview_mesh()
 
@@ -775,6 +878,7 @@ func _update_preview_mesh() -> void:
 		return Vector3(lat, off_y, dep)
 
 	for ch in custom_root.get_children(): ch.queue_free()
+	custom_anim_players.clear()
 	if custom_mesh != null:
 		preview_mi.visible = false
 		var mat := StandardMaterial3D.new()
@@ -782,8 +886,26 @@ func _update_preview_mesh() -> void:
 		if tex_work_img != null: mat.albedo_texture = ImageTexture.create_from_image(tex_work_img)
 		if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
 		for i in n:
-			var mi := MeshInstance3D.new(); mi.mesh = custom_mesh; mi.material_override = mat
-			mi.transform = Transform3D(rot_b, calc_pos.call(i)); custom_root.add_child(mi)
+			var inst: Node3D = null
+			if custom_glb_path != "" and FileAccess.file_exists(custom_glb_path):
+				var doc := GLTFDocument.new(); var st := GLTFState.new()
+				if doc.append_from_file(custom_glb_path, st) == OK:
+					inst = doc.generate_scene(st) as Node3D
+			if inst != null:
+				inst.transform = Transform3D(rot_b, calc_pos.call(i)); custom_root.add_child(inst)
+				var ap := _find_anim_player(inst)
+				if ap != null:
+					custom_anim_players.append(ap)
+					var al := ap.get_animation_list()
+					if al.size() > 0:
+						var wanted := ""
+						for a in ANIMS:
+							if a[1] == preview_anim: wanted = str(a[0]).replace(" ", "_").replace("é", "e").replace("è", "e"); break
+						ap.speed_scale = anim_speed
+						ap.play(wanted if wanted in al else al[0])
+			else:
+				var mi := MeshInstance3D.new(); mi.mesh = custom_mesh; mi.material_override = mat
+				mi.transform = Transform3D(rot_b, calc_pos.call(i)); custom_root.add_child(mi)
 	else:
 		preview_mi.visible = true
 		var hcode := "r" if controls.helmet.selected == 1 else "b"
