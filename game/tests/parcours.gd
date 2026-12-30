@@ -167,7 +167,7 @@ func editeur() -> void:
 	e.tool = ["BUILDINGS", 20, "HOUSE"]; e.rot = 0.; e._props(); await tap(e.w.cam.unproject_position(Vector3(60.5, 0, 60.5))); await tap(e.w.cam.unproject_position(Vector3(72.5, 0, 61.5))); var s := core_free.bind(k)
 	ok(not s.call(64.5, 60) and not s.call(65.5, 60) and not s.call(74.5, 57.5) and s.call(75.5, 60) and s.call(74.5, 56.5), "maisons mitoyennes, façades alignées"); await shot("collage"); await hold("magnet"); ok(not App.opt.magnet, "éditeur : touche de collage"); await tap(e.w.cam.unproject_position(Vector3(72.5, 0, 69.5))); ok(s.call(72.5, 64.5) and not s.call(72.5, 69.5), "pose libre sans collage"); await hold("magnet"); ok(App.opt.magnet, "collage rétabli"); for i in 3: e._undo()
 	e.tool = ["BUILDINGS", 20, "HOUSE"]; e.rot = 0.; e._props(); await hold("rot_l"); ok(e.rot > 0. and e.w.yaw == 0., "éditeur : rotation de l'élément"); e.tool = ["RELIEF", 0]; e._props(); await hold("rot_l"); ok(e.w.yaw > 0., "éditeur : rotation de la vue"); await hold("north"); ok(e.w.yaw == 0., "éditeur : vue au nord")
-	App.opt.keys = {"right": KEY_D, "zoom_out": KEY_KP_SUBTRACT}; var x: float = e.w.focus.x; await hold("right"); ok(e.w.focus.x > x, "éditeur : touche de défilement reconfigurée"); var far: float = e.w.dist; await hold("zoom_out"); ok(e.w.dist > far, "éditeur : touche de recul reconfigurée"); e.name_ed.grab_focus(); x = e.w.focus.x; await hold("right"); ok(e.w.focus.x == x, "éditeur : saisie du nom sans défilement"); e.name_ed.release_focus(); e.name_ed.text = "Essai"; App.opt.keys = {}
+	App.opt.keys = {"right": KEY_D, "zoom_out": KEY_KP_SUBTRACT}; var x: float = e.w.focus.x; await hold("right"); ok(e.w.focus.x > x, "éditeur : touche de défilement reconfigurée"); var far: float = e.w.dist; await hold("zoom_out"); ok(e.w.dist > far, "éditeur : touche de recul reconfigurée"); e._save(); await wait(1); x = e.w.focus.x; await hold("right"); ok(e.w.focus.x == x, "éditeur : saisie du nom sans défilement"); e.name_ed.text = "Essai"; e._commit_save("Essai"); App.opt.keys = {}
 	e.w.dist = 110.; e.w.snap_cam(Vector3(62, 0, 62)); await wait(2); e.set_process(false)  # la souris ne déplace plus l'aperçu
 	for t in [["BUILDINGS", 29, "BASILICA", 2], ["TOWN", 206, "industrie", 1], ["WORKS", 40, "BRIDGE", 1], ["WORKS", 10, "WIRE", 1], ["TOWN", 120, "quarters", 1]]:
 		e.tool = t.slice(0, 3); e.rot = 0.; e._turn(0); e._props(); e._turn(t[3]); var g := Vector3(60, 0, 58); e.laid = Vector3.INF; e._ghost(g); ok(not e.ghost.empty() and not e.brush.visible and e.rot > 0., "aperçu : %s à %s" % [t[2], e.cap.value]); await shot("apercu_" + t[2])
@@ -259,7 +259,7 @@ func reveal(c: Control) -> void:
 ## Vrai clic sur le bouton de ce texte.
 func press(root: Control, t: String) -> void:
 	for c: Button in root.find_children("*", "Button", true, false):
-		if c.text != t or not c.is_visible_in_tree(): continue
+		if (c.text != t and c.tooltip_text != t) or not c.is_visible_in_tree(): continue
 		await reveal(c)
 		await tap(c.get_global_rect().get_center()); return
 	ok(false, "bouton absent : " + t)

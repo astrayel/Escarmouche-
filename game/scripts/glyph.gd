@@ -1,7 +1,7 @@
 class_name Glyph
 extends Control
 ## Pictogrammes vectoriels des ordres et ressources : ombre portée, deux tons par famille d'action.
-const TONE := {"amove": "ff8a5c", "ground": "ff8a5c", "air": "ff8a5c", "detonate": "ff8a5c", "attack": "ff8a5c", "stop": "f0635a", "cancel": "f0635a", "hold": "7fb8ea", "garrison": "7fb8ea", "unload": "7fb8ea", "patrol": "93d37a", "move": "93d37a", "ready": "93d37a", "mine": "f1c04f", "charge": "f1c04f", "bridge": "f1c04f", "build": "f1c04f", "dig": "f1c04f", "smoke": "cfd6dc", "retreat": "7fb8ea", "mute": "f0635a", "d0": "f1c04f", "d1": "f1c04f", "fuel": "e59a45", "zone": "ffd76a", "form_box": "93d37a", "form_line": "93d37a", "form_column": "93d37a", "form_wedge": "93d37a", "form": "93d37a", "magic": "c77dff"}
+const TONE := {"amove": "ff8a5c", "ground": "ff8a5c", "air": "ff8a5c", "detonate": "ff8a5c", "attack": "ff8a5c", "stop": "f0635a", "cancel": "f0635a", "hold": "7fb8ea", "garrison": "7fb8ea", "unload": "7fb8ea", "patrol": "93d37a", "move": "93d37a", "ready": "93d37a", "mine": "f1c04f", "charge": "f1c04f", "bridge": "f1c04f", "build": "f1c04f", "dig": "f1c04f", "smoke": "cfd6dc", "retreat": "7fb8ea", "mute": "f0635a", "d0": "f1c04f", "d1": "f1c04f", "fuel": "e59a45", "zone": "ffd76a", "form_box": "93d37a", "form_line": "93d37a", "form_column": "93d37a", "form_wedge": "93d37a", "form": "93d37a", "magic": "c77dff", "ed_terrain": "c2a36b", "ed_roads": "cfd6dc", "ed_nature": "8cc665", "ed_build": "e0a94a", "ed_town": "d99559", "ed_works": "f1c04f", "ed_port": "6ec1e4", "ed_rules": "ffd76a", "ed_eraser": "f0635a"}
 var kind := ""; var col := App.INK
 func _init(k: String, s := 40.) -> void: kind = k; custom_minimum_size = Vector2(s, s); mouse_filter = MOUSE_FILTER_IGNORE
 func set_kind(k: String) -> void:
@@ -60,6 +60,15 @@ static func _shape(ci: CanvasItem, k: String, c: Color, t: Color) -> void:
 		"north": f.call([[20, 3], [28, 22], [20, 18], [12, 22]], Color("ff7a5a", c.a)); l.call([[14, 37], [14, 26], [26, 37], [26, 26]], 2.8)
 		"ally": man.call(12, 12, 1.15); man.call(28, 12, 1.15, t); l.call([[12, 31], [28, 31]], 3.)
 		"cancel": l.call([[10, 10], [30, 30]], 5., t); l.call([[30, 10], [10, 30]], 5., t)
+		"ed_terrain": f.call([[3, 33], [15, 11], [24, 24], [30, 16], [37, 33]], t); l.call([[3, 33], [37, 33]], 2.6)
+		"ed_roads": f.call([[13, 6], [27, 6], [36, 35], [4, 35]], c); l.call([[20, 9], [20, 15]], 2.6, t); l.call([[20, 19], [20, 26]], 2.8, t); l.call([[20, 30], [20, 34]], 3., t)
+		"ed_nature": b.call(17.5, 25, 5, 11); o.call(20, 15, 9.5, t); o.call(13, 21, 6.5, t); o.call(27, 21, 6.5, t)
+		"ed_build": f.call([[4, 18], [20, 5], [36, 18]], t); b.call(8, 18, 24, 17); b.call(16, 24, 8, 11, Color(0, 0, 0, c.a * .7)); b.call(11, 20, 4, 4, Color(0, 0, 0, c.a * .7)); b.call(25, 20, 4, 4, Color(0, 0, 0, c.a * .7))
+		"ed_town": b.call(4, 17, 10, 19); b.call(15, 8, 11, 28, t); b.call(27, 14, 9, 22); for y in [12, 18, 24]: b.call(18, y, 5, 3.2, Color(0, 0, 0, c.a * .65))
+		"ed_works": l.call([[4, 17], [36, 17]], 4.4, t); ci.draw_arc(Vector2(20, 33), 10, PI, TAU, 20, c, 3.2, true); l.call([[6, 17], [6, 33]], 3.2); l.call([[34, 17], [34, 33]], 3.2)
+		"ed_port": o.call(20, 9, 3.8, t); l.call([[20, 12], [20, 33]], 3.4, t); l.call([[12, 17], [28, 17]], 3., c); ci.draw_arc(Vector2(20, 22), 11, 0.25, PI - 0.25, 20, t, 3.4, true)
+		"ed_rules": l.call([[11, 6], [11, 35]], 3.4); f.call([[12, 7], [32, 13], [12, 19]], t); ci.draw_arc(Vector2(20, 33), 11, 0, TAU, 24, t, 2.4, true)
+		"ed_eraser": f.call([[16, 8], [32, 19], [22, 33], [6, 22]], t); f.call([[10, 17], [26, 28], [22, 33], [6, 22]], c); l.call([[4, 34], [36, 34]], 2.6)
 		"b0":
 			f.call([[4, 18], [20, 7], [36, 18]], Color("8a93a8", c.a)); b.call(7, 19, 26, 15); for i in 3: b.call(10 + i * 8, 23, 4, 5, Color(0, 0, 0, c.a * .7))
 			l.call([[20, 8], [20, 1]], 2.); f.call([[20, 1], [29, 3.5], [20, 6]], Color("ff8a5c", c.a))
