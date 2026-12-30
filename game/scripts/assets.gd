@@ -63,6 +63,11 @@ static func bones(t: String) -> ImageTexture:
 		tables[t] = ImageTexture.create_from_image(Image.create_from_data(int(info[t].bones) * 3, int(info[t].frames), false, Image.FORMAT_RGBAF, FileAccess.get_file_as_bytes(DIR + t + ".bones")))
 	return tables[t]
 
+## Images par seconde d'un clip ; une allure, réglée en mètres par cycle, est montrée à sa vitesse usuelle.
+static func rate(t: String, clip: String) -> float:
+	var c: Array = info[t].clips[clip]; var m := float(c[3])
+	return m if clip not in info[t].gait else float(c[1]) * (1.5 if m < 1.5 else (2.9 if m < 3. else 7.8)) / m
+
 static func material(n: String, lod: int) -> Material:
 	var leaf := n.ends_with("_f"); var key := "%s:%d" % [n, 0 if leaf else lod]
 	if key in mats: return mats[key]
@@ -96,7 +101,7 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 		var ms: Array = mesh(n)[0]; var unit := not rig(n).is_empty() or n.begins_with("mortar") or n.begins_with("hmg"); var d := []
 		if n.begins_with("tree"): d = [85., 190., World3.END]
 		elif n in ["mine", "grenade", "bomb"]: d = [140., 140.]
-		elif unit: d = [90., 200., World3.END] if rig(n).is_empty() or rig(n)[0] in ["foot", "horse"] else [130., 260., World3.END]
+		elif unit: d = [30., 90., 200., World3.END] if ms.size() > 3 else [90., 200., World3.END] if rig(n).is_empty() or rig(n)[0] in ["foot", "horse"] else [130., 260., World3.END]
 		elif n.begins_with("sign"): d = [260.]
 		else:
 			d = [95., 240., World3.END] if ms.size() > 2 else [95., 170., World3.END]
@@ -124,8 +129,8 @@ static func _add(core: Object, root: Node, n: String, ms: Array, d: Array, mat: 
 		if overlay: m.render_priority = overlay
 		i.material_override = m; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if overlay or n in ["mine", "chunk_d", "chunk_b"] else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		root.add_child(i)
-	var shade: MultiMeshInstance3D = null
-	if ms.size() > 1 and not overlay:  # le modèle fin ne projette pas d'ombre : son niveau suivant s'en charge
-		mms[0].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms[1]
-		shade = MultiMeshInstance3D.new(); shade.multimesh = mm; shade.custom_aabb = mms[0].custom_aabb; shade.material_override = mat.call(1); shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; root.add_child(shade)
-	core.add_batch(n, mms, PackedFloat32Array(d.slice(0, ms.size())), radius, shade)
+	var shades: Array[MultiMeshInstance3D] = []; var by := 2 if ms.size() > 3 else 1  # les modèles fins ne projettent pas d'ombre : le niveau `by` s'en charge
+	for l in (by if ms.size() > 1 and not overlay else 0):
+		mms[l].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms[by]
+		var shade := MultiMeshInstance3D.new(); shades.append(shade); shade.multimesh = mm; shade.custom_aabb = mms[0].custom_aabb; shade.material_override = mat.call(by); shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; root.add_child(shade)
+	core.add_batch(n, mms, PackedFloat32Array(d.slice(0, ms.size())), radius, shades)
