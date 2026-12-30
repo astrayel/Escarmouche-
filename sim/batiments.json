@@ -119,5 +119,13 @@
 {"id":"menuiserie","cat":"scierie","fr":"Menuiserie","en":"Joinery","skin":[5,4],"roof":[0,2],"floors":2,"front":["wgdw","bbbb"],"sign":"MENUISERIE"},
 {"id":"machine_vapeur","cat":"scierie","fr":"Machine à vapeur","en":"Steam engine house","skin":[4],"roof":[2,1],"floors":2,"hall":true,"front":["ada","sss"],"deco":["tuyau"]},
 {"id":"bureau_scierie","cat":"scierie","fr":"Bureau de scierie","en":"Sawmill office","skin":[5],"roof":[0,2],"front":["wd"]},
-{"id":"fontaine","cat":"public","fr":"Fontaine","en":"Fountain","block":11}
+{"id":"fontaine","cat":"public","fr":"Fontaine","en":"Fountain","block":11},
+{"id":"chateau","cat":"fort","fr":"Château classique","en":"Classical chateau","skin":[3,16],"roof":[5,1],"floors":3,"dep":4,"front":["aaadgdaaa","aaafafaaa","aaaaaaaaa"],"side":["aaaa","aaaa"],"deco":["fronton","clocheton","lucarne"]},
+{"id":"castel","cat":"fort","fr":"Castel seigneurial","en":"Fortified manor","skin":[3,17,16],"roof":[1,5],"floors":2,"dep":3,"front":["aaadaaa","aafafaa"],"side":["aaa","aaa"],"deco":["fronton","lucarne"]},
+{"id":"donjon","cat":"fort","fr":"Donjon médiéval","en":"Medieval keep","skin":[18,3,19],"roof":[3,1],"floors":5,"dep":3,"front":["sds","sss","sas","sss","sws"],"side":["sss","sss","sas","sss","sws"]},
+{"id":"tour_garde","cat":"fort","fr":"Tour de guet","en":"Watchtower","skin":[18,3,17],"roof":[3,1],"floors":4,"dep":2,"front":["sd","ss","aa","ww"],"side":["ss","ss","aa","ww"]},
+{"id":"rempart","cat":"fort","fr":"Courtine / Rempart","en":"Curtain wall","skin":[18,3,17],"roof":[3],"floors":2,"dep":2,"front":["sssdssss","swswswsw"],"side":["ss","ss"]},
+{"id":"bastion","cat":"fort","fr":"Bastion fortifié","en":"Fortified bastion","skin":[18,3,7],"roof":[3],"floors":2,"dep":4,"front":["ssgss","swsws"],"side":["ssss","swsw"]},
+{"id":"porte_fort","cat":"fort","fr":"Porte fortifiée","en":"Fortified gatehouse","skin":[18,3,17],"roof":[3,1],"floors":3,"dep":3,"front":["ssgss","swsws","sasas"],"side":["sss","sws","sss"]},
+{"id":"citadelle","cat":"fort","fr":"Corps de citadelle","en":"Citadel keep","skin":[18,3,16],"roof":[3,1],"floors":3,"dep":4,"front":["ssswggwsss","sswwwwwwss","saaaaaaaas"],"side":["ssss","swws","saas"]}
 ]

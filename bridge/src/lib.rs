@@ -126,7 +126,7 @@ impl Core {
     #[func] fn demo(&mut self, map: PackedByteArray, mode: i32, size: i32, seed: i64) -> bool { let Some(m) = MapData::from_bytes(map.as_slice()) else { return false }; self.solo(GString::from("")); let n = m.starts.len(); let st = Setup { mode: mode as u8, players: (0..n).map(|i| PSetup { name: format!("IA {}", i + 1), team: i as u8, ai: sim::rules::LEVEL, color: i as u8, army: i as u8 % 5, start: i as u8 }).collect(), size: size as u16, deploy: false, share: 0, fog: false, res: [1500, 500], seed: seed as u64, minutes: 0 }; let s = self.ses.as_mut().unwrap(); s.set_map(m); s.me = 254; s.begin(st); true }
     // ------------------------------------------------------------ cartes
     #[func] fn use_map(&mut self, b: PackedByteArray) -> bool { match (MapData::from_bytes(b.as_slice()), &mut self.ses) { (Some(m), Some(s)) => { s.set_map(m); true } _ => false } }
-    #[func] fn gen_map(j: GString) -> PackedByteArray { let v: Value = serde_json::from_str(&j.to_string()).unwrap_or_default(); let n = |k: &str, d: f64| v.get(k).and_then(|x| x.as_f64()).unwrap_or(d); let p = mapgen::Params { name: v.get("name").and_then(|x| x.as_str()).unwrap_or("Carte").chars().take(40).collect(), size: (n("size", 192.0) as i32).clamp(96, sim::map::SIDE) / 4 * 4, players: (n("players", 2.0) as usize).clamp(2, 8), mountains: n("mountains", 0.0).clamp(0.0, 3.0) as f32, industry: n("industry", 0.0).clamp(0.0, 12.0) as u8, biome: n("biome", 0.0).clamp(0.0, 2.0) as u8, seed: n("seed", 1.0) as u64, rivers: n("rivers", 1.0).clamp(0.0, 6.0) as u8, hills: n("hills", 0.5).clamp(0.0, 3.0) as f32, forest: n("forest", 0.4).clamp(0.0, 3.0) as f32, villages: n("villages", 2.0).clamp(1.0, 27.0) as u8, ruins: n("ruins", 0.1).clamp(0.0, 3.0) as f32, trenches: n("trenches", 0.0).clamp(0.0, 3.0) as u8, towns: { let (k, mut r) = (n("towns", 0.0) as i32, Rng(n("seed", 1.0) as u64 ^ 0x70)); let last = sim::quarter::VILLE as i32; let mut l: Vec<u8> = if k > 18 { vec![last as u8] } else { vec![] }; l.extend((0..k.clamp(0, 18)).map(|_| r.below(last) as u8)); l } }; PackedByteArray::from(mapgen::generate(&p).to_bytes().as_slice()) }
+    #[func] fn gen_map(j: GString) -> PackedByteArray { let v: Value = serde_json::from_str(&j.to_string()).unwrap_or_default(); let n = |k: &str, d: f64| v.get(k).and_then(|x| x.as_f64()).unwrap_or(d); let p = mapgen::Params { name: v.get("name").and_then(|x| x.as_str()).unwrap_or("Carte").chars().take(40).collect(), size: (n("size", 192.0) as i32).clamp(96, sim::map::SIDE) / 4 * 4, players: (n("players", 2.0) as usize).clamp(2, 8), mountains: n("mountains", 0.0).clamp(0.0, 6.0) as f32, industry: n("industry", 0.0).clamp(0.0, 24.0) as u8, biome: n("biome", 0.0).clamp(0.0, 2.0) as u8, seed: n("seed", 1.0) as u64, rivers: n("rivers", 1.0).clamp(0.0, 8.0) as u8, hills: n("hills", 0.5).clamp(0.0, 6.0) as f32, forest: n("forest", 0.4).clamp(0.0, 6.0) as f32, villages: n("villages", 2.0).clamp(0.0, 50.0) as u8, ruins: n("ruins", 0.1).clamp(0.0, 6.0) as f32, trenches: n("trenches", 0.0).clamp(0.0, 8.0) as u8, towns: { let (k, mut r) = (n("towns", 0.0) as i32, Rng(n("seed", 1.0) as u64 ^ 0x70)); let last = sim::quarter::VILLE as i32; let mut l: Vec<u8> = if k > 36 { vec![last as u8] } else { vec![] }; l.extend((0..k.clamp(0, 36)).map(|_| r.below(last) as u8)); l } }; PackedByteArray::from(mapgen::generate(&p).to_bytes().as_slice()) }
     /// Lieu réel : requête Overpass et tuiles d'altitude à télécharger.
     #[func] fn osm_plan(lat: f64, lon: f64, size: i32) -> GString { js(osm::plan(lat, lon, size)) }
     /// Lieu réel : carte, ou code d'erreur. `plan` vient d'`osm_plan` ; `rgb` : mosaïque des tuiles, vide si indisponible ; `fr` : réponses de l'IGN, sous les clés de `plan.ign` ; `mark` : emplacement de l'immeuble mansardé, zéro sans.
@@ -240,8 +240,18 @@ impl Core {
     #[func] fn rumble(&self, at: Vector3) -> PackedFloat32Array { let mut v = [1e6f32, 0.0, 1e6, 0.0, 1e6, 0.0]; for u in &self.cur { if u.id != 0 && u.moving && u.show && !u.inside { let i = match unit(u.kind).class { Class::Track => 0, Class::Wheel => 2, Class::Horse => 4, _ => continue }; v[i] = v[i].min((Vector3::new(u.x, u.y, u.z) - at).length()); v[i + 1] += 1.0; } } PackedFloat32Array::from(&v[..]) }
     // ------------------------------------------------------------ terrain
     #[func] fn size(&self) -> Vector2i { if let Some(m) = &self.ed { return Vector2i::new(m.w, m.h); } self.world.as_ref().map_or(Vector2i::ZERO, |w| { let w = w.lock().unwrap(); Vector2i::new(w.w, w.h) }) }
-    #[func] fn height_image(&mut self) -> Option<Gd<Image>> { if self.dirty.is_empty() { return None; } self.dirty.clear(); let (w, h, d) = if let Some(m) = &self.ed { (m.w, m.h, m.height.clone()) } else { (self.land.w, self.land.h, self.land.z.clone()) }; if w == 0 { return None; } let b: Vec<u8> = d.iter().flat_map(|v| (*v as f32 / 100.0).to_le_bytes()).collect(); Image::create_from_data(w + 1, h + 1, false, Format::RF, &PackedByteArray::from(b.as_slice())) }
-    #[func] fn ground_image(&self) -> Option<Gd<Image>> { let f = |m: &MapData, c: &[u8]| Image::create_from_data(m.w, m.h, false, Format::R8, &PackedByteArray::from(m.ground.iter().enumerate().map(|(i, g)| if [0, 1, -1, m.w, -m.w, 1 + m.w, 1 - m.w, m.w * 2, -m.w * 2].iter().any(|d| c.get((i as i32 + d) as usize) == Some(&TRENCH)) { g::MUD } else { *g } * SHADE).collect::<Vec<u8>>().as_slice())); if let Some(m) = &self.ed { f(m, &[]) } else { let w = self.world.as_ref()?.lock().unwrap(); f(&w.map, &w.cover) } }
+    #[func] fn height_image(&mut self) -> Option<Gd<Image>> { if self.dirty.is_empty() { return None; } self.dirty.clear(); let (w, h, d) = if let Some(m) = &self.ed { if self.land.w == m.w && self.land.h == m.h && self.land.z.len() == m.height.len() { (self.land.w, self.land.h, self.land.z.clone()) } else { (m.w, m.h, m.height.clone()) } } else { (self.land.w, self.land.h, self.land.z.clone()) }; if w == 0 { return None; } let b: Vec<u8> = d.iter().flat_map(|v| (*v as f32 / 100.0).to_le_bytes()).collect(); Image::create_from_data(w + 1, h + 1, false, Format::RF, &PackedByteArray::from(b.as_slice())) }
+    #[func] fn ground_image(&self) -> Option<Gd<Image>> {
+        let f = |m: &MapData, c: &[u8]| Image::create_from_data(m.w, m.h, false, Format::R8, &PackedByteArray::from(m.ground.iter().enumerate().map(|(i, g)| {
+            let trench = [0, 1, -1, m.w, -m.w, 1 + m.w, 1 - m.w, m.w * 2, -m.w * 2].iter().any(|d| c.get((i as i32 + d) as usize) == Some(&TRENCH));
+            let crater = !matches!(*g, g::DEEP | g::FORD | g::ROCK) && c.get(i).is_some_and(|&v| v >= 38 && v != TRENCH);
+            (if trench || crater { g::MUD } else { *g }) * SHADE
+        }).collect::<Vec<u8>>().as_slice()));
+        if let Some(m) = &self.ed {
+            let cov = self.world.as_ref().and_then(|w| w.try_lock().ok()).filter(|w| w.w == m.w && w.h == m.h).map(|w| w.cover.clone()).unwrap_or_default();
+            f(m, &cov)
+        } else { let w = self.world.as_ref()?.lock().unwrap(); f(&w.map, &w.cover) }
+    }
     /// Rubans de route de la carte : [tableaux de surface, …].
     #[func] fn road_parts(&self) -> VarArray { let f = |m: &MapData| roads::parts(&m.roads); let l = if let Some(m) = &self.ed { f(m) } else if let Some(w) = &self.world { f(&w.lock().unwrap().map) } else { vec![] }; l.into_iter().map(|a| a.to_variant()).collect() }
     /// Ruban d'un tracé en cours ; demi-largeur en mètres.
@@ -249,7 +259,7 @@ impl Core {
     #[func] fn fog_image(&mut self, k: f32) -> Option<Gd<Image>> { if let Ok(w) = self.world.as_ref()?.try_lock() { if !w.setup.fog || self.team == NONE { return None; } self.haze.aim(&w.vis[self.team as usize & 7], (w.w / 4 + 1) as usize, (w.h / 4 + 1) as usize); } if self.haze.w == 0 { return None; } let b = self.haze.step(k); Image::create_from_data(self.haze.w as i32, self.haze.h as i32, false, Format::R8, &PackedByteArray::from(b.as_slice())) }
     fn zf(&self, x: f32, y: f32) -> f32 { if let Some(m) = &self.ed { let (cx, cy) = (x as i32, y as i32); let (fx, fy) = (x.fract(), y.fract()); let g = |a, b| m.hv(cx + a, cy + b) as f32; return ((g(0, 0) * (1.0 - fx) + g(1, 0) * fx) * (1.0 - fy) + (g(0, 1) * (1.0 - fx) + g(1, 1) * fx) * fy) / 100.0; } self.land.at(x, y) }
     #[func] fn ground_y(&self, x: f32, z: f32) -> f32 { self.zf(x, z) }
-    #[func] fn hit_ground(&self, o: Vector3, d: Vector3) -> Vector3 { let s = self.size(); if d.y >= -0.01 || s.x == 0 { return NOWHERE; } let mut t = ((o.y - self.land.top.max(if self.ed.is_some() { 96.0 } else { 0.0 }) - 1.0) / -d.y).max(0.0); let end = (o.y + 4.0) / -d.y; let mut lo = t; while t < end { let p = o + d * t; if p.x >= 0.0 && p.z >= 0.0 && p.x < s.x as f32 && p.z < s.y as f32 && p.y <= self.zf(p.x, p.z) { let mut hi = t; for _ in 0..8 { let m = (lo + hi) / 2.0; let q = o + d * m; if q.y <= self.zf(q.x, q.z) { hi = m; } else { lo = m; } } return o + d * hi; } lo = t; t += 0.5; } NOWHERE }
+    #[func] fn hit_ground(&self, o: Vector3, d: Vector3) -> Vector3 { let s = self.size(); if d.y >= -0.01 || s.x == 0 { return NOWHERE; } let mut t = ((o.y - self.land.top.max(if self.ed.is_some() { 96.0 } else { 0.0 }) - 1.0) / -d.y).max(0.0); let end = (o.y + 10.0) / -d.y; let mut lo = t; while t < end { let p = o + d * t; if p.x >= 0.0 && p.z >= 0.0 && p.x < s.x as f32 && p.z < s.y as f32 && p.y <= self.zf(p.x, p.z) { let mut hi = t; for _ in 0..8 { let m = (lo + hi) / 2.0; let q = o + d * m; if q.y <= self.zf(q.x, q.z) { hi = m; } else { lo = m; } } return o + d * hi; } lo = t; t += 0.5; } NOWHERE }
     // ------------------------------------------------------------ sélection et ordres
     /// Objet sous le curseur : {t: unit|building|bridge|ground, id, x, y, z, own, foe}.
     /// `foe` : à portée égale, préfère un ennemi (clic droit).
@@ -320,10 +330,42 @@ impl Core {
     #[func] fn catalog() -> GString { let mut c = std::collections::BTreeMap::<&str, Vec<(usize, &str, &str, u8)>>::new(); for (i, m) in catalog().iter().enumerate() { c.entry(&m.cat).or_default().push((i, &m.fr, &m.en, m.block)); } js(json!({"cats": c, "materials": materials(), "works": (0..12).map(works).collect::<Vec<_>>(), "signs": catalog().iter().enumerate().filter(|m| !m.1.sign.is_empty()).map(|(i, m)| (i + 1, &m.sign)).collect::<Vec<_>>(), "panels": LETTERS, "max": [LEN, FLOORS], "quarters": (0..sim::quarter::QUARTERS.len()).map(|i| (sim::quarter::QUARTERS[i].0, sim::quarter::half(i))).collect::<Vec<_>>()})) }
     #[func] fn ed_name(&mut self, n: GString) { if let Some(m) = &mut self.ed { m.name = n.to_string().chars().take(40).collect(); } }
     #[func] fn ed_refresh(&mut self) { if let Some(m) = &self.ed { let w = World::bare(m.clone()); self.scene.build_all(&w); self.colors = (0..8).collect(); self.dirty = vec![[0, 0, w.w, w.h]]; self.land = Land::of(&w); self.world = Some(Arc::new(Mutex::new(w))); } }
-    /// Pinceaux : 0 élever, 1 creuser, 2 lisser, 3 aplanir, 4 sol (v = type), 5 gomme.
-    #[func] fn ed_brush(&mut self, k: i32, x: f32, z: f32, r: f32, v: f32) { let Some(m) = &mut self.ed else { return }; let (w, h) = (m.w, m.h); let mid = m.hv(x as i32, z as i32) as f32; if k == 5 { sim::edit::unroad(m, x, z, r); let (cx, cz, rr) = (x * 100.0, z * 100.0, r * 100.0); let l = std::mem::take(&mut m.objs); m.objs = l.into_iter().filter(|o| (o.x as f32 - cx).hypot(o.y as f32 - cz) > rr && !under(m, o, cx as i32, cz as i32)).collect(); m.prune(); m.zones.retain(|o| (o.x as f32 - cx).hypot(o.y as f32 - cz) > rr); return; }
-        if k == 4 { for j in (z - r) as i32..=(z + r) as i32 { for i in (x - r) as i32..=(x + r) as i32 { if i < 0 || j < 0 || i >= w || j >= h || (i as f32 + 0.5 - x).hypot(j as f32 + 0.5 - z) > r { continue; } let c = (j * w + i) as usize; let g = v as u8; let was = m.ground[c]; m.ground[c] = g; let lvl = match g { g::DEEP => Some(WATER - 170), g::FORD => Some(WATER - 32), _ if matches!(was, g::DEEP | g::FORD) => Some(20), _ => None }; if let Some(l) = lvl { for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { m.height[((j + b) * (w + 1) + i + a) as usize] = l as i16; } } } } return; }
-        let old = m.height.clone(); for j in ((z - r) as i32).max(0)..=((z + r) as i32 + 1).min(h) { for i in ((x - r) as i32).max(0)..=((x + r) as i32 + 1).min(w) { let q = 1.0 - (i as f32 - x).hypot(j as f32 - z) / r; if q <= 0.0 { continue; } let f = q * q * (3.0 - 2.0 * q); let c = (j * (w + 1) + i) as usize; let o = old[c] as f32; let n = match k { 0 => o + f * v, 1 => o - f * v, 2 => { let mut s = 0.0; for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { s += old[((j + b).clamp(0, h) * (w + 1) + (i + a).clamp(0, w)) as usize] as f32; } o + (s / 4.0 - o) * f } _ => o + (mid - o) * f * 0.5 }; m.height[c] = n.clamp(-400.0, 9600.0) as i16; } } self.dirty.push([0; 4]); }
+    /// Pinceaux : 0 élever, 1 creuser, 2 lisser, 3 aplanir, 4 sol (v = type), 5 gomme, 6 eau.
+    #[func] fn ed_brush(&mut self, k: i32, x: f32, z: f32, r: f32, v: f32) {
+        let Some(m) = &mut self.ed else { return }; let (w, h) = (m.w, m.h); let mid = m.hv(x as i32, z as i32) as f32;
+        if k == 5 { sim::edit::unroad(m, x, z, r); let (cx, cz, rr) = (x * 100.0, z * 100.0, r * 100.0); let l = std::mem::take(&mut m.objs); m.objs = l.into_iter().filter(|o| (o.x as f32 - cx).hypot(o.y as f32 - cz) > rr && !under(m, o, cx as i32, cz as i32)).collect(); m.prune(); m.zones.retain(|o| (o.x as f32 - cx).hypot(o.y as f32 - cz) > rr); return; }
+        if k == 4 {
+            for j in (z - r) as i32..=(z + r) as i32 { for i in (x - r) as i32..=(x + r) as i32 {
+                if i < 0 || j < 0 || i >= w || j >= h || (i as f32 + 0.5 - x).hypot(j as f32 + 0.5 - z) > r { continue; }
+                let c = (j * w + i) as usize; let g = v as u8; let was = m.ground[c]; m.ground[c] = g;
+                let lvl = match g { g::DEEP => Some(WATER - 170), g::FORD => Some(WATER - 32), _ if matches!(was, g::DEEP | g::FORD) => Some(20), _ => None };
+                if let Some(l) = lvl { for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { m.height[((j + b) * (w + 1) + i + a) as usize] = l as i16; } }
+            } }
+            if self.land.z.len() == m.height.len() { self.land.z.copy_from_slice(&m.height); }
+            self.dirty.push([0; 4]); return;
+        }
+        let old = m.height.clone();
+        for j in ((z - r) as i32).max(0)..=((z + r) as i32 + 1).min(h) { for i in ((x - r) as i32).max(0)..=((x + r) as i32 + 1).min(w) {
+            let q = 1.0 - (i as f32 - x).hypot(j as f32 - z) / r; if q <= 0.0 { continue; }
+            let f = q * q * (3.0 - 2.0 * q); let c = (j * (w + 1) + i) as usize; let o = old[c] as f32;
+            let n = match k {
+                0 => o + f * v,
+                1 => o - f * v,
+                2 => { let mut s = 0.0; for (a, b) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { s += old[((j + b).clamp(0, h) * (w + 1) + (i + a).clamp(0, w)) as usize] as f32; } o + (s / 4.0 - o) * f }
+                6 => { let tgt = (WATER - 32) as f32 - 138.0 * (q / 0.65).clamp(0.0, 1.0); if o <= tgt { o } else { (o - f * (v * 8.0).max(160.0)).max(tgt) } }
+                _ => o + (mid - o) * f * 0.5
+            };
+            m.height[c] = n.clamp(-800.0, 9600.0) as i16;
+        } }
+        for j in ((z - r) as i32 - 1).max(0)..=((z + r) as i32 + 1).min(h - 1) { for i in ((x - r) as i32 - 1).max(0)..=((x + r) as i32 + 1).min(w - 1) {
+            let ch = (m.hv(i, j) + m.hv(i + 1, j + 1)) / 2; let c = (j * w + i) as usize;
+            if ch < WATER - 70 { m.ground[c] = g::DEEP; }
+            else if ch < WATER + 5 { m.ground[c] = g::FORD; }
+            else if matches!(m.ground[c], g::DEEP | g::FORD) { m.ground[c] = g::GRASS; }
+        } }
+        if self.land.z.len() == m.height.len() { self.land.z.copy_from_slice(&m.height); }
+        self.dirty.push([0; 4]);
+    }
     /// Pose un objet, voir `sim::edit` ; x, z en mètres, cap en radians.
     #[func] fn ed_add(&mut self, k: i32, x: f32, z: f32, rot: f32, v: i32, w: i32) -> bool { self.ed.as_mut().is_some_and(|m| put(k, x, z, rot, v, w).add(m)) }
     #[func] fn ed_can(&self, k: i32, x: f32, z: f32, rot: f32, v: i32, w: i32) -> bool { self.ed.as_ref().is_some_and(|m| put(k, x, z, rot, v, w).fits(m)) }

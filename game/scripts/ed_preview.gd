@@ -158,7 +158,7 @@ func show_tool(t: Array, o: Dictionary, item_args: Array, skin_rgb := Color.WHIT
 		mode = "soil"
 	elif cat_id == "ROADS":
 		mode = "road"
-	elif cat_id == "RELIEF":
+	elif cat_id == "RELIEF" or (cat_id == "WORKS" and kind == 50):
 		mode = "relief"
 	elif cat_id == "RULES":
 		mode = "rules"
@@ -340,6 +340,28 @@ func _draw_relief(r: Rect2) -> void:
 	var w := r.size.x
 	var h := r.size.y
 	var base_y := h * 0.68
+	if kind == 6:
+		# Bassin d'eau au curseur
+		var water_y := h * 0.50
+		var poly := PackedVector2Array([Vector2(10, h - 10)])
+		var pts := PackedVector2Array()
+		for i in 29:
+			var t := float(i) / 28.0
+			var x := 10.0 + t * (w - 20.0)
+			var g := exp(-pow((t - 0.5) * 3.8, 2.0))
+			var y := h * 0.44 + g * (h * 0.34)
+			pts.append(Vector2(x, y))
+			poly.append(Vector2(x, y))
+		poly.append(Vector2(w - 10, h - 10))
+		draw_rect(Rect2(10, water_y, w - 20, h - 10 - water_y), Color("1f4f6e"), true)
+		draw_colored_polygon(poly, Color("3c4f2b"))
+		draw_polyline(pts, App.GOLD, 2.0, true)
+		var wave := PackedVector2Array()
+		for i in 25:
+			var t := float(i) / 24.0
+			wave.append(Vector2(12.0 + t * (w - 24.0), water_y + sin(t * TAU * 3.0) * 2.0))
+		draw_polyline(wave, Color("7cc4e4"), 2.0, true)
+		return
 	var pts := PackedVector2Array()
 	var poly := PackedVector2Array()
 	poly.append(Vector2(10, h - 10))
@@ -351,18 +373,21 @@ func _draw_relief(r: Rect2) -> void:
 		if kind == 0: y = base_y - g * (h * 0.38)
 		elif kind == 1: y = base_y - 12.0 + g * (h * 0.24)
 		elif kind == 2: y = base_y - 10.0 - sin(t * PI) * 14.0
+		elif kind == 50:
+			var rim := exp(-pow((absf(t - 0.5) - 0.24) * 10.0, 2.0))
+			y = base_y - 14.0 + g * (h * 0.28) - rim * (h * 0.08)
 		else: y = base_y - 18.0
 		pts.append(Vector2(x, y))
 		poly.append(Vector2(x, y))
 	poly.append(Vector2(w - 10, h - 10))
-	draw_colored_polygon(poly, Color("3c4f2b"))
+	draw_colored_polygon(poly, Color("5b4734") if kind == 50 else Color("3c4f2b"))
 	draw_polyline(pts, App.GOLD, 2.5, true)
 	# Flèche directionnelle
 	var cx := w * 0.5
 	if kind == 0:
 		draw_line(Vector2(cx, h * 0.42), Vector2(cx, h * 0.16), App.INK, 2.0)
 		draw_polyline(PackedVector2Array([Vector2(cx - 6, h * 0.24), Vector2(cx, h * 0.16), Vector2(cx + 6, h * 0.24)]), App.INK, 2.0, true)
-	elif kind == 1:
+	elif kind == 1 or kind == 50:
 		draw_line(Vector2(cx, h * 0.20), Vector2(cx, h * 0.48), App.INK, 2.0)
 		draw_polyline(PackedVector2Array([Vector2(cx - 6, h * 0.40), Vector2(cx, h * 0.48), Vector2(cx + 6, h * 0.40)]), App.INK, 2.0, true)
 

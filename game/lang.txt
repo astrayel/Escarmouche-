@@ -733,4 +733,6 @@ UC_SAVED|Unité enregistrée et chargée : %s|Unit saved and loaded: %s
 UC_IMPORTED|Unité importée : %s|Unit imported: %s
 UC_DELETED|Unité supprimée|Unit deleted
 UC_FOLDER|Ouvrir units/|Open units/
+ED_WATER|Eau|Water
+ED_fort|Châteaux & forts|Castles & forts
 

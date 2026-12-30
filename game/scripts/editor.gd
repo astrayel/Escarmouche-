@@ -6,7 +6,7 @@ const BASILICA := 7  # rang du monument, voir plan::kind
 const SQUARE := PI / 2  # ponts et quartiers suivent la trame ; le reste tourne au degré
 const LINES := [10, 11, 12, 14]  # se posent en ligne, au glisser
 const PILES := [11, 12, 14]  # s'empilent, voir map::o::tall
-const T := {"ROADS": [["TAR", 0], ["SETT", 1], ["MACADAM", 2]], "RELIEF": [["RAISE", 0], ["LOWER", 1], ["SMOOTH", 2], ["FLAT", 3]], "NATURE": [["TREE0", 0], ["TREE1", 1], ["TREE2", 2], ["TREE3", 3], ["TREE4", 4], ["TREE5", 51], ["TREE6", 52], ["TREE7", 53], ["TREE8", 54], ["TREE9", 55], ["BOULDER", 16], ["HAY", 15]], "BUILDINGS": [["HOUSE", 20], ["NAVE", 21], ["TOWER", 22], ["FACTORY", 23], ["BUNKER", 24], ["STACK", 25], ["WATERTOWER", 26], ["MILL", 27], ["BASILICA", 29]], "TOWN": [["maison", 200], ["ouvrier", 201], ["immeuble", 202], ["commerce", 203], ["ecole", 204], ["public", 205], ["industrie", 206], ["fonderie", 207], ["scierie", 208], ["ferme", 209], ["quarters", 120]], "FACADES": [["FACADE", 130]], "WORKS": [["BRIDGE", 40], ["WALL", 12], ["WIRE", 10], ["SANDBAG", 11], ["HEDGEHOG", 13], ["FENCE", 14], ["LAMP", 17], ["CART", 18], ["FUEL", 19], ["LOGS", 5], ["PLANKS", 6], ["COAL", 7], ["CASTINGS", 8], ["STALL", 9], ["WHEEL0", 31], ["WHEEL1", 32], ["WHEEL2", 33], ["CRATER", 50]], "PORT": [["QUAY", 60], ["PIER", 61], ["CRANE", 62], ["BOLLARD", 63], ["CARGO", 64], ["BARGE", 65], ["BUOY", 66], ["LIGHTHOUSE", 67]], "RULES": [["ZONE0", 100], ["ZONE1", 101], ["ZONE2", 102], ["START", 110]]}
+const T := {"ROADS": [["TAR", 0], ["SETT", 1], ["MACADAM", 2]], "RELIEF": [["RAISE", 0], ["LOWER", 1], ["SMOOTH", 2], ["FLAT", 3], ["WATER", 6]], "NATURE": [["TREE0", 0], ["TREE1", 1], ["TREE2", 2], ["TREE3", 3], ["TREE4", 4], ["TREE5", 51], ["TREE6", 52], ["TREE7", 53], ["TREE8", 54], ["TREE9", 55], ["BOULDER", 16], ["HAY", 15]], "BUILDINGS": [["HOUSE", 20], ["NAVE", 21], ["TOWER", 22], ["FACTORY", 23], ["BUNKER", 24], ["STACK", 25], ["WATERTOWER", 26], ["MILL", 27], ["BASILICA", 29]], "TOWN": [["maison", 200], ["ouvrier", 201], ["immeuble", 202], ["commerce", 203], ["ecole", 204], ["public", 205], ["industrie", 206], ["fonderie", 207], ["scierie", 208], ["ferme", 209], ["fort", 210], ["quarters", 120]], "FACADES": [["FACADE", 130]], "WORKS": [["BRIDGE", 40], ["WALL", 12], ["WIRE", 10], ["SANDBAG", 11], ["HEDGEHOG", 13], ["FENCE", 14], ["LAMP", 17], ["CART", 18], ["FUEL", 19], ["LOGS", 5], ["PLANKS", 6], ["COAL", 7], ["CASTINGS", 8], ["STALL", 9], ["WHEEL0", 31], ["WHEEL1", 32], ["WHEEL2", 33], ["CRATER", 50]], "PORT": [["QUAY", 60], ["PIER", 61], ["CRANE", 62], ["BOLLARD", 63], ["CARGO", 64], ["BARGE", 65], ["BUOY", 66], ["LIGHTHOUSE", 67]], "RULES": [["ZONE0", 100], ["ZONE1", 101], ["ZONE2", 102], ["START", 110]]}
 const TABS := [["TERRAIN", ["RELIEF", "SOIL"], "ed_terrain"], ["ROADS", ["ROADS"], "ed_roads"], ["NATURE", ["NATURE"], "ed_nature"], ["BUILD", ["BUILDINGS", "FACADES"], "ed_build"], ["TOWN", ["TOWN"], "ed_town"], ["WORKS", ["WORKS"], "ed_works"], ["PORT", ["PORT"], "ed_port"], ["RULES", ["RULES"], "ed_rules"]]
 var cat: Dictionary = JSON.parse_string(ClassDB.class_call_static("Core", "catalog"))  ## modèles par catégorie, noms des quartiers
 const EdPreview := preload("res://scripts/ed_preview.gd")
@@ -127,7 +127,7 @@ func _props() -> void:
 	var grid := GridContainer.new(); grid.columns = 2; grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 14); grid.add_theme_constant_override("v_separation", 5)
 	props.add_child(grid)
-	if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"]:
+	if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] or (tool[0] == "WORKS" and tool[1] == 50):
 		grid.add_child(_slider(1.5, 30., .5, radius, func(x): radius = x, tr("ED_RADIUS") + " %d m"))
 	if tool[0] == "RELIEF":
 		grid.add_child(_slider(2., 160., 2., force, func(x): force = x, tr("ED_FORCE") + " %d"))
@@ -201,6 +201,7 @@ func _preview_item() -> Array:
 	elif k == 120: v = opt.pick; u = seed_
 	elif k == 29: v = BASILICA
 	elif k == 40: v = opt.spans
+	elif k == 50: v = clampi(roundi((radius - 1.5) * 10.), 1, 255)
 	elif k in PILES: v = 0; u = opt.rows - 1
 	elif _plain(): v = opt.len & 15 | opt.len >> 4 << 7 | mini(opt.floors, 7) << 4 | (opt.floors << 8 if opt.floors > 7 else 0) | ((opt.dep << 16) if tool[1] != 22 else 0) | ((1 << 20) if tool[1] == 21 and opt.steeple else 0)
 	if _shape() >= 0: u |= opt.skin + 1 << 8 | opt.roof + 1 << 16 | opt.flue + 1 << 24
@@ -214,7 +215,7 @@ func _refresh_preview() -> void:
 		title = tr("QRT_" + m[0]) if tool[1] == 120 else str(m[2 if App.opt.lang == "en" else 1])
 	prev_title.text = title
 	var parts := []
-	if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"]: parts.append("%s %d m" % [tr("ED_RADIUS"), roundi(radius)])
+	if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] or (tool[0] == "WORKS" and tool[1] == 50): parts.append("%s %d m" % [tr("ED_RADIUS"), roundi(radius)])
 	if tool[0] == "RELIEF": parts.append("%s %d" % [tr("ED_FORCE"), roundi(force)])
 	elif tool[0] == "NATURE": parts.append("%d%%" % roundi(opt.dens * 100.))
 	elif tool[0] == "ROADS":
@@ -237,6 +238,7 @@ func _item(g: Vector3, a: float) -> Array:
 	elif k == 120: v = opt.pick; u = seed_
 	elif k == 29: v = BASILICA
 	elif k == 40: v = opt.spans
+	elif k == 50: v = clampi(roundi((radius - 1.5) * 10.), 1, 255)
 	elif k in PILES: v = 0; u = opt.rows - 1
 	elif _plain(): v = opt.len & 15 | opt.len >> 4 << 7 | mini(opt.floors, 7) << 4 | (opt.floors << 8 if opt.floors > 7 else 0) | ((opt.dep << 16) if tool[1] != 22 else 0) | ((1 << 20) if tool[1] == 21 and opt.steeple else 0)
 	if _shape() >= 0: u |= opt.skin + 1 << 8 | opt.roof + 1 << 16 | opt.flue + 1 << 24  # voir Put::add
@@ -325,7 +327,7 @@ func _process(dt: float) -> void:
 	core.events(); w.frame(dt, [])
 ## Montre l'objet à poser sous le curseur, sauf sur celui qui vient d'être posé.
 func _ghost(g: Vector3) -> void:
-	var r: float = radius if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] else opt.wide / 2. if tool[0] == "ROADS" else 3.; brush.visible = g.y > -100. and tool[0] != "FACADES"; brush.position = g + Vector3.UP * .2; brush.scale = Vector3(r, 1, r)
+	var r: float = radius if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] or (tool[0] == "WORKS" and tool[1] == 50) else opt.wide / 2. if tool[0] == "ROADS" else 3.; brush.visible = g.y > -100. and tool[0] != "FACADES"; brush.position = Vector3(g.x, maxf(g.y, -1.05) + .2, g.z); brush.scale = Vector3(r, 1, r)
 	ghost.visible = brush.visible and _placing() and g.distance_to(laid) > 1.5 and get_viewport().gui_get_hovered_control() == null; if not ghost.visible: return
 	laid = Vector3.INF; var i := _item(g, rot); ghost.pick(i[0], i[4], i[5]); brush.visible = false; g = Vector3(i[1], 0, i[2]); var p := Ghost.snap(g, i[3] if i[0] < 29 else 0.) if (i[0] in range(20, 29) or i[0] == 40 or i[0] == 29) or i[0] == 120 else g
 	var gy := -1.1 if i[0] in [31, 32, 33, 60, 61, 65, 66] else maxf(core.ground_y(p.x, p.z) + lift, 0.15 if i[0] in [62, 63, 64, 67] else -100.)
@@ -333,12 +335,12 @@ func _ghost(g: Vector3) -> void:
 func _paint(g: Vector3) -> void:
 	if g.y < -100.: return
 	match tool[0]:
-		"RELIEF": core.ed_brush(tool[1], g.x, g.z, radius, force)
+		"RELIEF": core.ed_brush(tool[1], g.x, g.z, radius, force); w.refresh_ground()
 		"SOIL": core.ed_brush(4, g.x, g.z, radius, tool[1]); w.refresh_ground()
 		"ROADS": if way and _spot(g).distance_to(way[-1]) > 10.: way.append(_spot(g))  # tracé à main levée
 		"ERASE":
-			var p := Vector2(g.x, g.z); var road: bool = core.ed_road_snap(p, radius) != p; core.ed_brush(5, g.x, g.z, radius, 0.); _refresh(); _marks()
-			if road: w.refresh_ground(); w.roads()
+			var p := Vector2(g.x, g.z); var road: bool = core.ed_road_snap(p, radius) != p; core.ed_brush(5, g.x, g.z, radius, 0.); _refresh(); w.refresh_ground(); _marks()
+			if road: w.roads()
 		"NATURE":
 			for i in maxi(1, int(radius * radius * .02 * opt.dens * 3)): var a := randf() * TAU; var r := sqrt(randf()) * radius; core.ed_add(tool[1], g.x + cos(a) * r, g.z + sin(a) * r, randf() * TAU, 0, 0)
 			_refresh()
@@ -348,7 +350,9 @@ func _paint(g: Vector3) -> void:
 				var d := Vector3(g.x - last.x, 0, g.z - last.z); if tool[1] not in LINES or d.length() < 2.: return
 				a = atan2(d.x, d.z); l = range(1, int(d.length() / 2.) + 1).map(func(i): return last + d.normalized() * i * 2.)
 				if first: core.ed_open(undo[-1]); l.push_front(last)
-			first = last == Vector3.INF; last = l[-1]; laid = g; _place(l.map(func(p): return core.callv("ed_add", _item(p, a))).all(func(ok): return ok)); seed_ = randi() & 255; if tool[1] in [29, 120]: w.refresh_ground(); w.roads()  # sol pavé, rues
+			first = last == Vector3.INF; last = l[-1]; laid = g; _place(l.map(func(p): return core.callv("ed_add", _item(p, a))).all(func(ok): return ok)); seed_ = randi() & 255
+			if tool[1] in [29, 50, 120]: w.refresh_ground()
+			if tool[1] in [29, 120]: w.roads()  # sol pavé, rues
 func _place(ok: bool) -> void: note.modulate = Color("ffb08a"); note.text = "" if ok else tr("ED_BAD"); core.ed_refresh(); w.refresh_signs(); _marks()
 ## Reconstruit la scène. Pendant un tracé, espace les reconstructions selon leur durée, sensible sur une grande carte.
 func _refresh() -> void:

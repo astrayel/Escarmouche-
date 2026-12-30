@@ -3,8 +3,8 @@ extends Node
 ## Menu principal, escarmouche, salon LAN, sauvegardes, replays ; une bataille d'IA tourne en fond.
 var main: Node; var core: Object; var msg := ""; var bg: Object = ClassDB.instantiate("Core"); var w: World3; var ui := Control.new(); var page: Control; var on_lobby := Callable(); var t_find := 0.; var find_list: VBoxContainer; var chat_log: RichTextLabel; var maps := []; var bg_ok := false; var sig := ""; var hold_name := ""; var rnd := 2
 ## Réglages du générateur : [clé, min, max, pas, libellés éventuels].
-const CITY := 19  # rang de « Ville », après 0 à 18 quartiers
-var GEN := [["biome", 0, 2, 1, ["BIOME_0", "BIOME_1", "BIOME_2"]], ["rivers", 0, 6, 1], ["hills", 0, 3, .05], ["mountains", 0, 3, .05], ["forest", 0, 3, .05], ["villages", 1, 27, 1], ["industry", 0, 12, 1], ["towns", 0, CITY, 1, range(CITY).map(func(i): return str(i)) + ["GEN_CITY"]], ["ruins", 0, 3, .05], ["trenches", 0, 3, 1]]
+const CITY := 37  # rang de « Ville », après 0 à 36 quartiers
+var GEN := [["biome", 0, 2, 1, ["BIOME_0", "BIOME_1", "BIOME_2"]], ["rivers", 0, 8, 1], ["hills", 0, 6, .1], ["mountains", 0, 6, .1], ["forest", 0, 6, .1], ["villages", 0, 50, 1], ["industry", 0, 24, 1], ["towns", 0, CITY, 1, range(CITY).map(func(i): return str(i)) + ["GEN_CITY"]], ["ruins", 0, 6, .1], ["trenches", 0, 8, 1]]
 func _init(m: Node, s: String) -> void: main = m; core = m.core; msg = s
 func _ready() -> void:
 	var cl := CanvasLayer.new(); add_child(cl); ui.theme = App.theme; ui.set_anchors_preset(Control.PRESET_FULL_RECT); cl.add_child(ui); Snd.quiet(); Snd.music("menu"); maps = App.files("res://maps", ".rtsmap"); _again(); home()
