@@ -29,7 +29,7 @@ func _ready() -> void:
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if headless: get_window().size = Vector2i(1280, 720); App.opt.edge = false  # le curseur y reste en (0, 0)
 	await wait(1)
-	for p in ["menus", "lecons", "armee", "replay", "recrues", "recents", "base", "editeur", "routes", "facades", "degre", "boutons", "lieu", "maj"]:
+	for p in ["menus", "lecons", "perso", "armee", "replay", "recrues", "recents", "base", "editeur", "routes", "facades", "degre", "boutons", "lieu", "maj"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
 	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
 func menus() -> void:
@@ -62,6 +62,13 @@ func pose(g: Game) -> void:
 	ok(p != Vector2.INF, "soldat sous le curseur"); g.mode = ""; click(p); g._left(_btn(p, true)); u = g.take; a = g.core.centroid(u); var from := g.ground(p); var z := Vector3(g.hud.zone[0], 0, g.hud.zone[1]); var to := from + (z - from).normalized() * 9. if from.distance_to(z) > 9. else from + Vector3(9, 0, 0)
 	g._carry(.2, at(g, to)); ok(g.grab, "escouade saisie : %d" % u.size()); g._zoom(_btn(p, true, MOUSE_BUTTON_WHEEL_UP)); g._left(_btn(at(g, to), false)); var done_ := await until(func(): var d: Vector3 = g.core.centroid(u) - a - to + from; return Vector2(d.x, d.z).length() < 4., 10.); ok(done_ and not g.grab, "pose libre : déplacée de %.1f m" % g.core.centroid(u).distance_to(a))
 func _btn(p: Vector2, down: bool, b := MOUSE_BUTTON_LEFT) -> InputEventMouseButton: var e := InputEventMouseButton.new(); e.button_index = b; e.pressed = down; e.position = p; return e
+## Unité personnalisée à texture retouchée : chargée depuis son dossier, dessinée en bataille, puis retirée.
+func perso() -> void:
+	var d := Rules.units_dir(); var was := Rules.refresh(); Image.create(64, 64, false, Image.FORMAT_RGBA8).save_png(d.path_join("essai.png")); var f := FileAccess.open(d.path_join("essai.json"), FileAccess.WRITE); f.store_string(JSON.stringify({"id": "essai", "appearance": {"costume": "rifle", "helmet": "adrian", "custom_texture": "essai.png"}})); f.close()
+	ok(Rules.refresh() == was + 1 and Rules.units[-1].custom, "unité personnalisée chargée"); ok("custom_essai" in Assets.names() and Assets.mesh("custom_essai")[0].size() == 4, "modèle à quatre niveaux de détail")
+	var g := await begin(0, 1); ok(g.w.find_children("custom_essai_*", "MultiMeshInstance3D", true, false).size() == 4, "lots de bataille créés"); main.menu(); await wait(2)
+	for x in ["essai.json", "essai.png"]: DirAccess.remove_absolute(d.path_join(x))
+	ok(Rules.refresh() == was, "unité retirée"); done = true
 func armee() -> void:
 	var g := await begin(0, 1); await shot("depart"); var all: PackedInt64Array = g.core.gather(Game.ANY, 2, 0); ok(all.size() > 100, "armée : %d unités" % all.size()); g._set_sel(PackedInt64Array([all[0]]), false); var one := g.sel.size(); g._set_sel(g.core.squad_of(g.sel), false); ok(g.sel.size() > one, "escouade complétée : %d" % g.sel.size())
 	await solo(g); all = g.core.gather(Game.ANY, 2, 0); troupes(g, all)

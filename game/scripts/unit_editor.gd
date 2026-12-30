@@ -704,9 +704,8 @@ func _build_rigged_export_scene(data: Dictionary, mname: String) -> Node3D:
 	var table := Assets.bones(rig_name).get_image(); var inf: Dictionary = Assets.info[rig_name]; var nb := int(inf.bones); var par: Array = inf.rig.parents
 	var skel := Skeleton3D.new(); skel.name = "Armature"; place.call(skel); var skin := Skin.new(); var rest: Array[Transform3D] = []
 	for b in nb:
-		var r: Array = inf.rig.rest[b]; rest.append(Transform3D(Vector3(r[0], r[4], r[8]), Vector3(r[1], r[5], r[9]), Vector3(r[2], r[6], r[10]), Vector3(r[3], r[7], r[11]))); skel.add_bone(inf.rig.names[b]); skin.add_bind(b, rest[b].affine_inverse())
-	var local := func(g: Array, b: int) -> Transform3D: return g[b] if par[b] < 0 else g[int(par[b])].affine_inverse() * g[b]
-	for b in nb: skel.set_bone_parent(b, int(par[b])); skel.set_bone_rest(b, local.call(rest, b)); skel.set_bone_pose(b, local.call(rest, b))
+		rest.append(Assets.rest(inf, b)); skel.add_bone(inf.rig.names[b]); skin.add_bind(b, rest[b].affine_inverse())
+	for b in nb: skel.set_bone_parent(b, int(par[b])); skel.set_bone_rest(b, Assets.local(rest, par, b)); skel.set_bone_pose(b, Assets.local(rest, par, b))
 	skel.add_child(mi); mi.owner = root_3d; mi.skin = skin; mi.skeleton = NodePath("..")
 
 	var ap := AnimationPlayer.new(); ap.name = "AnimationPlayer"; root_3d.add_child(ap); ap.owner = root_3d; var lib := AnimationLibrary.new()
@@ -721,7 +720,7 @@ func _build_rigged_export_scene(data: Dictionary, mname: String) -> Node3D:
 			if sized: tr.append(anim.add_track(Animation.TYPE_SCALE_3D))
 			for t in tr: anim.track_set_path(t, path)
 			for k in poses.size():
-				var x: Transform3D = local.call(poses[k], b); var at := k / fps; anim.position_track_insert_key(tr[0], at, x.origin); anim.rotation_track_insert_key(tr[1], at, x.basis.orthonormalized().get_rotation_quaternion())
+				var x: Transform3D = Assets.local(poses[k], par, b); var at := k / fps; anim.position_track_insert_key(tr[0], at, x.origin); anim.rotation_track_insert_key(tr[1], at, x.basis.orthonormalized().get_rotation_quaternion())
 				if sized: anim.scale_track_insert_key(tr[2], at, x.basis.get_scale())
 		lib.add_animation(_anim_name(a), anim)
 	ap.add_animation_library("", lib)
@@ -729,15 +728,11 @@ func _build_rigged_export_scene(data: Dictionary, mname: String) -> Node3D:
 
 static func _anim_name(a: Array) -> String: return str(a[0]).replace(" ", "_").replace("é", "e").replace("è", "e")
 
-## Couleur teintée, normales tangentes et rugosité : les textures du jeu (masque d'équipe, normales objet) ne se lisent pas telles quelles dans Blender.
+## Couleur avec le masque d'équipe en alpha, comme le jeu la relit ; normales tangentes et rugosité pour les logiciels 3D.
 func _export_textures(mat: StandardMaterial3D, arr: Array, mname: String) -> void:
-	var nrm: Image = load(Assets.DIR + mname + "_n.png").get_image().duplicate(); if nrm.is_compressed(): nrm.decompress()
-	nrm.clear_mipmaps(); nrm.convert(Image.FORMAT_RGBA8); var col := tex_work_img if tex_work_img != null else load(Assets.DIR + mname + "_a.png").get_image().duplicate() as Image
-	if col.is_compressed(): col.decompress()
-	col.clear_mipmaps(); col.convert(Image.FORMAT_RGBA8)
-	var maps: Array = ClassDB.class_call_static("Core", "export_maps", arr[Mesh.ARRAY_NORMAL], arr[Mesh.ARRAY_TANGENT], arr[Mesh.ARRAY_TEX_UV], arr[Mesh.ARRAY_INDEX], col.get_data(), col.get_width(), nrm.get_data(), nrm.get_width(), _tint_color())
-	var tex := func(i: int, side: int) -> ImageTexture: return ImageTexture.create_from_image(Image.create_from_data(side, side, false, Image.FORMAT_RGBA8, maps[i]))
-	mat.albedo_texture = tex.call(0, col.get_width()); mat.normal_enabled = true; mat.normal_texture = tex.call(1, nrm.get_width()); mat.roughness = 1.; mat.roughness_texture = tex.call(2, nrm.get_width()); mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	var nrm := Assets.image(load(Assets.DIR + mname + "_n.png")); var side := nrm.get_width(); mat.albedo_texture = ImageTexture.create_from_image(tex_work_img) if tex_work_img != null else load(Assets.DIR + mname + "_a.png")
+	var maps: Array = ClassDB.class_call_static("Core", "convert_normals", arr[Mesh.ARRAY_NORMAL], arr[Mesh.ARRAY_TANGENT], arr[Mesh.ARRAY_TEX_UV], arr[Mesh.ARRAY_INDEX], nrm.get_data(), PackedByteArray(), side); var tex := func(i: int) -> ImageTexture: return ImageTexture.create_from_image(Image.create_from_data(side, side, false, Image.FORMAT_RGBA8, maps[i]))
+	mat.normal_enabled = true; mat.normal_texture = tex.call(0); mat.roughness = 1.; mat.roughness_texture = tex.call(1); mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 
 ## Couleur d'équipe de l'aperçu, mêlée à la teinte choisie.
 func _tint_color() -> Color:
@@ -778,7 +773,8 @@ func _import_glb_dialog() -> void:
 				var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(jpath))
 				if parsed is Dictionary and parsed.has("id"):
 					cur = parsed; cur.appearance.custom_mesh = custom_mesh_file; _sync_form()
-			note.modulate = Color("86efac"); note.text = "Modèle 3D importé : %s" % p.get_file()
+			var fits := not Assets.bake_glb_to_game_mesh(p, _current_model_name()).is_empty()
+			note.modulate = Color("86efac" if fits else "ff8a5a"); note.text = ("Modèle 3D importé : %s" if fits else "%s : squelette différent de celui du jeu, la bataille gardera le modèle d'origine. Repartir d'un nouvel export.") % p.get_file()
 		else:
 			note.modulate = Color("ff8a5a"); note.text = "Impossible de lire ce fichier 3D glTF/GLB"
 		fd.queue_free()
@@ -866,6 +862,8 @@ func _update_preview_mesh() -> void:
 		mat.roughness = float(controls.roughness.value); mat.metallic = float(controls.metallic.value)
 		if tex_work_img != null: mat.albedo_texture = ImageTexture.create_from_image(tex_work_img)
 		if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
+		var dyed: ImageTexture = null
+		if tex_work_img != null: dyed = ImageTexture.create_from_image(Image.create_from_data(tex_work_img.get_width(), tex_work_img.get_height(), false, Image.FORMAT_RGBA8, ClassDB.class_call_static("Core", "dyed", Assets.masked(tex_work_img.duplicate()).get_data(), tex_work_img.get_width(), _tint_color())))
 		for i in n:
 			var inst: Node3D = null
 			if custom_glb_path != "" and FileAccess.file_exists(custom_glb_path):
@@ -873,7 +871,8 @@ func _update_preview_mesh() -> void:
 				if doc.append_from_file(custom_glb_path, st) == OK:
 					inst = doc.generate_scene(st) as Node3D
 			if inst != null:
-				inst.transform = Transform3D(rot_b, calc_pos.call(i)); custom_root.add_child(inst)
+				inst.transform = Transform3D(rot_b, calc_pos.call(i)); custom_root.add_child(inst); var shown := _find_first_mesh_node(inst); var own := shown.get_active_material(0) as BaseMaterial3D
+				if dyed and own: own = own.duplicate(); own.albedo_texture = dyed; shown.set_surface_override_material(0, own)
 				var ap := _find_anim_player(inst)
 				if ap != null:
 					custom_anim_players.append(ap)
@@ -1229,7 +1228,7 @@ func _save_cur() -> void:
 	Icons.tex.clear(); Icons.gray.clear()
 	var main := get_tree().root.get_node_or_null("Main")
 	if main and main.has_method("reload_units"): main.reload_units()
-	else: Rules.reload()
+	else: Rules.refresh()
 	_refresh_list()
 	note.modulate = Color("86efac"); note.text = tr("UC_SAVED") % str(data.id)
 
@@ -1238,7 +1237,7 @@ func _delete_cur() -> void:
 	if id == "": return
 	var path := Rules.units_dir().path_join(id + ".json")
 	if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
-	Rules.reload(); _reset_cur(); _refresh_list(); _sync_form()
+	Rules.refresh(); _reset_cur(); _refresh_list(); _sync_form()
 	note.modulate = App.DIM; note.text = tr("UC_DELETED")
 
 func _import_dialog() -> void:
@@ -1249,7 +1248,7 @@ func _import_dialog() -> void:
 		if parsed is Dictionary and parsed.has("id"):
 			var dst := Rules.units_dir().path_join(App.clean(str(parsed.id)) + ".json")
 			var f := FileAccess.open(dst, FileAccess.WRITE); if f: f.store_string(raw); f.close()
-			cur = parsed; Rules.reload(); _refresh_list(); _sync_form()
+			cur = parsed; Rules.refresh(); _refresh_list(); _sync_form()
 			note.modulate = Color("86efac"); note.text = tr("UC_IMPORTED") % str(parsed.id)
 		else:
 			note.modulate = Color("ff8a5a"); note.text = tr("UC_ERR")

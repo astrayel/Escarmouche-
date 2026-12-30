@@ -4,14 +4,14 @@ var core: Object = ClassDB.instantiate("Core")
 var screen: Node
 var maj := Maj.new()
 func _ready() -> void:
-	randomize(); await get_tree().process_frame; Rules.reload(); await Icons.make(self)
+	randomize(); await get_tree().process_frame; Rules.refresh(); await Icons.make(self)
 	if "--unit-studio" in OS.get_cmdline_user_args() or "--unit-studio" in OS.get_cmdline_args():
 		var w := get_window(); w.title = "Escarmouche — Studio d'Unités 3D"
 		if DisplayServer.get_name() != "headless": w.mode = Window.MODE_WINDOWED; w.size = Vector2i(1440, 860); w.min_size = Vector2i(1180, 700)
 		swap(UnitEditor.new(true)); return
 	if Bench.wanted(): add_child(Bench.new(self)); return
 	menu(); add_child(maj)
-func reload_units() -> void: Rules.reload(); await Icons.make(self)
+func reload_units() -> void: Rules.refresh(); await Icons.make(self)
 func swap(n: Node) -> void:
 	if screen: remove_child(screen); screen.queue_free()
 	screen = n; add_child(n)
