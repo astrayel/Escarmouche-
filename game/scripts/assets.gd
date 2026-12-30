@@ -24,6 +24,11 @@ static func drop_custom_cache(cname: String) -> void:
 	meshes.erase(cname); custom_meta.erase(cname); tables.erase(cname)
 	for k in mats.keys().filter(func(x): return str(x).begins_with(cname + ":")): mats.erase(k)
 
+## Vide le cache mémoire d'un modèle du jeu (utilisé par les outils sans interface).
+static func drop_model_cache(mname: String) -> void:
+	meshes.erase(mname); tables.erase(mname + ".propre")
+	for k in mats.keys().filter(func(x): return str(x).begins_with(mname + ":")): mats.erase(k)
+
 static func _find_unit_file(fname: String) -> String:
 	if fname == "": return ""
 	for d in Rules.unit_dirs():
@@ -48,34 +53,47 @@ static func image(t: Texture2D) -> Image:
 	if i.is_compressed(): i.decompress()
 	i.clear_mipmaps(); i.convert(Image.FORMAT_RGBA8); return i
 
+## Lit un PNG du projet sans passer par l'import compressé quand le fichier est sur disque.
+static func raw_png(res_path: String) -> Image:
+	var gp := ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(gp):
+		var i := Image.load_from_file(gp)
+		if i != null:
+			i.clear_mipmaps(); i.convert(Image.FORMAT_RGBA8); return i
+	return image(load(res_path))
+
 static func mipped(i: Image) -> ImageTexture: i.generate_mipmaps(); return ImageTexture.create_from_image(i)
 
 ## Convertit un .glb / .gltf au format du jeu : {mesh, rigid, albedo, normal, table}, vide si le fichier est illisible ou si son squelette n'est pas celui du modèle `like`. Sans squelette, le modèle reste rigide.
 static func bake_glb_to_game_mesh(path: String, like: String) -> Dictionary:
 	var doc := GLTFDocument.new(); var st := GLTFState.new()
 	if doc.append_from_file(path, st) != OK: return {}
-	var sc := doc.generate_scene(st, 120.); if sc == null: return {}
-	var o := _bake(sc, str(rig(like)[0])); sc.free(); return o
+	var sc := doc.generate_scene(st, 30.); if sc == null: return {}
+	var r := rig(like); var o := _bake(sc, str(r[0]) if r else "", st); sc.free(); return o
 
-static func _bake(sc: Node, rname: String) -> Dictionary:
+static func _bake(sc: Node, rname: String, st: GLTFState = null) -> Dictionary:
 	var found: MeshInstance3D = null
 	for m: MeshInstance3D in sc.find_children("*", "MeshInstance3D", true, false):
 		if found == null or (m.skin != null and found.skin == null) or ((m.skin == null) == (found.skin == null) and m.mesh.get_faces().size() > found.mesh.get_faces().size()): found = m
 	if found == null: return {}
-	bones(rname); var inf: Dictionary = info[rname]; var names: Array = inf.rig.names; var skel := found.get_node_or_null(found.skeleton) as Skeleton3D; var map := []
-	for i in (found.skin.get_bind_count() if found.skin else 0):  # Blender réordonne les os : seul le nom compte, et la pose de repos doit être celle du jeu
-		var bn := str(found.skin.get_bind_name(i)); if bn == "" and skel: bn = skel.get_bone_name(found.skin.get_bind_bone(i))
-		var b := names.find(bn); if b < 0 or found.skin.get_bind_pose(i).affine_inverse().origin.distance_to(rest(inf, b).origin) > .02: return {}
-		map.append(b)
+	var map := []
+	if rname != "":
+		bones(rname); var inf: Dictionary = info[rname]
+		if inf.has("rig"):
+			var names: Array = inf.rig.names; var skel := found.get_node_or_null(found.skeleton) as Skeleton3D
+			for i in (found.skin.get_bind_count() if found.skin else 0):  # Blender réordonne les os : seul le nom compte, et la pose de repos doit être celle du jeu
+				var bn := str(found.skin.get_bind_name(i)); if bn == "" and skel: bn = skel.get_bone_name(found.skin.get_bind_bone(i))
+				var b := names.find(bn); if b < 0 or found.skin.get_bind_pose(i).affine_inverse().origin.distance_to(rest(inf, b).origin) > .02: return {}
+				map.append(b)
 	var tool := SurfaceTool.new(); tool.create_from(found.mesh, 0); tool.index(); tool.generate_tangents(); var src := tool.commit_to_arrays(); var nv: int = src[Mesh.ARRAY_VERTEX].size(); var a := []; a.resize(Mesh.ARRAY_MAX)
 	for k in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_INDEX]: a[k] = src[k]
-	var c0 := PackedByteArray(); c0.resize(nv * 4); var c1 := c0.duplicate(); var bi := PackedInt32Array(src[Mesh.ARRAY_BONES] if map else []); var bw := PackedFloat32Array(src[Mesh.ARRAY_WEIGHTS] if map else []); var per := bi.size() / nv
+	var c0 := PackedByteArray(); c0.resize(nv * 4); var c1 := c0.duplicate(); var bi := PackedInt32Array(src[Mesh.ARRAY_BONES] if map else []); var bw := PackedFloat32Array(src[Mesh.ARRAY_WEIGHTS] if map else []); var per := bi.size() / nv if nv > 0 else 0
 	for i in (nv if map else 0):  # le nuanceur mélange deux os : les deux plus lourds, ramenés à une somme de 1
 		var p := -1; var q := -1
 		for k in range(i * per, (i + 1) * per):
 			if p < 0 or bw[k] > bw[p]: q = p; p = k
 			elif q < 0 or bw[k] > bw[q]: q = k
-		c0[i * 4] = map[bi[p]]; c0[i * 4 + 1] = map[bi[q]]; c0[i * 4 + 2] = roundi(255. * bw[p] / maxf(bw[p] + bw[q], .001))
+		c0[i * 4] = map[bi[p]]; c0[i * 4 + 1] = map[bi[q]]; c0[i * 4 + 2] = roundi(255. * bw[p] / maxf(bw[p] + bw[q], .001)); c0[i * 4 + 3] = 255
 	a[Mesh.ARRAY_CUSTOM0] = c0; a[Mesh.ARRAY_CUSTOM1] = c1; var out := ArrayMesh.new(); out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, FMT); var o := {"mesh": out, "rigid": map.is_empty()}
 	var mat := found.get_active_material(0) as BaseMaterial3D
 	if mat:
@@ -86,8 +104,12 @@ static func _bake(sc: Node, rname: String) -> Dictionary:
 		if nrm == null: nrm = Image.create(side, side, false, Image.FORMAT_RGBA8); nrm.fill(Color(.5, .5, 1))
 		if rgh == null: rgh = Image.create(side, side, false, Image.FORMAT_RGBA8); rgh.fill(Color(1, mat.roughness, 0))
 		nrm.resize(side, side); rgh.resize(side, side); o.normal = mipped(Image.create_from_data(side, side, false, Image.FORMAT_RGBA8, ClassDB.class_call_static("Core", "convert_normals", src[Mesh.ARRAY_NORMAL], src[Mesh.ARRAY_TANGENT], src[Mesh.ARRAY_TEX_UV], src[Mesh.ARRAY_INDEX], nrm.get_data(), rgh.get_data(), side)[0]))
-	var ap := sc.find_children("*", "AnimationPlayer", true, false)
-	if ap and map: o.table = _table(ap[0], rname)
+	if st != null and map:
+		var tres := read_gltf_table(st, rname)
+		if tres.matched > 0: o.table = tres.texture
+	else:
+		var ap := sc.find_children("*", "AnimationPlayer", true, false)
+		if ap and map: o.table = _table(ap[0], rname)
 	return o
 
 ## Couleur et masque d'équipe ; une image opaque n'a pas de masque et garde ses couleurs telles quelles.
@@ -100,10 +122,226 @@ static func masked(i: Image) -> Image:
 static func rest(inf: Dictionary, b: int) -> Transform3D: var r: Array = inf.rig.rest[b]; return Transform3D(Vector3(r[0], r[4], r[8]), Vector3(r[1], r[5], r[9]), Vector3(r[2], r[6], r[10]), Vector3(r[3], r[7], r[11]))
 static func local(g: Array, par: Array, b: int) -> Transform3D: return g[b] if par[b] < 0 else g[int(par[b])].affine_inverse() * g[b]
 
+## Matrice 3x4 d'un os à l'image `frame` dans une texture de table d'animation.
+static func bone_xform(bones_img: Image, b: int, frame: int) -> Transform3D:
+	var a: Color = bones_img.get_pixel(b * 3, frame)
+	var c: Color = bones_img.get_pixel(b * 3 + 1, frame)
+	var d: Color = bones_img.get_pixel(b * 3 + 2, frame)
+	var basis := Basis(Vector3(a.r, c.r, d.r), Vector3(a.g, c.g, d.g), Vector3(a.b, c.b, d.b))
+	return Transform3D(basis, Vector3(a.a, c.a, d.a))
+
+## Convertit un ArrayMesh du format .msh (CUSTOM0 = os0, os1, poids) vers un maillage skippé glTF standard.
+static func skinned_mesh_from_msh(src_mesh: ArrayMesh) -> ArrayMesh:
+	var src: Array = src_mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]; var nv := verts.size()
+	var c0: PackedByteArray = src[Mesh.ARRAY_CUSTOM0]
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts; arr[Mesh.ARRAY_NORMAL] = src[Mesh.ARRAY_NORMAL]
+	arr[Mesh.ARRAY_TEX_UV] = src[Mesh.ARRAY_TEX_UV]; arr[Mesh.ARRAY_INDEX] = src[Mesh.ARRAY_INDEX]
+	if c0.size() == nv * 4:
+		var bi := PackedInt32Array(); bi.resize(nv * 4); var bw := PackedFloat32Array(); bw.resize(nv * 4)
+		for i in nv:
+			var w0 := float(c0[i * 4 + 2]) / 255.0
+			bi[i * 4] = int(c0[i * 4]); bi[i * 4 + 1] = int(c0[i * 4 + 1]); bi[i * 4 + 2] = 0; bi[i * 4 + 3] = 0
+			bw[i * 4] = w0; bw[i * 4 + 1] = 1.0 - w0; bw[i * 4 + 2] = 0.0; bw[i * 4 + 3] = 0.0
+		arr[Mesh.ARRAY_BONES] = bi; arr[Mesh.ARRAY_WEIGHTS] = bw
+	var out := ArrayMesh.new(); out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); return out
+
+## Couleur avec le masque d'équipe en alpha (lue sans perte sur disque), normales tangentes et rugosité glTF.
+static func export_textures(mat: StandardMaterial3D, arr: Array, mname: String, custom_albedo: Image = null) -> void:
+	var alb := custom_albedo if custom_albedo != null else raw_png(DIR + mname + "_a.png")
+	var nrm := raw_png(DIR + mname + "_n.png"); var side := nrm.get_width()
+	mat.albedo_texture = ImageTexture.create_from_image(alb)
+	var maps: Array = ClassDB.class_call_static("Core", "convert_normals", arr[Mesh.ARRAY_NORMAL], arr[Mesh.ARRAY_TANGENT], arr[Mesh.ARRAY_TEX_UV], arr[Mesh.ARRAY_INDEX], nrm.get_data(), PackedByteArray(), side)
+	var tex_fn := func(i: int) -> ImageTexture: return ImageTexture.create_from_image(Image.create_from_data(side, side, false, Image.FORMAT_RGBA8, maps[i]))
+	mat.normal_enabled = true; mat.normal_texture = tex_fn.call(0); mat.roughness = 1.; mat.roughness_texture = tex_fn.call(1); mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+
+## Construit une scène 3D exportable en .glb pour `mname`. Si `clip_pairs` est vide, exporte tous les clips de la table.
+static func build_export_scene(mname: String, clip_pairs: Array = [], custom_albedo: Image = null, extras: Dictionary = {}, include_anims := true) -> Node3D:
+	var root_3d := Node3D.new(); root_3d.name = mname
+	if not extras.is_empty(): root_3d.set_meta("extras", extras)
+	var mat := StandardMaterial3D.new()
+	var mi := MeshInstance3D.new(); mi.name = "UnitMesh"; mi.material_override = mat
+	var st := SurfaceTool.new(); st.create_from(skinned_mesh_from_msh(mesh(mname)[0][0]), 0); st.generate_tangents(); mi.mesh = st.commit()
+	export_textures(mat, mi.mesh.surface_get_arrays(0), mname, custom_albedo)
+	var r := rig(mname)
+	if r.is_empty():
+		root_3d.add_child(mi); mi.owner = root_3d; return root_3d
+	var rig_name: String = str(r[0]); var table := bones_for(mname, rig_name).get_image(); var inf: Dictionary = info[rig_name]
+	if not inf.has("rig"):
+		root_3d.add_child(mi); mi.owner = root_3d; return root_3d
+	var nb := int(inf.bones); var par: Array = inf.rig.parents
+	var skel := Skeleton3D.new(); skel.name = "Armature"; root_3d.add_child(skel); skel.owner = root_3d
+	var skin := Skin.new(); var rests: Array[Transform3D] = []
+	for b in nb:
+		rests.append(rest(inf, b)); skel.add_bone(inf.rig.names[b]); skin.add_bind(b, rests[b].affine_inverse())
+	for b in nb: skel.set_bone_parent(b, int(par[b])); skel.set_bone_rest(b, local(rests, par, b)); skel.set_bone_pose(b, local(rests, par, b))
+	skel.add_child(mi); mi.owner = root_3d; mi.skin = skin; mi.skeleton = NodePath("..")
+	if not include_anims: return root_3d
+	var ap := AnimationPlayer.new(); ap.name = "AnimationPlayer"; root_3d.add_child(ap); ap.owner = root_3d; var lib := AnimationLibrary.new()
+	var pairs := clip_pairs
+	if pairs.is_empty():
+		var ks: Array = inf.clips.keys(); ks.sort()
+		for k in ks: pairs.append([str(k), str(k)])
+	for pair in pairs:
+		var act_name: String = str(pair[0]); var cname: String = str(pair[1])
+		if not inf.clips.has(cname): continue
+		var cl: Array = inf.clips[cname]; var f0 := int(cl[0]); var n := int(cl[1]); var fps := rate(rig_name, cname); var cyc := int(cl[2]) == n
+		var anim := Animation.new(); anim.step = 1.0 / fps; anim.length = maxf(1, n if cyc else n - 1) / fps; anim.loop_mode = Animation.LOOP_LINEAR if cyc else Animation.LOOP_NONE
+		var poses := range(n + int(cyc)).map(func(k): return range(nb).map(func(b): return bone_xform(table, b, f0 + k % n) * rests[b]))
+		for b in nb:
+			var path := NodePath("Armature:" + str(inf.rig.names[b])); var tr := [anim.add_track(Animation.TYPE_POSITION_3D), anim.add_track(Animation.TYPE_ROTATION_3D)]
+			var sized := poses.any(func(g): return absf(g[b].basis.x.length() - 1.) > .005)
+			if sized: tr.append(anim.add_track(Animation.TYPE_SCALE_3D))
+			for t in tr: anim.track_set_path(t, path)
+			for k in poses.size():
+				var x: Transform3D = local(poses[k], par, b); var at := k / fps
+				anim.position_track_insert_key(tr[0], at, x.origin)
+				anim.rotation_track_insert_key(tr[1], at, x.basis.orthonormalized().get_rotation_quaternion())
+				if sized: anim.scale_track_insert_key(tr[2], at, x.basis.get_scale())
+		lib.add_animation(act_name, anim)
+	ap.add_animation_library("", lib)
+	return root_3d
+
+## Décode un accesseur glTF FLOAT (SCALAR, VEC3 ou VEC4) depuis GLTFState.
+static func _gltf_floats(gl: Dictionary, bufs: Array, acc_idx: int) -> PackedFloat32Array:
+	var acc: Dictionary = gl.accessors[acc_idx]; var bv: Dictionary = gl.bufferViews[int(acc.bufferView)]
+	var raw: PackedByteArray = bufs[int(bv.get("buffer", 0))]
+	var off := int(bv.get("byteOffset", 0)) + int(acc.get("byteOffset", 0))
+	var comp := 1 if acc.type == "SCALAR" else (3 if acc.type == "VEC3" else 4)
+	var cnt := int(acc.count); var stride := int(bv.get("byteStride", comp * 4))
+	if stride == comp * 4:
+		return raw.slice(off, off + cnt * comp * 4).to_float32_array()
+	var out := PackedFloat32Array(); out.resize(cnt * comp)
+	for i in cnt:
+		var s := raw.slice(off + i * stride, off + i * stride + comp * 4).to_float32_array()
+		for j in comp: out[i * comp + j] = s[j]
+	return out
+
+static func _sample_v3(ts: PackedFloat32Array, vs: PackedFloat32Array, at: float) -> Vector3:
+	var m := ts.size(); if m == 0: return Vector3.ZERO
+	if m == 1 or at <= ts[0]: return Vector3(vs[0], vs[1], vs[2])
+	if at >= ts[m - 1]: var j := (m - 1) * 3; return Vector3(vs[j], vs[j + 1], vs[j + 2])
+	var lo := 0; var hi := m - 1
+	while hi - lo > 1:
+		var mid := (lo + hi) >> 1
+		if ts[mid] <= at: lo = mid
+		else: hi = mid
+	var dt := ts[hi] - ts[lo]; var u := (at - ts[lo]) / dt if dt > 1e-7 else 0.0
+	var a := lo * 3; var b := hi * 3
+	return Vector3(vs[a], vs[a + 1], vs[a + 2]).lerp(Vector3(vs[b], vs[b + 1], vs[b + 2]), u)
+
+static func _sample_q(ts: PackedFloat32Array, vs: PackedFloat32Array, at: float) -> Quaternion:
+	var m := ts.size(); if m == 0: return Quaternion.IDENTITY
+	if m == 1 or at <= ts[0]: return Quaternion(vs[0], vs[1], vs[2], vs[3]).normalized()
+	if at >= ts[m - 1]: var j := (m - 1) * 4; return Quaternion(vs[j], vs[j + 1], vs[j + 2], vs[j + 3]).normalized()
+	var lo := 0; var hi := m - 1
+	while hi - lo > 1:
+		var mid := (lo + hi) >> 1
+		if ts[mid] <= at: lo = mid
+		else: hi = mid
+	var dt := ts[hi] - ts[lo]; var u := (at - ts[lo]) / dt if dt > 1e-7 else 0.0
+	var a := lo * 4; var b := hi * 4
+	return Quaternion(vs[a], vs[a + 1], vs[a + 2], vs[a + 3]).normalized().slerp(Quaternion(vs[b], vs[b + 1], vs[b + 2], vs[b + 3]).normalized(), u)
+
+## Lit directement les animations d'un GLTFState (sans sur-échantillonnage destructif) sur la table `rname`.
+## Rend {data, texture, changed, matched, expected, unknown, warnings, matched_map, non_finite, cycle_breaks}.
+static func read_gltf_table(st: GLTFState, rname: String) -> Dictionary:
+	var base_img := bones(rname).get_image()
+	var inf: Dictionary = info[rname]; var par: Array = inf.rig.parents; var names: Array = inf.rig.names; var nb := names.size()
+	var rests := range(nb).map(func(b): return rest(inf, b))
+	var base_data := base_img.get_data().to_float32_array(); var data := base_data.duplicate()
+	var order := []
+	while order.size() < nb: order.append_array(range(nb).filter(func(b): return b not in order and (par[b] < 0 or int(par[b]) in order)))
+	var gl: Dictionary = st.get_json(); var bufs: Array = st.get_buffers()
+	var nodes: Array = gl.get("nodes", []); var anims_raw: Array = gl.get("animations", [])
+	var by_name := {}
+	for i in anims_raw.size():
+		var aname := str(anims_raw[i].get("name", "anim_%d" % i))
+		if aname not in by_name: by_name[aname] = anims_raw[i]
+	var matched_map := {}; var used_acts := {}; var warnings := []; var unknown := []
+	for aname: String in by_name:
+		if inf.clips.has(aname): matched_map[aname] = aname; used_acts[aname] = true
+	var studio_done := {}
+	for e in UnitEditor.ANIMS:
+		var clip: String = e[3] if rname == "horse" else e[2]; var act := UnitEditor._anim_name(e)
+		if not inf.clips.has(clip) or act not in by_name: continue
+		used_acts[act] = true
+		if clip in matched_map:
+			if matched_map[clip] != act: warnings.append("doublon %s / %s : %s retenu" % [clip, act, clip])
+			continue
+		if clip in studio_done: continue
+		studio_done[clip] = true; matched_map[clip] = act
+	for aname: String in by_name:
+		if aname not in used_acts: unknown.append(aname)
+	var changed := []; var non_finite := false; var cycle_breaks := []
+	for clip: String in matched_map:
+		var act: String = matched_map[clip]; var ga: Dictionary = by_name[act]; var c: Array = inf.clips[clip]
+		var n := int(c[1]); var cyc := int(c[2]) == n; var span := n if cyc else n - 1
+		var samplers: Array = ga.get("samplers", []); var channels: Array = ga.get("channels", [])
+		var tr := {}; var length := 0.0
+		for ch in channels:
+			var tgt: Dictionary = ch.get("target", {})
+			if not tgt.has("node"): continue
+			var bname := str(nodes[int(tgt.node)].get("name", ""))
+			var path := str(tgt.get("path", ""))
+			var smp: Dictionary = samplers[int(ch.sampler)]
+			var ts := _gltf_floats(gl, bufs, int(smp.input))
+			var vs := _gltf_floats(gl, bufs, int(smp.output))
+			if ts.size() > 0: length = maxf(length, ts[ts.size() - 1])
+			tr[bname + ":" + path] = [ts, vs]
+		var exp_len := maxf(1, span) / rate(rname, clip)
+		if exp_len > 0.0 and length > 0.0 and absf(length - exp_len) / exp_len > 0.05:
+			warnings.append("%s : durée %.2fs vs %.2fs attendue" % [clip, length, exp_len])
+		var eval_at := func(at: float) -> Array:
+			var g := []; g.resize(nb)
+			for b in order:
+				var l := local(rests, par, b); var bn := str(names[b])
+				if (bn + ":rotation") in tr: var rq: Array = tr[bn + ":rotation"]; l.basis = Basis(_sample_q(rq[0], rq[1], at))
+				if (bn + ":scale") in tr: var sq: Array = tr[bn + ":scale"]; l.basis = l.basis.scaled_local(_sample_v3(sq[0], sq[1], at))
+				if (bn + ":translation") in tr: var pq: Array = tr[bn + ":translation"]; l.origin = _sample_v3(pq[0], pq[1], at)
+				g[b] = l if par[b] < 0 else (g[int(par[b])] as Transform3D) * l
+			return g
+		if cyc and length > 0.0:
+			var g0: Array = eval_at.call(0.0); var g1: Array = eval_at.call(length)
+			var mdp := 0.0; var mdq := 0.0
+			for b in nb:
+				var t0: Transform3D = g0[b]; var t1: Transform3D = g1[b]
+				mdp = maxf(mdp, t0.origin.distance_to(t1.origin))
+				mdq = maxf(mdq, rad_to_deg(t0.basis.orthonormalized().get_rotation_quaternion().angle_to(t1.basis.orthonormalized().get_rotation_quaternion())))
+			if mdp > 0.005 or mdq > 2.0:
+				cycle_breaks.append("%s : cycle non bouclé (écart %.1f mm, %.1f°)" % [clip, mdp * 1000.0, mdq])
+		var clip_buf := PackedFloat32Array(); clip_buf.resize(n * nb * 12); var clip_changed := false
+		for k in n:
+			var at := length * k / maxf(1, span)
+			var g: Array = eval_at.call(at)
+			for b in nb:
+				var gb: Transform3D = g[b]; var m: Transform3D = gb * (rests[b] as Transform3D).affine_inverse()
+				if not m.is_finite(): non_finite = true
+				var ci: int = (k * nb + b) * 12
+				for r in 3:
+					clip_buf[ci + r * 4] = m.basis.x[r]; clip_buf[ci + r * 4 + 1] = m.basis.y[r]
+					clip_buf[ci + r * 4 + 2] = m.basis.z[r]; clip_buf[ci + r * 4 + 3] = m.origin[r]
+				if not clip_changed:
+					var old_g: Transform3D = bone_xform(base_img, b, int(c[0]) + k) * (rests[b] as Transform3D)
+					var dp: float = gb.origin.distance_to(old_g.origin)
+					var dq: float = rad_to_deg(gb.basis.orthonormalized().get_rotation_quaternion().angle_to(old_g.basis.orthonormalized().get_rotation_quaternion()))
+					var ds: float = (gb.basis.get_scale() - old_g.basis.get_scale()).length()
+					if dp > 0.001 or dq > 0.2 or ds > 0.005: clip_changed = true
+		if clip_changed:
+			changed.append(clip)
+			var base_off := int(c[0]) * nb * 12
+			for j in clip_buf.size(): data[base_off + j] = clip_buf[j]
+	var tex := ImageTexture.create_from_image(Image.create_from_data(nb * 3, int(inf.frames), false, Image.FORMAT_RGBAF, data.to_byte_array()))
+	return {"data": data, "texture": tex, "changed": changed, "matched": matched_map.size(), "expected": inf.clips.size(), "unknown": unknown, "warnings": warnings + cycle_breaks, "matched_map": matched_map, "non_finite": non_finite}
+
 ## Table d'os du jeu où les actions du .glb remplacent les clips de même nom ; les autres restent communs à toutes les unités.
 static func _table(ap: AnimationPlayer, rname: String) -> ImageTexture:
-	var inf: Dictionary = info[rname]; var par: Array = inf.rig.parents; var names: Array = inf.rig.names; var nb := names.size(); var rests := range(nb).map(func(b): return rest(inf, b)); var data := bones(rname).get_image().get_data().to_float32_array(); var done := {}
-	var order := []  # parents d'abord
+	var base_img := bones(rname).get_image()
+	var inf: Dictionary = info[rname]; var par: Array = inf.rig.parents; var names: Array = inf.rig.names; var nb := names.size()
+	var rests := range(nb).map(func(b): return rest(inf, b))
+	var data := base_img.get_data().to_float32_array(); var done := {}
+	var order := []
 	while order.size() < nb: order.append_array(range(nb).filter(func(b): return b not in order and (par[b] < 0 or int(par[b]) in order)))
 	for e in UnitEditor.ANIMS:
 		var clip: String = e[3] if rname == "horse" else e[2]; var act := UnitEditor._anim_name(e)
@@ -117,8 +355,8 @@ static func _table(ap: AnimationPlayer, rname: String) -> ImageTexture:
 				if rt >= 0: l.basis = Basis(an.rotation_track_interpolate(rt, at))
 				if zt >= 0: l.basis = l.basis.scaled_local(an.scale_track_interpolate(zt, at))
 				if pt >= 0: l.origin = an.position_track_interpolate(pt, at)
-				g[b] = l if par[b] < 0 else g[int(par[b])] * l
-				var m: Transform3D = g[b] * rests[b].affine_inverse(); var i: int = ((int(c[0]) + k) * nb + b) * 12
+				g[b] = l if par[b] < 0 else (g[int(par[b])] as Transform3D) * l
+				var m: Transform3D = (g[b] as Transform3D) * (rests[b] as Transform3D).affine_inverse(); var i: int = ((int(c[0]) + k) * nb + b) * 12
 				for r in 3: data[i + r * 4] = m.basis.x[r]; data[i + r * 4 + 1] = m.basis.y[r]; data[i + r * 4 + 2] = m.basis.z[r]; data[i + r * 4 + 3] = m.origin[r]
 	return ImageTexture.create_from_image(Image.create_from_data(nb * 3, int(inf.frames), false, Image.FORMAT_RGBAF, data.to_byte_array()))
 
@@ -166,11 +404,35 @@ static func rig(n: String) -> Array:
 	if kind in RIG: return RIG[kind]
 	var b := n.get_slice("_", 0); return RIG.get(b, ["foot", Vector3.ZERO, -1] if b in FOOT else [])
 
+## Empreinte SHA-256 du découpage d'une table dans anims.json (os, images, clips).
+static func table_stamp(t: String) -> String:
+	if info.is_empty(): info = JSON.parse_string(FileAccess.get_file_as_string(DIR + "anims.json"))
+	var inf: Dictionary = info[t]; var keys: Array = inf.clips.keys(); keys.sort()
+	var parts := ["%d:%d" % [int(inf.bones), int(inf.frames)]]
+	for k in keys:
+		var c: Array = inf.clips[k]; parts.append("%s=%d,%d,%d,%.4f" % [k, int(c[0]), int(c[1]), int(c[2]), float(c[3])])
+	return "|".join(parts).sha256_text()
+
 static func bones(t: String) -> ImageTexture:
 	if t not in tables:
 		if info.is_empty(): info = JSON.parse_string(FileAccess.get_file_as_string(DIR + "anims.json"))
 		tables[t] = ImageTexture.create_from_image(Image.create_from_data(int(info[t].bones) * 3, int(info[t].frames), false, Image.FORMAT_RGBAF, FileAccess.get_file_as_bytes(DIR + t + ".bones")))
 	return tables[t]
+
+## Table propre du modèle (`<mname>.propre.bones`) si présente et à l'empreinte valide, sinon table commune `rname`.
+static func bones_for(mname: String, rname: String) -> ImageTexture:
+	var key := mname + ".propre"
+	if key in tables: return tables[key]
+	var p := DIR + mname + ".propre.bones"
+	if FileAccess.file_exists(p):
+		bones(rname); var inf: Dictionary = info[rname]; var sp := DIR + mname + ".propre.sha256"
+		var ok_stamp := FileAccess.file_exists(sp) and FileAccess.get_file_as_string(sp).strip_edges() == table_stamp(rname)
+		var raw := FileAccess.get_file_as_bytes(p)
+		if ok_stamp and raw.size() == int(inf.bones) * int(inf.frames) * 48:
+			tables[key] = ImageTexture.create_from_image(Image.create_from_data(int(inf.bones) * 3, int(inf.frames), false, Image.FORMAT_RGBAF, raw))
+			return tables[key]
+		push_warning("%s : empreinte propre périmée ou invalide, repli sur %s" % [mname, rname])
+	return bones(rname)
 
 ## Images par seconde d'un clip ; une allure, réglée en mètres par cycle, est montrée à sa vitesse usuelle.
 static func rate(t: String, clip: String) -> float:
@@ -182,7 +444,7 @@ static func material(n: String, lod: int) -> Material:
 	if key in mats: return mats[key]
 	if n.begins_with("custom_"):
 		mesh(n); var got: Dictionary = custom_meta[n]; var own := _find_unit_file(str(_custom_unit_def(n).get("custom_texture", ""))); var pic := Image.load_from_file(own) if own else null
-		var r := rig(n); mats[key] = mats.get(n + ":0", smat("model", {"tex_a": mipped(masked(pic)) if pic else got.get("albedo", load(DIR + base(n) + "_a.png")), "tex_n": got.get("normal", load(DIR + base(n) + "_n.png")), "bones": bones(n if n in tables else r[0]), "nb": int(not got.get("rigid", false)), "pivot": r[1], "spin_bone": r[2]})); return mats[key]
+		var r := rig(n); mats[key] = mats.get(n + ":0", smat("model", {"tex_a": mipped(masked(pic)) if pic else got.get("albedo", load(DIR + base(n) + "_a.png")), "tex_n": got.get("normal", load(DIR + base(n) + "_n.png")), "bones": tables[n] if n in tables else bones_for(base(n), r[0]), "nb": int(not got.get("rigid", false)), "pivot": r[1], "spin_bone": r[2]})); return mats[key]
 	var m: ShaderMaterial
 	if leaf:
 		var conif := n in ["tree3_f", "tree6_f", "tree8_f"]
@@ -195,7 +457,7 @@ static func material(n: String, lod: int) -> Material:
 			if k[0] in AROUND: m.set_shader_parameter("around", AROUND[k[0]])
 			if u.size() > 2: m.set_shader_parameter("cell", u[2]); m.set_shader_parameter("slope", u[3])
 		var r := rig(n)
-		if r: m.set_shader_parameter("bones", bones(r[0])); m.set_shader_parameter("nb", 1); m.set_shader_parameter("pivot", r[1]); m.set_shader_parameter("spin_bone", r[2])
+		if r: m.set_shader_parameter("bones", bones_for(n, r[0])); m.set_shader_parameter("nb", 1); m.set_shader_parameter("pivot", r[1]); m.set_shader_parameter("spin_bone", r[2])
 	mats[key] = m; return m
 
 static func names() -> Array:
