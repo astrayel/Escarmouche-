@@ -7,9 +7,9 @@ const SQUARE := PI / 2  # ponts et quartiers suivent la trame ; le reste tourne 
 const LINES := [10, 11, 12, 14]  # se posent en ligne, au glisser
 const PILES := [11, 12, 14]  # s'empilent, voir map::o::tall
 const T := {"ROADS": [["TAR", 0], ["SETT", 1], ["MACADAM", 2]], "RELIEF": [["RAISE", 0], ["LOWER", 1], ["SMOOTH", 2], ["FLAT", 3]], "NATURE": [["TREE0", 0], ["TREE1", 1], ["TREE2", 2], ["TREE3", 3], ["TREE4", 4], ["TREE5", 51], ["TREE6", 52], ["TREE7", 53], ["TREE8", 54], ["TREE9", 55], ["BOULDER", 16], ["HAY", 15]], "BUILDINGS": [["HOUSE", 20], ["NAVE", 21], ["TOWER", 22], ["FACTORY", 23], ["BUNKER", 24], ["STACK", 25], ["WATERTOWER", 26], ["MILL", 27], ["BASILICA", 29]], "TOWN": [["maison", 200], ["ouvrier", 201], ["immeuble", 202], ["commerce", 203], ["ecole", 204], ["public", 205], ["industrie", 206], ["fonderie", 207], ["scierie", 208], ["ferme", 209], ["quarters", 120]], "FACADES": [["FACADE", 130]], "WORKS": [["BRIDGE", 40], ["WALL", 12], ["WIRE", 10], ["SANDBAG", 11], ["HEDGEHOG", 13], ["FENCE", 14], ["LAMP", 17], ["CART", 18], ["FUEL", 19], ["LOGS", 5], ["PLANKS", 6], ["COAL", 7], ["CASTINGS", 8], ["STALL", 9], ["WHEEL0", 31], ["WHEEL1", 32], ["WHEEL2", 33], ["CRATER", 50]], "PORT": [["QUAY", 60], ["PIER", 61], ["CRANE", 62], ["BOLLARD", 63], ["CARGO", 64], ["BARGE", 65], ["BUOY", 66], ["LIGHTHOUSE", 67]], "RULES": [["ZONE0", 100], ["ZONE1", 101], ["ZONE2", 102], ["START", 110]]}
-const TABS := [["TERRAIN", ["RELIEF", "SOIL"]], ["ROADS", ["ROADS"]], ["NATURE", ["NATURE"]], ["BUILD", ["BUILDINGS", "FACADES"]], ["TOWN", ["TOWN"]], ["WORKS", ["WORKS"]], ["PORT", ["PORT"]], ["RULES", ["RULES"]]]
+const TABS := [["TERRAIN", ["RELIEF", "SOIL"], "ed_terrain"], ["ROADS", ["ROADS"], "ed_roads"], ["NATURE", ["NATURE"], "ed_nature"], ["BUILD", ["BUILDINGS", "FACADES"], "ed_build"], ["TOWN", ["TOWN"], "ed_town"], ["WORKS", ["WORKS"], "ed_works"], ["PORT", ["PORT"], "ed_port"], ["RULES", ["RULES"], "ed_rules"]]
 var cat: Dictionary = JSON.parse_string(ClassDB.class_call_static("Core", "catalog"))  ## modèles par catégorie, noms des quartiers
-var main: Node; var core: Object; var w: World3; var data: PackedByteArray; var ui := Control.new(); var tool := ["RELIEF", 0]; var radius := 6.; var force := 12.; var rot := 0.; var opt := {"len": 5, "dep": 3, "floors": 2, "steeple": true, "skin": 0, "roof": 0, "flue": -1, "spans": 5, "rows": 1, "pick": 0, "dens": .5, "wide": 6., "kerb": false, "mark": 0}; var undo := []; var painting := false; var tick := 0.; var brush := MeshInstance3D.new(); var ghost: Ghost; var seed_ := randi() & 255; var laid := Vector3.INF; var cap: SpinBox; var lift := 0.; var first := false; var marks := Node3D.new(); var props := VBoxContainer.new(); var note: Label; var last := Vector3.INF; var dirty := false; var name_ed := LineEdit.new(); var testing := false
+var main: Node; var core: Object; var w: World3; var data: PackedByteArray; var ui := Control.new(); var tool := ["RELIEF", 0]; var radius := 6.; var force := 12.; var rot := 0.; var opt := {"len": 5, "dep": 3, "floors": 2, "steeple": true, "skin": 0, "roof": 0, "flue": -1, "spans": 5, "rows": 1, "pick": 0, "dens": .5, "wide": 6., "kerb": false, "mark": 0}; var undo := []; var painting := false; var tick := 0.; var brush := MeshInstance3D.new(); var ghost: Ghost; var seed_ := randi() & 255; var laid := Vector3.INF; var cap: SpinBox; var lift := 0.; var first := false; var marks := Node3D.new(); var props := HFlowContainer.new(); var note: Label; var last := Vector3.INF; var dirty := false; var map_name := ""; var name_ed := LineEdit.new(); var save_dlg: Control = null; var testing := false
 var tab_btns := {}; var tab_pages := {}; var active_tab := "TERRAIN"
 var aimed := PackedInt32Array(); var span := 1; var frame := MultiMeshInstance3D.new()  ## façade choisie [bâtiment, mur, étage, panneau], portée des réglages, cadre affiché
 var way := PackedVector2Array(); var draft := Node3D.new(); var draft_mat: ShaderMaterial; var shown := PackedVector2Array()  # route en cours : points posés, ruban d'aperçu
@@ -21,28 +21,64 @@ func _ready() -> void:
 	var cl := CanvasLayer.new(); add_child(cl); ui.theme = App.theme; ui.set_anchors_preset(Control.PRESET_FULL_RECT); ui.mouse_filter = Control.MOUSE_FILTER_IGNORE; cl.add_child(ui); _build(); _marks()
 ## L'outil pose un objet orientable.
 func _placing() -> bool: return tool[0] in ["BUILDINGS", "TOWN", "WORKS", "PORT"] and tool[1] != 50
-## Active l'onglet demandé dans le panneau latéral.
+## Active la catégorie demandée dans la barre inférieure.
 func open_tab(id: String) -> void:
 	active_tab = id
 	for k: String in tab_pages: tab_pages[k].visible = k == id
 	if id in tab_btns: tab_btns[id].set_pressed_no_signal(true)
+func _icon_btn(glyph_k: String, tip_k: String, f: Callable, tg: ButtonGroup = null) -> Button:
+	var b := App.button("", f, 48); b.custom_minimum_size = Vector2(48, 44); b.tooltip_text = tip_k
+	if tg: b.toggle_mode = true; b.button_group = tg
+	var g := Glyph.new(glyph_k, 28); g.set_anchors_and_offsets_preset(Control.PRESET_CENTER); b.add_child(g)
+	return b
 func _build() -> void:
-	var p := PanelContainer.new(); ui.add_child(p); p.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE); var v := VBoxContainer.new(); v.custom_minimum_size.x = 264; p.add_child(v); v.add_child(App.text("EDITOR", 24, App.GOLD, true)); name_ed.text = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).name; name_ed.max_length = 40; name_ed.text_changed.connect(func(t): core.ed_name(t)); v.add_child(name_ed)
-	var tb := GridContainer.new(); tb.columns = 4; tb.add_theme_constant_override("h_separation", 4); tb.add_theme_constant_override("v_separation", 4); v.add_child(tb); var tg := ButtonGroup.new(); var bg := ButtonGroup.new()
+	map_name = str(JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).name)
+	# --- Barre de gauche : icônes des catégories + gomme + actions rapides ---
+	var lp := PanelContainer.new(); ui.add_child(lp); lp.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	lp.offset_left = 6; lp.offset_top = 6; lp.offset_bottom = -6; lp.offset_right = 76
+	var lv := VBoxContainer.new(); lv.add_theme_constant_override("separation", 5); lp.add_child(lv)
+	var tg := ButtonGroup.new(); var bg := ButtonGroup.new()
 	for td in TABS:
-		var id: String = td[0]; var q := App.button("ED_TAB_" + id, open_tab.bind(id), 58); q.toggle_mode = true; q.button_group = tg; q.size_flags_horizontal = Control.SIZE_EXPAND_FILL; q.add_theme_font_size_override("font_size", 11); tb.add_child(q); tab_btns[id] = q
-	var er := App.button("ED_ERASER", func(): _finish(); tool = ["ERASE", 5, "ERASER"]; opt.pick = 0; laid = Vector3.INF; aimed.clear(); _turn(0); _coats(); _props(), 118); er.toggle_mode = true; er.button_group = bg; er.size_flags_horizontal = Control.SIZE_EXPAND_FILL; er.add_theme_font_size_override("font_size", 13); v.add_child(er)
-	var sc := ScrollContainer.new(); sc.size_flags_vertical = Control.SIZE_EXPAND_FILL; sc.custom_minimum_size.y = 140; sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; v.add_child(sc); var host := VBoxContainer.new(); host.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(host)
+		var id: String = td[0]; var q := _icon_btn(td[2], "ED_TAB_" + id, open_tab.bind(id), tg)
+		lv.add_child(q); tab_btns[id] = q
+	lv.add_child(HSeparator.new())
+	var er := _icon_btn("ed_eraser", "ED_ERASER", func(): _finish(); tool = ["ERASE", 5, "ERASER"]; opt.pick = 0; laid = Vector3.INF; aimed.clear(); _turn(0); _coats(); _props(), bg)
+	lv.add_child(er)
+	var sp := Control.new(); sp.size_flags_vertical = Control.SIZE_EXPAND_FILL; lv.add_child(sp)
+	for r in [["↶", "ED_UNDO", _undo], ["✓", "ED_CHECK", _check], ["💾", "SAVE", _save], ["▶", "ED_TEST", _test], ["✕", "QUIT_MENU", _quit]]:
+		var b := App.button(r[0], r[2], 48); b.custom_minimum_size = Vector2(48, 36); b.tooltip_text = r[1]; b.add_theme_font_size_override("font_size", 15); lv.add_child(b)
+
+	# --- Barre en bas de l'écran : outils de la catégorie + paramètres, listes, choix, aperçus ---
+	var bp := PanelContainer.new(); ui.add_child(bp)
+	bp.anchor_left = 0.0; bp.anchor_right = 1.0; bp.anchor_top = 1.0; bp.anchor_bottom = 1.0
+	bp.offset_left = 82; bp.offset_right = -6; bp.offset_top = -184; bp.offset_bottom = -6
+	var bh := HBoxContainer.new(); bh.add_theme_constant_override("separation", 10); bp.add_child(bh)
+
+	# Zone gauche du bandeau bas : outils de la catégorie active
+	var tsc := ScrollContainer.new(); tsc.size_flags_horizontal = Control.SIZE_EXPAND_FILL; tsc.size_flags_stretch_ratio = 0.95; tsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; bh.add_child(tsc)
+	var host := VBoxContainer.new(); host.size_flags_horizontal = Control.SIZE_EXPAND_FILL; host.add_theme_constant_override("separation", 4); tsc.add_child(host)
 	for td in TABS:
-		var id: String = td[0]; var page := VBoxContainer.new(); page.size_flags_horizontal = Control.SIZE_EXPAND_FILL; host.add_child(page); tab_pages[id] = page
+		var id: String = td[0]; var page := VBoxContainer.new(); page.size_flags_horizontal = Control.SIZE_EXPAND_FILL; page.add_theme_constant_override("separation", 4); host.add_child(page); tab_pages[id] = page
 		for c: String in td[1]:
-			page.add_child(App.text("ED_" + c, 15, App.GOLD)); var g := GridContainer.new(); g.columns = 2; page.add_child(g); var l: Array = range(G.size()).map(func(i): return [G[i], i]) if c == "SOIL" else T[c]
-			for t in l: var q := App.button("ED_" + t[0], func(): _finish(); tool = [c, t[1], t[0]]; opt.pick = 0; laid = Vector3.INF; aimed.clear(); _turn(0); _coats(); _props(), 122); q.toggle_mode = true; q.button_group = bg; q.add_theme_font_size_override("font_size", 13); g.add_child(q); if c == "RELIEF" and t[1] == 0: q.set_pressed_no_signal(true)
+			page.add_child(App.text("ED_" + c, 13, App.GOLD, true))
+			var g := HFlowContainer.new(); g.add_theme_constant_override("h_separation", 4); g.add_theme_constant_override("v_separation", 4); page.add_child(g)
+			var l: Array = range(G.size()).map(func(i): return [G[i], i]) if c == "SOIL" else T[c]
+			for t in l:
+				var q := App.button("ED_" + t[0], func(): _finish(); tool = [c, t[1], t[0]]; opt.pick = 0; laid = Vector3.INF; aimed.clear(); _turn(0); _coats(); _props(), 96)
+				q.custom_minimum_size = Vector2(96, 30); q.toggle_mode = true; q.button_group = bg; q.add_theme_font_size_override("font_size", 12); g.add_child(q)
+				if c == "RELIEF" and t[1] == 0: q.set_pressed_no_signal(true)
 	open_tab("TERRAIN")
-	v.add_child(HSeparator.new()); var psc := ScrollContainer.new(); psc.size_flags_vertical = Control.SIZE_EXPAND_FILL; psc.size_flags_stretch_ratio = 1.25; psc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; props.size_flags_horizontal = Control.SIZE_EXPAND_FILL; psc.add_child(props); v.add_child(psc); note = App.text("", 14, Color.WHITE); note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(note); var src: String = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).credit; if src: v.add_child(App.credit(src))
-	var acts := GridContainer.new(); acts.columns = 2; v.add_child(acts)
-	for r in [["ED_UNDO", _undo], ["ED_CHECK", _check], ["SAVE", _save], ["ED_TEST", _test]]: var q := App.button(r[0], r[1], 122); q.add_theme_font_size_override("font_size", 13); q.size_flags_horizontal = Control.SIZE_EXPAND_FILL; acts.add_child(q)
-	v.add_child(App.button("QUIT_MENU", _quit))
+
+	bh.add_child(VSeparator.new())
+
+	# Zone droite du bandeau bas : paramètres, listes, choix, aperçus + messages d'état
+	var rv := VBoxContainer.new(); rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; rv.size_flags_stretch_ratio = 1.35; rv.add_theme_constant_override("separation", 4); bh.add_child(rv)
+	var psc := ScrollContainer.new(); psc.size_flags_vertical = Control.SIZE_EXPAND_FILL; psc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; rv.add_child(psc)
+	props.size_flags_horizontal = Control.SIZE_EXPAND_FILL; props.add_theme_constant_override("h_separation", 12); props.add_theme_constant_override("v_separation", 6); psc.add_child(props)
+	var foot := HBoxContainer.new(); rv.add_child(foot)
+	note = App.text("", 13, Color.WHITE); note.size_flags_horizontal = Control.SIZE_EXPAND_FILL; note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; foot.add_child(note)
+	var src: String = JSON.parse_string(ClassDB.class_call_static("Core", "map_info", data)).credit
+	if src: foot.add_child(App.credit(src))
 	_props()
 func _props() -> void:
 	for c in props.get_children(): c.queue_free()
@@ -51,7 +87,7 @@ func _props() -> void:
 		props.add_child(App.slider(3., 12., .5, opt.wide, func(x): opt.wide = x; shown.clear(), tr("ED_WIDE") + " %.1f m"))
 		props.add_child(App.check("ED_KERB", opt.kerb, func(on): opt.kerb = on; shown.clear()))
 		props.add_child(App.row("ED_MARK", App.choice(range(6).map(func(i): return "ED_MARK%d" % i), opt.mark, func(i): opt.mark = i; shown.clear())))
-		var tip := App.text("ED_ROAD_TIP", 13, App.DIM); tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(tip)
+		var tip := App.text("ED_ROAD_TIP", 12, App.DIM); tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(tip)
 	if tool[0] == "RELIEF": props.add_child(App.slider(2., 160., 2., force, func(x): force = x, tr("ED_FORCE") + " %d"))
 	if tool[0] == "NATURE": props.add_child(App.slider(.1, 1., .05, opt.dens, func(x): opt.dens = x, tr("ED_DENS") + " %d", 100.))
 	if _plain():
@@ -62,7 +98,7 @@ func _props() -> void:
 	if tool[1] == 40 and tool[0] == "WORKS": props.add_child(App.row("ED_SPANS", App.choice(range(2, 11), opt.spans - 2, func(i): opt.spans = i + 2)))
 	if tool[0] == "TOWN":
 		var l := OptionButton.new(); for m in _models(): l.add_item(tr("QRT_" + m[0]) if tool[1] == 120 else m[2 if App.opt.lang == "en" else 1])
-		l.clip_text = true; l.selected = opt.pick; l.item_selected.connect(func(i): opt.pick = i; _coats(); _later()); props.add_child(l)
+		l.clip_text = true; l.custom_minimum_size.x = 180; l.selected = opt.pick; l.item_selected.connect(func(i): opt.pick = i; _coats(); _later()); props.add_child(l)
 	if tool[1] in PILES: props.add_child(App.row("ED_ROWS", App.choice(range(1, 9), opt.rows - 1, func(i): opt.rows = i + 1)))
 	if _shape() >= 0:
 		var works: Array = cat.works[_shape()]; props.add_child(App.row("ED_SKIN", _coat("skin", works)))
@@ -73,10 +109,10 @@ func _props() -> void:
 		var h := HBoxContainer.new(); cap = SpinBox.new(); cap.step = rad_to_deg(_step()); cap.max_value = 360. - cap.step; cap.suffix = "°"; cap.value_changed.connect(func(x): rot = deg_to_rad(x))
 		for r in [["turn", 1], ["", 0], ["turn_r", -1]]:
 			if r[1] == 0: h.add_child(cap); continue
-			var b := App.button("", _turn.bind(r[1]), 38); var g := Glyph.new(r[0], 24); g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6); b.add_child(g); h.add_child(b)
+			var b := App.button("", _turn.bind(r[1]), 34); b.custom_minimum_size.y = 32; var g := Glyph.new(r[0], 20); g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6); b.add_child(g); h.add_child(b)
 		props.add_child(App.row("ED_TURN", h)); _turn(0)
 	if tool[0] == "ROADS" or _placing() and (tool[1] in range(20, 29) or tool[1] >= 200 or tool[1] in PILES or tool[1] in [31, 32, 33, 60, 61]): props.add_child(App.check("%s [%s]" % [tr("ED_PILE" if tool[1] in PILES else "MAGNET"), App.label("magnet")], App.opt.magnet, func(on): App.opt.magnet = on; App.store()))
-	var tip := App.text(tr("ED_TIP").format({"rl": App.label("rot_l"), "rr": App.label("rot_r"), "s": App.label("save")}), 13, App.DIM); tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(tip)
+	var tip := App.text(tr("ED_TIP").format({"rl": App.label("rot_l"), "rr": App.label("rot_r"), "s": App.label("save")}), 12, App.DIM); props.add_child(tip)
 	# Seule la saisie de texte prend le clavier : les flèches déplacent la vue. Retirer le focus pendant un appui annulerait le clic.
 	for c: Control in ui.find_children("*", "Control", true, false): if not c is LineEdit: c.focus_mode = Control.FOCUS_NONE
 ## Refait la liste une fois terminé le clic qui l'a demandé : la détruire pendant ce clic fait planter Godot.
@@ -115,8 +151,8 @@ func _facade() -> void:
 	var d: Dictionary = JSON.parse_string(core.ed_wall(aimed, span)) if tool[0] == "FACADES" and aimed else {}; var l: Array = d.get("quads", []); frame.multimesh.instance_count = l.size()
 	for i in l.size(): var q: Array = l[i]; var b := Basis(Vector3.UP, q[3]); frame.multimesh.set_instance_transform(i, Transform3D(b * Basis.from_scale(Vector3(q[4], q[5], 1)), Vector3(q[0], q[1] + q[5] / 2., q[2]) + b.z * .2))
 	if tool[0] != "FACADES": return
-	if l.is_empty(): var h := App.text("ED_FACADE_TIP", 14); h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(h); return
-	props.add_child(App.text(tr("ED_AT").format({"f": aimed[2] + 1, "p": aimed[3] + 1, "n": int(d.n)}) if d.n else tr("ED_GABLE"), 15, App.GOLD)); props.add_child(App.row("ED_SPAN", App.choice(range(5).map(func(i): return "SPAN%d" % i), span, func(i): span = i; _later())))
+	if l.is_empty(): var h := App.text("ED_FACADE_TIP", 13); props.add_child(h); return
+	props.add_child(App.text(tr("ED_AT").format({"f": aimed[2] + 1, "p": aimed[3] + 1, "n": int(d.n)}) if d.n else tr("ED_GABLE"), 14, App.GOLD)); props.add_child(App.row("ED_SPAN", App.choice(range(5).map(func(i): return "SPAN%d" % i), span, func(i): span = i; _later())))
 	var lang := "en" if App.opt.lang == "en" else "fr"; var own := func(t: String) -> String: return "%s (%s)" % [tr("ED_OWN"), t] if t else tr("ED_OWN")
 	var pick := func(t: String, what: int, items: Array, now: int) -> void:  # items : [code, nom] ; le premier rend l'origine
 		var at := items.find_custom(func(q): return int(q[0]) == now); props.add_child(App.row(t, App.choice(items.map(func(q): return q[1]), maxi(at, 0), func(i): _dress(what, int(items[i][0])))))
@@ -144,13 +180,35 @@ func _undo() -> void:
 		core.ed_open(undo.pop_back()); w.refresh_ground(); w.roads(); w.refresh_signs(); _marks()
 		if aimed: _props()
 func _check() -> void: var l: PackedStringArray = core.ed_check(); note.modulate = Color("9fe08a") if l.is_empty() else Color("ffb08a"); note.text = tr("CHK_OK") if l.is_empty() else "\n".join(Array(l).map(func(k): return "• " + tr(k)))
-func _path() -> String: return "user://maps/%s.rtsmap" % App.clean(name_ed.text)
-func _save() -> void: _finish(); _check(); var f := FileAccess.open(_path(), FileAccess.WRITE); if f: f.store_buffer(core.ed_bytes()); f.close(); dirty = false; note.text += "\n" + tr("SAVED") + " : " + name_ed.text
+func _path() -> String: return "user://maps/%s.rtsmap" % App.clean(map_name)
+func _close_save_dlg() -> void:
+	if is_instance_valid(save_dlg): save_dlg.queue_free(); save_dlg = null
+func _commit_save(n: String) -> void:
+	var clean_n := n.strip_edges()
+	if clean_n != "": map_name = clean_n
+	core.ed_name(map_name)
+	_close_save_dlg()
+	_finish(); _check(); var f := FileAccess.open(_path(), FileAccess.WRITE); if f: f.store_buffer(core.ed_bytes()); f.close(); dirty = false; note.text += "\n" + tr("SAVED") + " : " + map_name
+func _save() -> void:
+	if is_instance_valid(save_dlg): _close_save_dlg(); return
+	var veil := ColorRect.new(); veil.color = Color(0, 0, 0, .55); veil.set_anchors_preset(Control.PRESET_FULL_RECT); ui.add_child(veil); save_dlg = veil
+	var cc := CenterContainer.new(); cc.set_anchors_preset(Control.PRESET_FULL_RECT); veil.add_child(cc)
+	var p := PanelContainer.new(); p.custom_minimum_size.x = 380; cc.add_child(p)
+	var vb := VBoxContainer.new(); vb.add_theme_constant_override("separation", 10); p.add_child(vb)
+	vb.add_child(App.text("SAVE", 22, App.GOLD, true))
+	name_ed = LineEdit.new(); name_ed.text = map_name; name_ed.max_length = 40; name_ed.placeholder_text = tr("NAME")
+	name_ed.text_submitted.connect(func(t): _commit_save(t))
+	vb.add_child(name_ed)
+	var hb := HBoxContainer.new(); vb.add_child(hb)
+	var ok_b := App.button("SAVE", func(): _commit_save(name_ed.text)); ok_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hb.add_child(ok_b)
+	var cn_b := App.button("CANCEL", _close_save_dlg); cn_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hb.add_child(cn_b)
+	name_ed.grab_focus(); name_ed.select_all()
 func _test() -> void:
 	_finish()
 	if core.ed_check().size(): _check(); return
-	_save(); var b: PackedByteArray = core.ed_bytes(); core.solo(App.opt.name); core.use_map(b); core.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 5, "size": 100})); core.start(randi()); testing = true
+	_commit_save(map_name); var b: PackedByteArray = core.ed_bytes(); core.solo(App.opt.name); core.use_map(b); core.edit_lobby(JSON.stringify({"slot": 1, "kind": 2, "team": 1, "level": 5, "size": 100})); core.start(randi()); testing = true
 func _quit() -> void:
+	if is_instance_valid(save_dlg): _close_save_dlg(); return
 	if dirty: dirty = false; note.text = tr("ED_UNSAVED")
 	else: main.menu()
 func _marks() -> void:
