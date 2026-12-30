@@ -87,7 +87,7 @@ func _props() -> void:
 		props.add_child(App.slider(3., 12., .5, opt.wide, func(x): opt.wide = x; shown.clear(), tr("ED_WIDE") + " %.1f m"))
 		props.add_child(App.check("ED_KERB", opt.kerb, func(on): opt.kerb = on; shown.clear()))
 		props.add_child(App.row("ED_MARK", App.choice(range(6).map(func(i): return "ED_MARK%d" % i), opt.mark, func(i): opt.mark = i; shown.clear())))
-		var tip := App.text("ED_ROAD_TIP", 12, App.DIM); tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; props.add_child(tip)
+		var tip := App.text("ED_ROAD_TIP", 12, App.DIM); props.add_child(tip)
 	if tool[0] == "RELIEF": props.add_child(App.slider(2., 160., 2., force, func(x): force = x, tr("ED_FORCE") + " %d"))
 	if tool[0] == "NATURE": props.add_child(App.slider(.1, 1., .05, opt.dens, func(x): opt.dens = x, tr("ED_DENS") + " %d", 100.))
 	if _plain():

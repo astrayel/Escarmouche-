@@ -212,10 +212,10 @@ func degre() -> void:
 		b.pressed = false; e._unhandled_input(b)
 		var h := range(8).map(func(i): return snappedf(k.ed_snug(12, Vector3(50, 0, 68) + Vector3(16, 0, 2).normalized() * i * 2., atan2(16., 2.), 0, 0).y, .01)); ok(h.all(func(y): return y == snappedf(1.7 * (t + 1), .01)), "mur continu après %d passes : %s" % [t + 1, h])
 	e.set_process(true); ok(k.ed_bytes().size() > n, "murs enregistrés"); e.tool = ["WORKS", 14, "FENCE"]; e._props(); await tap(pix.call(62, 80)); e._ghost(Vector3(62, 0, 80)); e.laid = Vector3.INF; e.set_process(false); e._ghost(Vector3(62.2, 0, 80.1)); ok(e.lift > 2. and not e.ghost.empty(), "aperçu au-dessus de la clôture : %.2f m" % e.lift); await shot("pose"); done = true
-## Vrai clic sur chaque commande visible sous `root` : bouton pressé, choix ouvert puis modifié, curseur déplacé. `skip` : textes des boutons à laisser.
+## Vrai clic sur chaque commande visible sous `root` : bouton pressé, choix ouvert puis modifié, curseur déplacé. `skip` : textes ou infobulles des boutons à laisser.
 func press_all(root: Control, skip := []) -> void:
 	for id in root.find_children("*", "Control", true, false).map(func(c): return c.get_instance_id()):
-		var c := instance_from_id(id) as Control; if c == null or not c.is_visible_in_tree() or not (c is BaseButton or c is Slider) or c is BaseButton and (c.disabled or c.text in skip): continue
+		var c := instance_from_id(id) as Control; if c == null or not c.is_visible_in_tree() or not (c is BaseButton or c is Slider) or c is BaseButton and (c.disabled or c.text in skip or c.tooltip_text in skip): continue
 		await exert(c)
 ## Vrai clic sur une commande : bouton, curseur ou liste.
 func exert(c: Control) -> void:
@@ -249,7 +249,7 @@ func boutons() -> void:
 		main.menu(); await until(func(): return main.screen.page != null); m = main.screen; m._editor(); await wait(3); var old := m.page.get_instance_id(); await press(m.page, t); ok(await until(func(): return main.screen is Editor or main.screen.page.get_instance_id() != old, 30.), "création de carte : " + tr(t))
 		if t == "OSM_TITLE": await wait(2); await press_all(main.screen.page, ["OSM_SEARCH", "OSM_IMPORT", "BACK"])
 	main.editor(ClassDB.class_call_static("Core", "ed_blank", "Essai", 128)); var e: Editor = main.screen; await wait(3)
-	await press_all(e.ui, ["ED_TEST", "QUIT_MENU"])
+	await press_all(e.ui, ["SAVE", "ED_TEST", "QUIT_MENU"]); await press(e.ui, "SAVE"); await press_all(e.save_dlg); ok(not is_instance_valid(e.save_dlg) and FileAccess.file_exists("user://maps/Essai.rtsmap"), "carte enregistrée")
 	for t in [["BUILDINGS", 20, "HOUSE"], ["BUILDINGS", 21, "NAVE"], ["BUILDINGS", 26, "WATERTOWER"], ["TOWN", 206, "industrie"], ["WORKS", 40, "BRIDGE"], ["PORT", 60, "QUAY"], ["NATURE", 51, "TREE5"], ["SOIL", 0, "GRASS"], ["ROADS", 0, "TAR"]]: e.tool = t; e._props(); await wait(2); print("-- ", t[2]); await press_all(e.props)
 	for td in Editor.TABS:
 		await press(e.ui, "ED_TAB_" + td[0])
