@@ -881,7 +881,9 @@ func _update_preview_mesh() -> void:
 					if al.size() > 0:
 						var wanted := ""
 						for a in ANIMS:
-							if a[1] == preview_anim: wanted = _anim_name(a); break
+							if a[1] == preview_anim: wanted = _anim_name(a)
+							var cl: Array = Assets.info["horse" if horse else "foot"].clips[a[3] if horse else a[2]]  # glTF ne transporte pas les boucles : celles du jeu font foi
+							if _anim_name(a) in al and int(cl[2]) == int(cl[1]): ap.get_animation(_anim_name(a)).loop_mode = Animation.LOOP_LINEAR
 						ap.speed_scale = anim_speed
 						ap.play(wanted if wanted in al else al[0])
 			else:
