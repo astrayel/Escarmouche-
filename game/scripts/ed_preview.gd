@@ -166,7 +166,7 @@ func show_tool(t: Array, o: Dictionary, item_args: Array, skin_rgb := Color.WHIT
 		mode = "glyph"
 		var gk_name := "ed_eraser" if cat_id == "ERASE" else "ed_build"
 		glyph_node = Glyph.new(gk_name, 56)
-		glyph_node.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		glyph_node.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 28)
 		add_child(glyph_node)
 	queue_redraw()
 

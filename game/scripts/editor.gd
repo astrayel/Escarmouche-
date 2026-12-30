@@ -31,7 +31,7 @@ func open_tab(id: String) -> void:
 func _icon_btn(glyph_k: String, tip_k: String, f: Callable, tg: ButtonGroup = null) -> Button:
 	var b := App.button("", f, 48); b.custom_minimum_size = Vector2(48, 44); b.tooltip_text = tip_k
 	if tg: b.toggle_mode = true; b.button_group = tg
-	var g := Glyph.new(glyph_k, 28); g.set_anchors_and_offsets_preset(Control.PRESET_CENTER); b.add_child(g)
+	var g := Glyph.new(glyph_k, 28); g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8); b.add_child(g)
 	return b
 func _card_style() -> StyleBoxFlat:
 	var s := StyleBoxFlat.new(); s.bg_color = Color("1b1510"); s.border_color = Color("5c4830"); s.set_border_width_all(1); s.set_corner_radius_all(5); s.set_content_margin_all(6); return s
@@ -165,7 +165,7 @@ func _props() -> void:
 		cap.value_changed.connect(func(x): rot = deg_to_rad(x); _refresh_preview())
 		for r in [["turn", 1], ["", 0], ["turn_r", -1]]:
 			if r[1] == 0: h.add_child(cap); continue
-			var b := App.button("", _turn.bind(r[1]), 28); b.custom_minimum_size = Vector2(28, 28); var g := Glyph.new(r[0], 16); g.set_anchors_and_offsets_preset(Control.PRESET_CENTER); b.add_child(g); h.add_child(b)
+			var b := App.button("", _turn.bind(r[1]), 28); b.custom_minimum_size = Vector2(28, 28); var g := Glyph.new(r[0], 16); g.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 5); b.add_child(g); h.add_child(b)
 		grid.add_child(_field("ED_TURN", h)); _turn(0)
 	if tool[0] == "ROADS" or _placing() and (tool[1] in range(20, 29) or tool[1] >= 200 or tool[1] in PILES or tool[1] in [31, 32, 33, 60, 61]):
 		grid.add_child(_toggle("%s [%s]" % [tr("ED_PILE" if tool[1] in PILES else "MAGNET"), App.label("magnet")], App.opt.magnet, func(on): App.opt.magnet = on; App.store()))
