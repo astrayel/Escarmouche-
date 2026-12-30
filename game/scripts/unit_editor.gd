@@ -652,87 +652,30 @@ func _import_png_dialog() -> void:
 	add_child(fd); fd.popup_centered(Vector2i(720, 460))
 
 # ---------------------------------------------------------------- EXPORT / IMPORT 3D BLENDER (.GLB / .GLTF + SQUELETTE & ANIMATIONS)
-static func _bone_xform(bones_img: Image, b: int, frame: int) -> Transform3D:
-	var a: Color = bones_img.get_pixel(b * 3, frame)
-	var c: Color = bones_img.get_pixel(b * 3 + 1, frame)
-	var d: Color = bones_img.get_pixel(b * 3 + 2, frame)
-	var basis := Basis(Vector3(a.r, c.r, d.r), Vector3(a.g, c.g, d.g), Vector3(a.b, c.b, d.b))
-	return Transform3D(basis, Vector3(a.a, c.a, d.a))
-
-static func _skinned_mesh_from_msh(src_mesh: ArrayMesh) -> ArrayMesh:
-	var src: Array = src_mesh.surface_get_arrays(0)
-	var verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
-	var nv := verts.size()
-	var c0: PackedByteArray = src[Mesh.ARRAY_CUSTOM0]
-	var arr := []; arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = verts
-	arr[Mesh.ARRAY_NORMAL] = src[Mesh.ARRAY_NORMAL]
-	arr[Mesh.ARRAY_TEX_UV] = src[Mesh.ARRAY_TEX_UV]
-	arr[Mesh.ARRAY_INDEX] = src[Mesh.ARRAY_INDEX]
-	if c0.size() == nv * 4:
-		var bi := PackedInt32Array(); bi.resize(nv * 4)
-		var bw := PackedFloat32Array(); bw.resize(nv * 4)
-		for i in nv:
-			var b0 := int(c0[i * 4])
-			var b1 := int(c0[i * 4 + 1])
-			var w0 := float(c0[i * 4 + 2]) / 255.0
-			var w1 := 1.0 - w0
-			bi[i * 4] = b0; bi[i * 4 + 1] = b1; bi[i * 4 + 2] = 0; bi[i * 4 + 3] = 0
-			bw[i * 4] = w0; bw[i * 4 + 1] = w1; bw[i * 4 + 2] = 0.0; bw[i * 4 + 3] = 0.0
-		arr[Mesh.ARRAY_BONES] = bi
-		arr[Mesh.ARRAY_WEIGHTS] = bw
-	var out := ArrayMesh.new()
-	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return out
-
 func _build_rigged_export_scene(data: Dictionary, mname: String) -> Node3D:
-	var root_3d := Node3D.new(); root_3d.name = str(data.id); root_3d.set_meta("extras", {"escarmouche_unit": data})
 	var place := func(n: Node3D) -> void:
-		n.scale = float(controls.scale.value) * Vector3(float(controls.scale_x.value), float(controls.scale_y.value), float(controls.scale_z.value)); n.position.y = float(controls.offset_y.value); n.rotation_degrees = Vector3(float(controls.pitch.value), 0.0, float(controls.roll.value)); root_3d.add_child(n); n.owner = root_3d
-	var mat := StandardMaterial3D.new(); mat.roughness = float(controls.roughness.value); mat.metallic = float(controls.metallic.value); _ensure_texture_loaded()
-	var mi := MeshInstance3D.new(); mi.name = "UnitMesh"; mi.material_override = mat
+		n.scale = float(controls.scale.value) * Vector3(float(controls.scale_x.value), float(controls.scale_y.value), float(controls.scale_z.value)); n.position.y = float(controls.offset_y.value); n.rotation_degrees = Vector3(float(controls.pitch.value), 0.0, float(controls.roll.value))
+	_ensure_texture_loaded()
 	if custom_mesh != null:
+		var root_3d := Node3D.new(); root_3d.name = str(data.id); root_3d.set_meta("extras", {"escarmouche_unit": data})
+		var mat := StandardMaterial3D.new(); mat.roughness = float(controls.roughness.value); mat.metallic = float(controls.metallic.value)
 		if tex_work_img != null: mat.albedo_texture = ImageTexture.create_from_image(tex_work_img)
 		if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
-		mi.mesh = custom_mesh; place.call(mi); return root_3d
-
-	var st := SurfaceTool.new(); st.create_from(_skinned_mesh_from_msh(Assets.mesh(mname)[0][0]), 0); st.generate_tangents(); mi.mesh = st.commit()
-	_export_textures(mat, mi.mesh.surface_get_arrays(0), mname)
-
-	# Vrai squelette : hiérarchie et repères de repos d'anims.json, poses tirées des matrices de .bones
-	var horse := mname.begins_with("cav_"); var rig_name := "horse" if horse else "foot"
-	var table := Assets.bones(rig_name).get_image(); var inf: Dictionary = Assets.info[rig_name]; var nb := int(inf.bones); var par: Array = inf.rig.parents
-	var skel := Skeleton3D.new(); skel.name = "Armature"; place.call(skel); var skin := Skin.new(); var rest: Array[Transform3D] = []
-	for b in nb:
-		rest.append(Assets.rest(inf, b)); skel.add_bone(inf.rig.names[b]); skin.add_bind(b, rest[b].affine_inverse())
-	for b in nb: skel.set_bone_parent(b, int(par[b])); skel.set_bone_rest(b, Assets.local(rest, par, b)); skel.set_bone_pose(b, Assets.local(rest, par, b))
-	skel.add_child(mi); mi.owner = root_3d; mi.skin = skin; mi.skeleton = NodePath("..")
-
-	var ap := AnimationPlayer.new(); ap.name = "AnimationPlayer"; root_3d.add_child(ap); ap.owner = root_3d; var lib := AnimationLibrary.new()
-	for a in ANIMS:
-		var cname: String = a[3] if horse else a[2]
-		if not inf.clips.has(cname): continue
-		var cl: Array = inf.clips[cname]; var f0 := int(cl[0]); var n := int(cl[1]); var fps := Assets.rate(rig_name, cname); var cyc := int(cl[2]) == n
-		var anim := Animation.new(); anim.step = 1.0 / fps; anim.length = maxf(1, n if cyc else n - 1) / fps; anim.loop_mode = Animation.LOOP_LINEAR if cyc else Animation.LOOP_NONE
-		var poses := range(n + int(cyc)).map(func(k): return range(nb).map(func(b): return _bone_xform(table, b, f0 + k % n) * rest[b]))  # un cycle finit sur sa première image
-		for b in nb:
-			var path := NodePath("Armature:" + str(inf.rig.names[b])); var tr := [anim.add_track(Animation.TYPE_POSITION_3D), anim.add_track(Animation.TYPE_ROTATION_3D)]; var sized := poses.any(func(g): return absf(g[b].basis.x.length() - 1.) > .01)
-			if sized: tr.append(anim.add_track(Animation.TYPE_SCALE_3D))
-			for t in tr: anim.track_set_path(t, path)
-			for k in poses.size():
-				var x: Transform3D = Assets.local(poses[k], par, b); var at := k / fps; anim.position_track_insert_key(tr[0], at, x.origin); anim.rotation_track_insert_key(tr[1], at, x.basis.orthonormalized().get_rotation_quaternion())
-				if sized: anim.scale_track_insert_key(tr[2], at, x.basis.get_scale())
-		lib.add_animation(_anim_name(a), anim)
-	ap.add_animation_library("", lib)
+		var mi := MeshInstance3D.new(); mi.name = "UnitMesh"; mi.material_override = mat; mi.mesh = custom_mesh
+		root_3d.add_child(mi); mi.owner = root_3d; place.call(mi); return root_3d
+	var horse := mname.begins_with("cav_")
+	var pairs := ANIMS.map(func(a): return [_anim_name(a), a[3] if horse else a[2]])
+	var root_3d := Assets.build_export_scene(mname, pairs, tex_work_img, {"escarmouche_unit": data})
+	root_3d.name = str(data.id)
+	var skel := root_3d.get_node_or_null("Armature") as Node3D
+	if skel: place.call(skel)
+	var mi := root_3d.find_children("UnitMesh", "MeshInstance3D", true, false)
+	if mi:
+		var mat := (mi[0] as MeshInstance3D).material_override as StandardMaterial3D
+		if mat: mat.metallic = float(controls.metallic.value)
 	return root_3d
 
 static func _anim_name(a: Array) -> String: return str(a[0]).replace(" ", "_").replace("é", "e").replace("è", "e")
-
-## Couleur avec le masque d'équipe en alpha, comme le jeu la relit ; normales tangentes et rugosité pour les logiciels 3D.
-func _export_textures(mat: StandardMaterial3D, arr: Array, mname: String) -> void:
-	var nrm := Assets.image(load(Assets.DIR + mname + "_n.png")); var side := nrm.get_width(); mat.albedo_texture = ImageTexture.create_from_image(tex_work_img) if tex_work_img != null else load(Assets.DIR + mname + "_a.png")
-	var maps: Array = ClassDB.class_call_static("Core", "convert_normals", arr[Mesh.ARRAY_NORMAL], arr[Mesh.ARRAY_TANGENT], arr[Mesh.ARRAY_TEX_UV], arr[Mesh.ARRAY_INDEX], nrm.get_data(), PackedByteArray(), side); var tex := func(i: int) -> ImageTexture: return ImageTexture.create_from_image(Image.create_from_data(side, side, false, Image.FORMAT_RGBA8, maps[i]))
-	mat.normal_enabled = true; mat.normal_texture = tex.call(0); mat.roughness = 1.; mat.roughness_texture = tex.call(1); mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 
 ## Couleur d'équipe de l'aperçu, mêlée à la teinte choisie.
 func _tint_color() -> Color:

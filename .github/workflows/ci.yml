@@ -29,6 +29,8 @@ jobs:
           [ -n "$CIBLE" ] || exit 0
           d=~/.local/share/godot/export_templates/${GODOT/-/.}; mkdir -p $d; unzip -qj Godot_v${GODOT}_export_templates.tpz templates/version.txt 'templates/linux_*.x86_64' 'templates/windows_*_x86_64*.exe' -d $d
           rm Godot_v*  # 3 Go de moins : le disque de la machine se remplissait pendant l'export
+      - name: Dépendances Python (assetgen / glb)
+        run: python3 -m pip install --break-system-packages -q numpy scipy scikit-image fast-simplification xatlas pillow
       - run: tools/test.sh
       - if: env.CIBLE
         env: { MAJ_URL: "${{ vars.MAJ_URL }}" }  # adresse de mise à jour écrite dans maj.cfg
