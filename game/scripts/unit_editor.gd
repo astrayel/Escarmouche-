@@ -1,7 +1,8 @@
 class_name UnitEditor
 extends PanelContainer
-## Studio 3D natif d'édition d'unités (utilisé à la fois comme application Windows autonome via EscarmoucheUnitEditor.exe
-## et depuis le menu principal du jeu). Utilise directement les vrais modèles 3D .msh, animations .bones et shaders du jeu.
+## Studio 3D natif d'édition d'unités (application Windows autonome via EscarmoucheUnitEditor.exe
+## et atelier intégré au jeu). Modèles 3D .msh, animations .bones, export/import Blender (.glb/.gltf),
+## édition simple de modèle 3D, d'animations et de textures.
 signal closed
 
 const COSTUMES := ["rifle", "sabre", "smg", "lmg", "sniper", "grenadier", "sapper", "flamer", "officer", "medic", "cav_sabre", "cav_rifle"]
@@ -9,29 +10,51 @@ const HELMETS := ["adrian", "stahlhelm"]
 const BUILDINGS := ["barracks", "stable", "hq", "factory", "shipyard", "airfield"]
 const SCHOOLS := ["all", "fire", "ice", "storm", "earth", "light", "shadow"]
 const EFFECTS := ["blast", "chain", "frost", "heal", "shield", "haste", "stealth", "blink", "fear", "drain", "smoke", "transmute", "quake", "barricade"]
-const SWATCHES := [["Bleu", "5b7fa6"], ["Feld.", "6d7664"], ["Kaki", "7d714f"], ["Forêt", "3e4f39"], ["Garde", "7a2e2e"], ["Nuit", "2e3038"], ["Or", "c9a24c"], ["Arc.", "5a3d7a"]]
+const SWATCHES := [["Bleu", "5b7fa6"], ["Feld.", "6d7664"], ["Kaki", "7d714f"], ["Forêt", "3e4f39"], ["Garde", "7a2e2e"], ["Nuit", "2e3038"], ["Or", "c9a24c"], ["Sépia", "7c5c3e"]]
 const SCHOOL_COL := {"fire": "ff6b35", "ice": "67e8f9", "storm": "facc15", "earth": "d97706", "light": "fef08a", "shadow": "a855f7"}
+
+# Toutes les animations (label, clé interne, clip fantassin, clip cavalier)
+const ANIMS := [
+	["Repos", "idle", "idle", "ridle"],
+	["Repos Alt", "idle_alt", "rest", "rpat"],
+	["Marche", "walk", "walk", "rglow"],
+	["Course", "run", "run", "rgallop"],
+	["Course Alt", "run_alt", "sprint", "rglow"],
+	["Visée", "aim", "aim", "raim"],
+	["Genou", "kneel", "kneel", "raim"],
+	["Rechargement", "reload", "reload", "raim"],
+	["Assaut", "strike", "sstrike", "sstrike"],
+	["Assaut Alt", "strike_alt", "slunge", "spierce"],
+	["Salut", "salute", "salute", "rglance"],
+	["Mort", "death", "deathb", "death"],
+	["Mort Alt", "death_alt", "deathf", "deathl"],
+]
 
 var standalone := false
 var weapons: Array = []
 var powers: Array = []
 var magic_unlocked := false
+var secret_buf := ""
+var tabs: TabContainer
+var arc_tab_idx := -1
 var cur := {}
 var list_box := VBoxContainer.new()
 var search_edit: LineEdit
 var note := Label.new()
 var summary_lbl := Label.new()
 var bench_lbl := Label.new()
-var magic_box := VBoxContainer.new()
 var magic_opt: OptionButton
 var magic_desc := Label.new()
 var json_edit: TextEdit
 var school_filter := "all"
 var controls := {}
 
-# Scène 3D temps réel (vrais assets .msh / .bones / shaders)
+# Scène 3D temps réel
 var vp: SubViewport
 var preview_mi: MultiMeshInstance3D
+var custom_root: Node3D
+var custom_mesh: Mesh = null
+var custom_mesh_file := ""
 var preview_cam: Camera3D
 var preview_sun: DirectionalLight3D
 var preview_rim: DirectionalLight3D
@@ -41,11 +64,20 @@ var ring_nodes := {}
 var fx_root: Node3D
 var fx_list: Array = []
 
+# Éditeur simple de textures
+var tex_base_img: Image = null
+var tex_work_img: Image = null
+var tex_dirty := false
+var custom_tex_file := ""
+var tex_rect: TextureRect
+var tex_paint_down := false
+var tex_model_key := ""
+
 var cam_yaw := 0.52
 var cam_pitch := 0.34
 var cam_dist := 4.4
 var cam_pan_y := 0.0
-var drag_mode := 0 # 0=none, 1=orbit, 2=pan
+var drag_mode := 0
 var show_squad := false
 var squad_form := 0
 var show_ranges := false
@@ -53,9 +85,12 @@ var ground_mode := 0
 var light_mode := 0
 var preview_anim := "idle"
 var anim_paused := false
+var anim_loop := true
 var anim_speed := 1.0
 var preview_t := 0.0
 var preview_clip := Vector4(0, 1, 0, 1)
+var timeline_slider: HSlider
+var timeline_lbl: Label
 
 func _init(is_standalone := false) -> void:
 	standalone = is_standalone
@@ -76,6 +111,27 @@ func _ready() -> void:
 	_refresh_list()
 	_sync_form()
 
+# Écouteur silencieux du code secret : rien n'est affiché tant que le code n'est pas tapé au clavier
+func _input(ev: InputEvent) -> void:
+	if magic_unlocked or not (ev is InputEventKey) or not ev.pressed or ev.echo: return
+	var foc := get_viewport().gui_get_focus_owner()
+	if foc is LineEdit or foc is TextEdit or foc is SpinBox: return
+	var u: int = ev.unicode
+	if u >= 32 and u < 127:
+		secret_buf = (secret_buf + char(u).to_upper()).right(24)
+		for l in [10, 12, 8]:
+			if secret_buf.length() >= l and ClassDB.class_call_static("Core", "check_secret", secret_buf.right(l)):
+				_reveal_secret_tab(); break
+
+func _reveal_secret_tab() -> void:
+	if magic_unlocked: return
+	magic_unlocked = true
+	if tabs and arc_tab_idx >= 0: tabs.set_tab_hidden(arc_tab_idx, false)
+	if "vfx_magic_row" in controls: controls.vfx_magic_row.visible = true
+	if "btn_cast_3d" in controls: controls.btn_cast_3d.visible = true
+	Snd.ui("click")
+	_update_summary()
+
 func _custom_powers_path() -> String: return Rules.units_dir().path_join("_custom_powers.json")
 
 func _load_custom_powers() -> void:
@@ -91,6 +147,7 @@ func _load_custom_powers() -> void:
 		if not replaced: powers.append(cp)
 
 func _reset_cur() -> void:
+	custom_mesh = null; custom_mesh_file = ""; custom_tex_file = ""; tex_dirty = false; tex_model_key = ""
 	cur = {
 		"format": "escarmouche-unit-v1",
 		"id": "unite_" + str(int(Time.get_unix_time_from_system()) % 10000),
@@ -99,8 +156,10 @@ func _reset_cur() -> void:
 		"at": "barracks", "squad": 6, "cost": [100, 0], "time": 180,
 		"appearance": {
 			"costume": "rifle", "helmet": "adrian", "tint": "", "tint_strength": 0.65,
-			"wear": 0.0, "scale": 1.0, "scale_xyz": [1.0, 1.0, 1.0],
-			"vfx": {"muzzle_color": "#ffd27a", "aura_color": "#e0a94a", "magic_color": "#a78bfa", "trail": "none"},
+			"wear": 0.0, "roughness": 0.78, "metallic": 0.05,
+			"scale": 1.0, "scale_xyz": [1.0, 1.0, 1.0], "offset_y": 0.0, "pitch": 0.0, "roll": 0.0,
+			"anim_speed": 1.0, "custom_mesh": "", "custom_texture": "",
+			"vfx": {"muzzle_color": "#ffd27a", "aura_color": "#e0a94a", "magic_color": "#a78bfa"},
 		},
 		"stats": {"hp": 240, "armor": 4, "speed": 300, "sight": 58, "aura": 0, "heal": 0, "mines": 0, "smoke": 0, "aa": 0, "aa_range": 0},
 		"weapon1": "rifle_std", "weapon2": null, "magic": null,
@@ -112,14 +171,15 @@ func _build() -> void:
 	var root := VBoxContainer.new(); root.add_theme_constant_override("separation", 8); add_child(root)
 
 	# --- BARRE SUPÉRIEURE ---
-	var hdr := HBoxContainer.new(); hdr.add_theme_constant_override("separation", 8); root.add_child(hdr)
-	hdr.add_child(App.text("ESCARMOUCHE · STUDIO D'UNITÉS 3D" if standalone else tr("UNIT_CREATOR"), 22, App.GOLD, true))
+	var hdr := HBoxContainer.new(); hdr.add_theme_constant_override("separation", 6); root.add_child(hdr)
+	hdr.add_child(App.text("ESCARMOUCHE · STUDIO D'UNITÉS 3D" if standalone else tr("UNIT_CREATOR"), 21, App.GOLD, true))
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hdr.add_child(sp)
 	hdr.add_child(App.button("Dupliquer", _duplicate_cur))
-	hdr.add_child(App.button("UC_FOLDER", func(): OS.shell_open(Rules.units_dir())))
+	hdr.add_child(App.button("Exporter 3D (.glb)", _export_glb_dialog))
+	hdr.add_child(App.button("Importer 3D (.glb)", _import_glb_dialog))
 	hdr.add_child(App.button("UC_IMPORT", _import_dialog))
-	hdr.add_child(App.button("Exporter JSON", _export_dialog))
-	hdr.add_child(App.button("UC_SAVE", _save_cur, 150))
+	hdr.add_child(App.button("UC_FOLDER", func(): OS.shell_open(Rules.units_dir())))
+	hdr.add_child(App.button("UC_SAVE", _save_cur, 140))
 	hdr.add_child(App.button("Quitter" if standalone else "BACK", func():
 		if standalone: get_tree().quit()
 		else: closed.emit()
@@ -128,7 +188,7 @@ func _build() -> void:
 	var body := HBoxContainer.new(); body.size_flags_vertical = Control.SIZE_EXPAND_FILL; body.add_theme_constant_override("separation", 10); root.add_child(body)
 
 	# --- 1. BIBLIOTHÈQUE D'UNITÉS (GAUCHE) ---
-	var left := VBoxContainer.new(); left.custom_minimum_size.x = 225; left.add_theme_constant_override("separation", 6); body.add_child(left)
+	var left := VBoxContainer.new(); left.custom_minimum_size.x = 220; left.add_theme_constant_override("separation", 6); body.add_child(left)
 	left.add_child(App.button("UC_NEW", func(): _reset_cur(); _sync_form()))
 	search_edit = LineEdit.new(); search_edit.placeholder_text = "Rechercher…"; search_edit.text_changed.connect(func(_s): _refresh_list()); left.add_child(search_edit)
 	var lsc := ScrollContainer.new(); lsc.size_flags_vertical = Control.SIZE_EXPAND_FILL; lsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; left.add_child(lsc)
@@ -136,7 +196,7 @@ func _build() -> void:
 	left.add_child(App.text("Modèles rapides", 13, App.DIM, true))
 	var tpl_g := GridContainer.new(); tpl_g.columns = 2; left.add_child(tpl_g)
 	for tpl in [["Chasseur", "chasseur"], ["Sniper", "sniper"], ["Hussard", "hussard"], ["Assaut", "assaut"]]:
-		var tb := App.button(tpl[0], func(): _load_template(tpl[1]), 102); tb.custom_minimum_size.y = 30; tpl_g.add_child(tb)
+		var tb := App.button(tpl[0], func(): _load_template(tpl[1]), 100); tb.custom_minimum_size.y = 30; tpl_g.add_child(tb)
 	left.add_child(App.button("UC_DELETE", _delete_cur))
 
 	# --- 2. SCÈNE 3D INTERACTIVE (CENTRE) ---
@@ -144,11 +204,11 @@ func _build() -> void:
 
 	var vp_top := HBoxContainer.new(); vp_top.add_theme_constant_override("separation", 6); mid.add_child(vp_top)
 	var sq_btn := CheckButton.new(); sq_btn.text = "Escouade 3D"; sq_btn.toggled.connect(func(v): show_squad = v; _update_preview_mesh()); vp_top.add_child(sq_btn)
-	var fm_opt := App.choice(["Carré", "Ligne", "Colonne", "Coin"], 0, func(i): squad_form = i; _update_preview_mesh(), 96); vp_top.add_child(fm_opt)
+	var fm_opt := App.choice(["Carré", "Ligne", "Colonne", "Coin"], 0, func(i): squad_form = i; _update_preview_mesh(), 92); vp_top.add_child(fm_opt)
 	var rg_btn := CheckButton.new(); rg_btn.text = "Portées"; rg_btn.toggled.connect(func(v): show_ranges = v; _update_3d_rings()); vp_top.add_child(rg_btn)
-	var lt_opt := App.choice(["Atelier", "Jour", "Crépuscule", "Nuit"], 0, func(i): light_mode = i; _apply_lighting(), 104); vp_top.add_child(lt_opt)
-	var gr_opt := App.choice(["Socle", "Herbe", "Tranchée"], 0, func(i): ground_mode = i; _apply_ground(), 96); vp_top.add_child(gr_opt)
-	var rst := App.button("Recentrer", func(): cam_yaw = 0.52; cam_pitch = 0.34; cam_dist = 4.4; cam_pan_y = 0.0, 88); rst.custom_minimum_size.y = 32; vp_top.add_child(rst)
+	var lt_opt := App.choice(["Atelier", "Jour", "Crépuscule", "Nuit"], 0, func(i): light_mode = i; _apply_lighting(), 100); vp_top.add_child(lt_opt)
+	var gr_opt := App.choice(["Socle", "Herbe", "Tranchée"], 0, func(i): ground_mode = i; _apply_ground(), 92); vp_top.add_child(gr_opt)
+	var rst := App.button("Recentrer", func(): cam_yaw = 0.52; cam_pitch = 0.34; cam_dist = 4.4; cam_pan_y = 0.0, 86); rst.custom_minimum_size.y = 32; vp_top.add_child(rst)
 
 	var vp_panel := PanelContainer.new(); vp_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL; mid.add_child(vp_panel)
 	var vpc := SubViewportContainer.new(); vpc.stretch = true; vpc.size_flags_horizontal = Control.SIZE_EXPAND_FILL; vpc.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -156,34 +216,41 @@ func _build() -> void:
 	vp = SubViewport.new(); vp.own_world_3d = true; vp.msaa_3d = Viewport.MSAA_4X; vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS; vpc.add_child(vp)
 	_init_3d_stage()
 
-	# Barre d'animations + déclencheurs VFX 3D
+	# Barre rapide d'animations (sélecteur des 13 animations + lecture/pause + VFX)
 	var anim_row := HBoxContainer.new(); anim_row.add_theme_constant_override("separation", 5); mid.add_child(anim_row)
-	for a in [["Repos", "idle"], ["Course", "run"], ["Visée", "aim"], ["Genou", "kneel"], ["Assaut", "strike"], ["Salut", "salute"]]:
-		var b := App.button(a[0], func(): preview_anim = a[1]; anim_paused = false; _update_preview_mesh(), 66); b.custom_minimum_size.y = 32; anim_row.add_child(b)
-	var pause_b := App.button("❚❚", func(): anim_paused = not anim_paused, 36); pause_b.custom_minimum_size.y = 32; anim_row.add_child(pause_b)
+	var anim_opt := App.choice(ANIMS.map(func(a): return a[0]), 0, func(i): preview_anim = ANIMS[i][1]; anim_paused = false; _update_preview_mesh(), 155)
+	anim_row.add_child(anim_opt); controls["anim_opt"] = anim_opt
+	for qa in [["Repos", 0], ["Marche", 2], ["Course", 3], ["Visée", 5], ["Rech.", 7], ["Assaut", 8], ["Mort", 11]]:
+		var b := App.button(qa[0], func(): anim_opt.selected = qa[1]; preview_anim = ANIMS[qa[1]][1]; anim_paused = false; _update_preview_mesh(), 60)
+		b.custom_minimum_size.y = 32; anim_row.add_child(b)
+	var pause_b := App.button("❚❚", func(): anim_paused = not anim_paused, 34); pause_b.custom_minimum_size.y = 32; anim_row.add_child(pause_b)
 	var sp_v := Control.new(); sp_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; anim_row.add_child(sp_v)
-	var fire_b := App.button("Tester tir", _trigger_3d_fire, 92); fire_b.custom_minimum_size.y = 32; anim_row.add_child(fire_b)
-	var cast_b := App.button("Tester sort", _trigger_3d_cast, 96); cast_b.custom_minimum_size.y = 32; anim_row.add_child(cast_b); controls["btn_cast_3d"] = cast_b
+	var fire_b := App.button("Tester tir", _trigger_3d_fire, 88); fire_b.custom_minimum_size.y = 32; anim_row.add_child(fire_b)
+	var cast_b := App.button("Tester sort", _trigger_3d_cast, 92); cast_b.custom_minimum_size.y = 32; cast_b.visible = false; anim_row.add_child(cast_b); controls["btn_cast_3d"] = cast_b
 
-	# Bandeau résumé tactique + coût équilibré
+	# Bandeau résumé tactique
 	var sum_bar := PanelContainer.new(); mid.add_child(sum_bar)
 	var sum_h := HBoxContainer.new(); sum_bar.add_child(sum_h)
 	summary_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL; summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	summary_lbl.add_theme_font_size_override("font_size", 14); summary_lbl.add_theme_color_override("font_color", App.INK); sum_h.add_child(summary_lbl)
 	sum_h.add_child(App.button("Coût équilibré", _apply_suggested_cost, 130))
 
-	# --- 3. INSPECTEUR 6 ONGLETS (DROITE) ---
-	var tabs := TabContainer.new(); tabs.custom_minimum_size.x = 450; tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL; body.add_child(tabs)
+	# --- 3. INSPECTEUR PAR ONGLETS (DROITE) ---
+	tabs = TabContainer.new(); tabs.custom_minimum_size.x = 465; tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL; body.add_child(tabs)
 	var make_tab := func(title: String) -> VBoxContainer:
 		var sc := ScrollContainer.new(); sc.name = title; sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; tabs.add_child(sc)
 		var vb := VBoxContainer.new(); vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; vb.add_theme_constant_override("separation", 7); sc.add_child(vb); return vb
 
 	var t_id: VBoxContainer = make_tab.call("Identité")
 	var t_gfx: VBoxContainer = make_tab.call("Modèle 3D")
+	var t_tex: VBoxContainer = make_tab.call("Textures")
+	var t_anim: VBoxContainer = make_tab.call("Animations")
 	var t_wep: VBoxContainer = make_tab.call("Armes")
 	var t_stat: VBoxContainer = make_tab.call("Stats")
-	var t_arc: VBoxContainer = make_tab.call("Arcanes")
 	var t_json: VBoxContainer = make_tab.call("JSON")
+	var t_arc: VBoxContainer = make_tab.call("Arcanes")
+	arc_tab_idx = tabs.get_tab_count() - 1
+	tabs.set_tab_hidden(arc_tab_idx, true) # Totalement invisible tant que le code secret n'est pas saisi
 
 	var add_line := func(parent: VBoxContainer, key: String, label_k: String) -> LineEdit:
 		var e := LineEdit.new(); e.custom_minimum_size.x = 220; e.text_changed.connect(func(_s): _on_edit()); parent.add_child(App.row(label_k, e)); controls[key] = e; return e
@@ -203,11 +270,27 @@ func _build() -> void:
 	add_spin.call(t_id, "cost_f", "UC_COST_F", 0, 1000, 5, 0)
 	add_spin.call(t_id, "time", "Temps (tics)", 40, 1200, 10, 180)
 
-	# Onglet 2 : Modèle 3D, Matériaux, Proportions & VFX
-	var c_opt := App.choice(COSTUMES.map(func(c): return tr("U_" + c)), 0, func(_i): _on_edit(), 230)
+	# Onglet 2 : Modèle 3D, Proportions, Posture & Blender
+	var c_opt := App.choice(COSTUMES.map(func(c): return tr("U_" + c)), 0, func(_i): _on_costume_changed(), 230)
 	t_gfx.add_child(App.row("UC_COSTUME", c_opt)); controls["costume"] = c_opt
-	var h_opt := App.choice(["Adrian (Bleu)", "Stahlhelm (Rouge)"], 0, func(_i): _on_edit(), 230)
+	var h_opt := App.choice(["Adrian (Bleu)", "Stahlhelm (Rouge)"], 0, func(_i): _on_costume_changed(), 230)
 	t_gfx.add_child(App.row("UC_HELMET", h_opt)); controls["helmet"] = h_opt
+	var mesh_row := HBoxContainer.new(); t_gfx.add_child(mesh_row)
+	mesh_row.add_child(App.button("Exporter .glb (Blender)", _export_glb_dialog))
+	mesh_row.add_child(App.button("Importer .glb/.gltf", _import_glb_dialog))
+	mesh_row.add_child(App.button("Origine", _clear_custom_mesh))
+	var mesh_lbl := App.text("Modèle natif du jeu", 12, App.DIM); t_gfx.add_child(mesh_lbl); controls["mesh_lbl"] = mesh_lbl
+
+	t_gfx.add_child(HSeparator.new()); t_gfx.add_child(App.text("Proportions & Posture 3D", 14, App.GOLD, true))
+	add_spin.call(t_gfx, "scale", "UC_SCALE", 0.75, 1.45, 0.05, 1.0)
+	add_spin.call(t_gfx, "scale_x", "Carrure (X)", 0.75, 1.45, 0.05, 1.0)
+	add_spin.call(t_gfx, "scale_y", "Hauteur (Y)", 0.75, 1.45, 0.05, 1.0)
+	add_spin.call(t_gfx, "scale_z", "Profondeur (Z)", 0.75, 1.45, 0.05, 1.0)
+	add_spin.call(t_gfx, "offset_y", "Décalage sol (Y)", -0.4, 0.8, 0.05, 0.0)
+	add_spin.call(t_gfx, "pitch", "Inclinaison avant (°)", -25.0, 25.0, 1.0, 0.0)
+	add_spin.call(t_gfx, "roll", "Penché latéral (°)", -25.0, 25.0, 1.0, 0.0)
+
+	t_gfx.add_child(HSeparator.new()); t_gfx.add_child(App.text("Matériau & Effets", 14, App.GOLD, true))
 	var tint_row := HBoxContainer.new(); var tint_on := CheckBox.new(); var tint_col := ColorPickerButton.new(); tint_col.custom_minimum_size = Vector2(90, 28); tint_col.color = Color("5b7fa6")
 	tint_on.toggled.connect(func(_v): _on_edit()); tint_col.color_changed.connect(func(_c): tint_on.button_pressed = true; _on_edit())
 	tint_row.add_child(tint_on); tint_row.add_child(tint_col)
@@ -219,17 +302,58 @@ func _build() -> void:
 		sw_grid.add_child(b)
 	add_spin.call(t_gfx, "tint_strength", "Intensité teinte", 0.1, 1.0, 0.05, 0.65)
 	add_spin.call(t_gfx, "wear", "Usure / Patine", 0.0, 0.65, 0.05, 0.0)
-	t_gfx.add_child(HSeparator.new()); t_gfx.add_child(App.text("Proportions 3D", 14, App.GOLD, true))
-	add_spin.call(t_gfx, "scale", "UC_SCALE", 0.75, 1.45, 0.05, 1.0)
-	add_spin.call(t_gfx, "scale_x", "Carrure (X)", 0.75, 1.45, 0.05, 1.0)
-	add_spin.call(t_gfx, "scale_y", "Hauteur (Y)", 0.75, 1.45, 0.05, 1.0)
-	add_spin.call(t_gfx, "scale_z", "Profondeur (Z)", 0.75, 1.45, 0.05, 1.0)
-	t_gfx.add_child(HSeparator.new()); t_gfx.add_child(App.text("Couleurs VFX 3D", 14, App.GOLD, true))
-	for vc in [["vfx_muzzle", "Flash de tir", "ffd27a"], ["vfx_aura", "Cercle d'aura", "e0a94a"], ["vfx_magic", "Énergie sort", "a78bfa"]]:
+	add_spin.call(t_gfx, "roughness", "Rugosité PBR (custom)", 0.1, 1.0, 0.05, 0.78)
+	add_spin.call(t_gfx, "metallic", "Métallicité (custom)", 0.0, 1.0, 0.05, 0.05)
+	for vc in [["vfx_muzzle", "Flash de tir", "ffd27a"], ["vfx_aura", "Cercle d'aura", "e0a94a"]]:
 		var cp := ColorPickerButton.new(); cp.custom_minimum_size = Vector2(90, 28); cp.color = Color(vc[2]); cp.color_changed.connect(func(_c): _on_edit())
 		t_gfx.add_child(App.row(vc[1], cp)); controls[vc[0]] = cp
+	var mg_cp := ColorPickerButton.new(); mg_cp.custom_minimum_size = Vector2(90, 28); mg_cp.color = Color("a78bfa"); mg_cp.color_changed.connect(func(_c): _on_edit())
+	var mg_row := App.row("Énergie sort", mg_cp); mg_row.visible = false; t_gfx.add_child(mg_row); controls["vfx_magic"] = mg_cp; controls["vfx_magic_row"] = mg_row
 
-	# Onglet 3 : Armes + Réglage fin
+	# Onglet 3 : Éditeur simple de Textures (retouche directe + pinceau + PNG)
+	t_tex.add_child(App.text("Peinture directe (clic-glisser sur la texture)", 13, App.DIM))
+	var tex_frame := PanelContainer.new(); t_tex.add_child(tex_frame)
+	tex_rect = TextureRect.new(); tex_rect.custom_minimum_size = Vector2(280, 280); tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_STOP; tex_rect.gui_input.connect(_on_tex_paint); tex_frame.add_child(tex_rect)
+	var brush_row := HBoxContainer.new(); t_tex.add_child(brush_row)
+	var bcol := ColorPickerButton.new(); bcol.custom_minimum_size = Vector2(70, 28); bcol.color = Color("c9a24c"); controls["brush_col"] = bcol; brush_row.add_child(App.row("Pinceau", bcol))
+	var bsz := SpinBox.new(); bsz.min_value = 2; bsz.max_value = 32; bsz.step = 1; bsz.value = 8; controls["brush_size"] = bsz; brush_row.add_child(App.row("Rayon", bsz))
+	t_tex.add_child(App.text("Réglages colorimétriques", 14, App.GOLD, true))
+	var add_tex_sl := func(key: String, lbl: String, mn: float, mx: float, val: float) -> void:
+		var sl := HSlider.new(); sl.min_value = mn; sl.max_value = mx; sl.step = 0.02; sl.value = val; sl.custom_minimum_size.x = 200
+		sl.value_changed.connect(func(_v): _apply_tex_adjustments())
+		t_tex.add_child(App.row(lbl, sl)); controls[key] = sl
+	add_tex_sl.call("tex_hue", "Teinte (Hue)", -0.5, 0.5, 0.0)
+	add_tex_sl.call("tex_sat", "Saturation", 0.0, 2.0, 1.0)
+	add_tex_sl.call("tex_val", "Luminosité", 0.4, 1.6, 1.0)
+	var tex_btns := HBoxContainer.new(); t_tex.add_child(tex_btns)
+	tex_btns.add_child(App.button("Exporter PNG", _export_png_dialog))
+	tex_btns.add_child(App.button("Importer PNG", _import_png_dialog))
+	tex_btns.add_child(App.button("Réinitialiser", _reset_texture))
+
+	# Onglet 4 : Éditeur simple d'Animations (13 animations + timeline + vitesse)
+	t_anim.add_child(App.text("Bibliothèque d'animations", 14, App.GOLD, true))
+	var ag := GridContainer.new(); ag.columns = 3; t_anim.add_child(ag)
+	for i in ANIMS.size():
+		var ab := App.button(ANIMS[i][0], func():
+			controls.anim_opt.selected = i; preview_anim = ANIMS[i][1]; anim_paused = false; _update_preview_mesh()
+		, 132); ab.custom_minimum_size.y = 32; ag.add_child(ab)
+	t_anim.add_child(HSeparator.new()); t_anim.add_child(App.text("Contrôle & Timeline", 14, App.GOLD, true))
+	timeline_lbl = App.text("Image : 0 / 1", 13, App.DIM); t_anim.add_child(timeline_lbl)
+	timeline_slider = HSlider.new(); timeline_slider.min_value = 0; timeline_slider.max_value = 1; timeline_slider.step = 1
+	timeline_slider.value_changed.connect(func(v):
+		if anim_paused:
+			var cnt := maxf(1.0, preview_clip.y)
+			preview_t = (v / cnt) / maxf(0.1, preview_clip.w)
+	)
+	t_anim.add_child(timeline_slider)
+	var aspd := SpinBox.new(); aspd.min_value = 0.25; aspd.max_value = 2.5; aspd.step = 0.05; aspd.value = 1.0; aspd.custom_minimum_size.x = 110
+	aspd.value_changed.connect(func(v): anim_speed = float(v); _on_edit())
+	t_anim.add_child(App.row("Vitesse d'animation (×)", aspd)); controls["anim_speed"] = aspd
+	var aloop := CheckButton.new(); aloop.text = "Lecture en boucle"; aloop.button_pressed = true; aloop.toggled.connect(func(v): anim_loop = v); t_anim.add_child(aloop)
+	var apause := CheckButton.new(); apause.text = "Mode image par image (Pause)"; apause.toggled.connect(func(v): anim_paused = v); t_anim.add_child(apause)
+
+	# Onglet 5 : Armes + Réglage fin
 	var w_labels := weapons.map(func(w): return "%s (%d dmg, %d m)" % [w[_lang()], int(w.w.dmg), int(w.w.range / 100)])
 	var w1 := App.choice(w_labels, 0, func(_i): _fill_w_tune(1); _on_edit(), 270); t_wep.add_child(App.row("UC_W1", w1)); controls["w1"] = w1
 	var w1_custom := CheckBox.new(); w1_custom.text = "Réglage fin Arme 1"; w1_custom.toggled.connect(func(v): controls["w1_box"].visible = v; _on_edit()); t_wep.add_child(w1_custom); controls["w1_custom"] = w1_custom
@@ -252,7 +376,7 @@ func _build() -> void:
 	add_spin.call(w2_box, "w2_reload", "Recharge (tics)", 4, 400, 2, 26)
 	add_spin.call(w2_box, "w2_acc", "Précision", 1, 100, 1, 20)
 
-	# Onglet 4 : Stats + Banc d'Essai
+	# Onglet 6 : Stats + Banc d'Essai
 	add_spin.call(t_stat, "hp", "UC_HP", 60, 2500, 10, 240)
 	add_spin.call(t_stat, "armor", "UC_ARMOR", 0, 110, 1, 4)
 	add_spin.call(t_stat, "speed", "UC_SPEED", 120, 1000, 10, 300)
@@ -266,36 +390,29 @@ func _build() -> void:
 	t_stat.add_child(HSeparator.new()); t_stat.add_child(App.text("Banc d'Essai (vs unités officielles)", 14, App.GOLD, true))
 	bench_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; bench_lbl.add_theme_font_size_override("font_size", 13); bench_lbl.add_theme_color_override("font_color", App.DIM); t_stat.add_child(bench_lbl)
 
-	# Onglet 5 : Arcanes (Code secret + 54 pouvoirs + Créateur de pouvoirs personnalisés)
-	var sec := LineEdit.new(); sec.placeholder_text = tr("UC_SECRET_PH"); sec.custom_minimum_size.x = 220
-	sec.text_changed.connect(func(t: String):
-		if not magic_unlocked and ClassDB.class_call_static("Core", "check_secret", t):
-			magic_unlocked = true; magic_box.visible = true; note.modulate = Color("c77dff"); note.text = tr("UC_MAGIC_UNLOCKED"); _update_summary()
-	)
-	t_arc.add_child(App.row("UC_SECRET", sec))
-	magic_box.visible = false; magic_box.add_theme_constant_override("separation", 6); t_arc.add_child(magic_box)
-	var sch := App.choice(SCHOOLS, 0, func(i): school_filter = SCHOOLS[i]; _fill_magic_opt(), 230)
-	magic_box.add_child(App.row("UC_MAGIC_SCHOOL", sch))
-	magic_opt = OptionButton.new(); magic_opt.custom_minimum_size.x = 260; magic_opt.item_selected.connect(func(_i): _on_magic_selected())
-	magic_box.add_child(App.row("UC_MAGIC_POWER", magic_opt))
-	magic_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; magic_desc.add_theme_color_override("font_color", Color("d8b4fe")); magic_box.add_child(magic_desc)
-	magic_box.add_child(HSeparator.new())
-	magic_box.add_child(App.text("Créer / Modifier un pouvoir personnalisé", 14, Color("c77dff"), true))
-	add_line.call(magic_box, "cp_id", "ID pouvoir")
-	add_line.call(magic_box, "cp_fr", "Nom (FR)")
-	add_line.call(magic_box, "cp_en", "Nom (EN)")
-	var cp_sch := App.choice(SCHOOLS.slice(1), 0, func(_i): pass, 220); magic_box.add_child(App.row("École", cp_sch)); controls["cp_school"] = cp_sch
-	var cp_eff := App.choice(EFFECTS, 0, func(_i): pass, 220); magic_box.add_child(App.row("Effet", cp_eff)); controls["cp_effect"] = cp_eff
-	add_spin.call(magic_box, "cp_cd", "Recharge (tics)", 40, 1200, 10, 220)
-	add_spin.call(magic_box, "cp_pow", "Puissance", 10, 1000, 10, 200)
-	add_spin.call(magic_box, "cp_range", "Portée (cm)", 500, 12000, 250, 6000)
-	add_spin.call(magic_box, "cp_rad", "Rayon (cm)", 150, 1200, 50, 450)
-	magic_box.add_child(App.button("Enregistrer & équiper ce pouvoir", _save_custom_power))
-	_fill_magic_opt()
-
-	# Onglet 6 : JSON ouvert en direct
-	json_edit = TextEdit.new(); json_edit.custom_minimum_size.y = 480; json_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL; t_json.add_child(json_edit)
+	# Onglet 7 : JSON
+	json_edit = TextEdit.new(); json_edit.custom_minimum_size.y = 460; json_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL; t_json.add_child(json_edit)
 	t_json.add_child(App.button("Appliquer ce JSON", _apply_json_text))
+
+	# Onglet 8 (CACHÉ par défaut — révélé uniquement si le code secret est saisi au clavier)
+	var sch := App.choice(SCHOOLS, 0, func(i): school_filter = SCHOOLS[i]; _fill_magic_opt(), 230)
+	t_arc.add_child(App.row("UC_MAGIC_SCHOOL", sch))
+	magic_opt = OptionButton.new(); magic_opt.custom_minimum_size.x = 260; magic_opt.item_selected.connect(func(_i): _on_magic_selected())
+	t_arc.add_child(App.row("UC_MAGIC_POWER", magic_opt))
+	magic_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; magic_desc.add_theme_color_override("font_color", Color("d8b4fe")); t_arc.add_child(magic_desc)
+	t_arc.add_child(HSeparator.new())
+	t_arc.add_child(App.text("Créer / Modifier un pouvoir personnalisé", 14, Color("c77dff"), true))
+	add_line.call(t_arc, "cp_id", "ID pouvoir")
+	add_line.call(t_arc, "cp_fr", "Nom (FR)")
+	add_line.call(t_arc, "cp_en", "Nom (EN)")
+	var cp_sch := App.choice(SCHOOLS.slice(1), 0, func(_i): pass, 220); t_arc.add_child(App.row("École", cp_sch)); controls["cp_school"] = cp_sch
+	var cp_eff := App.choice(EFFECTS, 0, func(_i): pass, 220); t_arc.add_child(App.row("Effet", cp_eff)); controls["cp_effect"] = cp_eff
+	add_spin.call(t_arc, "cp_cd", "Recharge (tics)", 40, 1200, 10, 220)
+	add_spin.call(t_arc, "cp_pow", "Puissance", 10, 1000, 10, 200)
+	add_spin.call(t_arc, "cp_range", "Portée (cm)", 500, 12000, 250, 6000)
+	add_spin.call(t_arc, "cp_rad", "Rayon (cm)", 150, 1200, 50, 450)
+	t_arc.add_child(App.button("Enregistrer & équiper ce pouvoir", _save_custom_power))
+	_fill_magic_opt()
 
 	# Pied de page
 	var foot := HBoxContainer.new(); root.add_child(foot)
@@ -311,8 +428,8 @@ func _init_3d_stage() -> void:
 	preview_env = Environment.new(); preview_env.background_mode = Environment.BG_COLOR; preview_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; preview_env.tonemap_mode = Environment.TONE_MAPPER_ACES; preview_cam.environment = preview_env
 	plinth_mi = MeshInstance3D.new(); vp.add_child(plinth_mi)
 	preview_mi = MultiMeshInstance3D.new(); vp.add_child(preview_mi)
+	custom_root = Node3D.new(); vp.add_child(custom_root)
 	fx_root = Node3D.new(); vp.add_child(fx_root)
-	# Anneaux de portée 3D sur le sol
 	for rk in ["w1", "aura", "heal", "magic"]:
 		var rmi := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 0.96; tm.outer_radius = 1.0; tm.rings = 48; tm.ring_segments = 8
 		rmi.mesh = tm; rmi.position.y = 0.04; rmi.visible = false
@@ -324,19 +441,19 @@ func _init_3d_stage() -> void:
 func _apply_lighting() -> void:
 	if preview_sun == null: return
 	match light_mode:
-		1: # Jour
+		1:
 			preview_sun.rotation_degrees = Vector3(-48, 42, 0); preview_sun.light_color = Color("fff3dc"); preview_sun.light_energy = 2.1
 			preview_rim.rotation_degrees = Vector3(-20, -135, 0); preview_rim.light_color = Color("9cc4f0"); preview_rim.light_energy = 0.65
 			preview_env.background_color = Color("3a4754"); preview_env.ambient_light_color = Color("b9cce0"); preview_env.ambient_light_energy = 0.85
-		2: # Crépuscule
+		2:
 			preview_sun.rotation_degrees = Vector3(-16, 70, 0); preview_sun.light_color = Color("ff9e5e"); preview_sun.light_energy = 2.0
 			preview_rim.rotation_degrees = Vector3(-25, -110, 0); preview_rim.light_color = Color("6b6fa8"); preview_rim.light_energy = 0.75
 			preview_env.background_color = Color("241a24"); preview_env.ambient_light_color = Color("9c7c8e"); preview_env.ambient_light_energy = 0.65
-		3: # Nuit
+		3:
 			preview_sun.rotation_degrees = Vector3(-40, -30, 0); preview_sun.light_color = Color("7ea4d8"); preview_sun.light_energy = 1.1
 			preview_rim.rotation_degrees = Vector3(-18, 130, 0); preview_rim.light_color = Color("e0a94a"); preview_rim.light_energy = 0.9
 			preview_env.background_color = Color("0e1118"); preview_env.ambient_light_color = Color("435570"); preview_env.ambient_light_energy = 0.5
-		_: # Atelier 1914
+		_:
 			preview_sun.rotation_degrees = Vector3(-36, 52, 0); preview_sun.light_color = Color("ffe0b0"); preview_sun.light_energy = 1.85
 			preview_rim.rotation_degrees = Vector3(-18, -125, 0); preview_rim.light_color = Color("7aa2d8"); preview_rim.light_energy = 0.75
 			preview_env.background_color = Color("18120e"); preview_env.ambient_light_color = Color("a5b4cc"); preview_env.ambient_light_energy = 0.75
@@ -356,7 +473,7 @@ func _on_preview_input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton:
 		if ev.button_index == MOUSE_BUTTON_LEFT: drag_mode = 1 if ev.pressed else 0
 		elif ev.button_index == MOUSE_BUTTON_RIGHT: drag_mode = 2 if ev.pressed else 0
-		elif ev.button_index == MOUSE_BUTTON_WHEEL_UP: cam_dist = maxf(2.2, cam_dist - 0.35)
+		elif ev.button_index == MOUSE_BUTTON_WHEEL_UP: cam_dist = maxf(2.0, cam_dist - 0.35)
 		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN: cam_dist = minf(16.0, cam_dist + 0.35)
 	elif ev is InputEventMouseMotion:
 		if drag_mode == 1:
@@ -366,34 +483,36 @@ func _on_preview_input(ev: InputEvent) -> void:
 			cam_pan_y = clampf(cam_pan_y - ev.relative.y * 0.008, -0.8, 1.6)
 
 func _process(dt: float) -> void:
-	if DisplayServer.get_name() == "headless" or preview_mi == null or preview_mi.multimesh == null: return
+	if DisplayServer.get_name() == "headless" or preview_cam == null: return
 	if not anim_paused: preview_t += dt * anim_speed
-	if drag_mode == 0: cam_yaw += dt * 0.22
-	var f0 := preview_clip.x; var cnt := maxf(1.0, preview_clip.y); var spd := maxf(0.1, preview_clip.w)
-	var ph := fmod(preview_t * spd, 1.0) * cnt
-	var a := f0 + floorf(ph); var b := f0 + fmod(floorf(ph) + 1.0, cnt)
-	var mm := preview_mi.multimesh
-	for idx in mm.instance_count:
-		var p_i := fmod(ph + idx * 1.37, cnt)
-		mm.set_instance_custom_data(idx, Color(f0 + floorf(p_i), f0 + fmod(floorf(p_i) + 1.0, cnt), p_i - floorf(p_i), 0.0))
-	# Caméra orbitale 3D
+	if drag_mode == 0: cam_yaw += dt * 0.20
+	if preview_mi and preview_mi.visible and preview_mi.multimesh:
+		var f0 := preview_clip.x; var cnt := maxf(1.0, preview_clip.y); var spd := maxf(0.1, preview_clip.w)
+		var raw_ph := preview_t * spd
+		var norm_ph := fmod(raw_ph, 1.0) if anim_loop else minf(raw_ph, 0.999)
+		var ph := norm_ph * cnt
+		if timeline_slider and not anim_paused:
+			timeline_slider.set_value_no_signal(floorf(ph))
+		if timeline_lbl:
+			timeline_lbl.text = "Image : %d / %d" % [int(floorf(ph)) + 1, int(cnt)]
+		var mm := preview_mi.multimesh
+		for idx in mm.instance_count:
+			var p_i := fmod(ph + idx * 1.37, cnt) if anim_loop else ph
+			var next_i := fmod(floorf(p_i) + 1.0, cnt) if anim_loop else minf(floorf(p_i) + 1.0, cnt - 1.0)
+			mm.set_instance_custom_data(idx, Color(f0 + floorf(p_i), f0 + next_i, p_i - floorf(p_i), 0.0))
 	var horse: bool = str(COSTUMES[controls.costume.selected]).begins_with("cav_") if "costume" in controls else false
 	var focus := Vector3(0, (1.25 if horse else 0.92) + cam_pan_y, 0)
 	var d := cam_dist * (1.45 if show_squad else 1.0) * (1.25 if horse else 1.0)
 	var pos := focus + Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch)) * d
 	preview_cam.look_at_from_position(pos, focus)
-	# Mise à jour des effets 3D (tir / sort)
 	for i in range(fx_list.size() - 1, -1, -1):
 		var fx: Dictionary = fx_list[i]; fx.t += dt
 		var p: float = fx.t / fx.dur
-		if p >= 1.0:
-			fx.node.queue_free(); fx_list.remove_at(i); continue
+		if p >= 1.0: fx.node.queue_free(); fx_list.remove_at(i); continue
 		if fx.kind == "ring":
-			var s := lerpf(0.2, fx.max_r, p); fx.node.scale = Vector3(s, 1.0, s)
-			fx.mat.albedo_color.a = (1.0 - p) * 0.85
+			var s := lerpf(0.2, fx.max_r, p); fx.node.scale = Vector3(s, 1.0, s); fx.mat.albedo_color.a = (1.0 - p) * 0.85
 		elif fx.kind == "bolt":
-			fx.node.position = fx.a.lerp(fx.b, p)
-			fx.mat.albedo_color.a = 1.0 - p * 0.6
+			fx.node.position = fx.a.lerp(fx.b, p); fx.mat.albedo_color.a = 1.0 - p * 0.6
 
 func _trigger_3d_fire() -> void:
 	if DisplayServer.get_name() == "headless" or fx_root == null: return
@@ -405,7 +524,7 @@ func _trigger_3d_fire() -> void:
 		fx_list.append({"kind": "bolt", "node": mi, "mat": mat, "a": Vector3(0, 1.25, 0.4), "b": Vector3((k - 1) * 0.45, 1.15, 7.5), "t": -k * 0.08, "dur": 0.35})
 
 func _trigger_3d_cast() -> void:
-	if DisplayServer.get_name() == "headless" or fx_root == null: return
+	if DisplayServer.get_name() == "headless" or fx_root == null or not magic_unlocked: return
 	var col: Color = controls.vfx_magic.color if "vfx_magic" in controls else Color("a78bfa")
 	for k in 2:
 		var mi := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 0.78; tm.outer_radius = 1.0; tm.rings = 40; mi.mesh = tm; mi.position = Vector3(0, 0.15 + k * 0.55, 0)
@@ -415,67 +534,290 @@ func _trigger_3d_cast() -> void:
 
 func _update_3d_rings() -> void:
 	if DisplayServer.get_name() == "headless" or ring_nodes.is_empty() or not ("w1" in controls): return
-	var w1 := _resolved_weapon(1)
-	var scale_m := 0.12 # échelle visuelle sur le plateau 3D
+	var w1 := _resolved_weapon(1); var scale_m := 0.12
 	var set_r := func(k: String, r_m: float, col: Color) -> void:
 		var mi: MeshInstance3D = ring_nodes[k]
 		mi.visible = show_ranges and r_m > 0.1
 		if mi.visible:
-			var rad := clampf(r_m * scale_m, 0.8, 11.0)
-			mi.scale = Vector3(rad, 1.0, rad)
+			var rad := clampf(r_m * scale_m, 0.8, 11.0); mi.scale = Vector3(rad, 1.0, rad)
 			(mi.material_override as StandardMaterial3D).albedo_color = Color(col, 0.75)
 	set_r.call("w1", float(w1.range) / 100.0, controls.vfx_muzzle.color)
 	set_r.call("aura", float(controls.aura.value), controls.vfx_aura.color)
 	set_r.call("heal", 14.0 if int(controls.heal.value) > 0 else 0.0, Color("52d17a"))
 	set_r.call("magic", 60.0 if magic_unlocked and magic_opt.selected > 0 else 0.0, controls.vfx_magic.color)
 
-func _update_preview_mesh() -> void:
-	if DisplayServer.get_name() == "headless" or preview_mi == null or not ("costume" in controls): return
+func _current_model_name() -> String:
 	var cost: String = COSTUMES[controls.costume.selected]
 	var hcode := "r" if controls.helmet.selected == 1 else "b"
-	var mname := cost + "_" + hcode
-	var horse := cost.begins_with("cav_")
-	var ms: ArrayMesh = Assets.mesh(mname)[0][0]
-	var n := int(controls.squad.value) if show_squad else 1
-	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms; mm.instance_count = n
-	var base := Color(0.62, 0.22, 0.20, 0.0) if hcode == "r" else Color(0.16, 0.34, 0.78, 0.0)
-	if controls.tint_on.button_pressed:
-		var tc: Color = controls.tint_col.color; var ts := clampf(float(controls.tint_strength.value), 0.1, 1.0)
-		base = Color(lerpf(base.r, tc.r, ts), lerpf(base.g, tc.g, ts), lerpf(base.b, tc.b, ts), clampf(float(controls.wear.value), 0.0, 0.65))
+	return cost + "_" + hcode
+
+func _on_costume_changed() -> void:
+	tex_model_key = ""; _ensure_texture_loaded(); _on_edit()
+
+# ---------------------------------------------------------------- ÉDITEUR SIMPLE DE TEXTURES
+func _ensure_texture_loaded() -> void:
+	if DisplayServer.get_name() == "headless" or not ("costume" in controls): return
+	var mname := _current_model_name()
+	if tex_model_key == mname and tex_base_img != null: return
+	tex_model_key = mname
+	var img: Image = null
+	if custom_tex_file != "":
+		var full := Rules.units_dir().path_join(custom_tex_file)
+		if FileAccess.file_exists(full): img = Image.load_from_file(full)
+	if img == null:
+		var t: Texture2D = load(Assets.DIR + mname + "_a.png")
+		if t: img = t.get_image()
+	if img == null: return
+	img = img.duplicate()
+	if img.is_compressed(): img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	tex_base_img = img.duplicate()
+	tex_work_img = img.duplicate()
+	tex_dirty = custom_tex_file != ""
+	if tex_rect: tex_rect.texture = ImageTexture.create_from_image(tex_work_img)
+
+func _apply_tex_adjustments() -> void:
+	if tex_base_img == null: return
+	var hue := float(controls.tex_hue.value); var sat := float(controls.tex_sat.value); var val := float(controls.tex_val.value)
+	var src: Image = tex_base_img.duplicate()
+	if absf(hue) < 0.005 and absf(sat - 1.0) < 0.01 and absf(val - 1.0) < 0.01:
+		tex_work_img = src
 	else:
-		base.a = clampf(float(controls.wear.value), 0.0, 0.65)
+		var w: int = src.get_width(); var h: int = src.get_height()
+		# Échantillonnage rapide sur une copie 256×256 pour fluidité temps réel
+		if w > 256: src.resize(256, 256, Image.INTERPOLATE_BILINEAR); w = 256; h = 256
+		for y in h:
+			for x in w:
+				var c: Color = src.get_pixel(x, y)
+				var nh := fposmod(c.h + hue, 1.0)
+				src.set_pixel(x, y, Color.from_hsv(nh, clampf(c.s * sat, 0.0, 1.0), clampf(c.v * val, 0.0, 1.0), c.a))
+		tex_work_img = src; tex_dirty = true
+	if tex_rect: tex_rect.texture = ImageTexture.create_from_image(tex_work_img)
+	_update_preview_mesh()
+
+func _on_tex_paint(ev: InputEvent) -> void:
+	if tex_work_img == null: return
+	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+		tex_paint_down = ev.pressed
+		if ev.pressed: _paint_at(ev.position)
+	elif ev is InputEventMouseMotion and tex_paint_down:
+		_paint_at(ev.position)
+
+func _paint_at(local_pos: Vector2) -> void:
+	var sz := tex_rect.size
+	if sz.x <= 1 or sz.y <= 1: return
+	if tex_work_img.get_width() > 512: tex_work_img.resize(512, 512, Image.INTERPOLATE_BILINEAR)
+	var iw := tex_work_img.get_width(); var ih := tex_work_img.get_height()
+	var px := int(clampf(local_pos.x / sz.x, 0.0, 1.0) * (iw - 1))
+	var py := int(clampf(local_pos.y / sz.y, 0.0, 1.0) * (ih - 1))
+	var r := int(controls.brush_size.value); var col: Color = controls.brush_col.color
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			if dx * dx + dy * dy > r * r: continue
+			var xx := px + dx; var yy := py + dy
+			if xx >= 0 and xx < iw and yy >= 0 and yy < ih: tex_work_img.set_pixel(xx, yy, col)
+	tex_dirty = true
+	tex_rect.texture = ImageTexture.create_from_image(tex_work_img)
+	_update_preview_mesh()
+
+func _reset_texture() -> void:
+	custom_tex_file = ""; tex_dirty = false; tex_model_key = ""
+	controls.tex_hue.set_value_no_signal(0.0); controls.tex_sat.set_value_no_signal(1.0); controls.tex_val.set_value_no_signal(1.0)
+	_ensure_texture_loaded(); _update_preview_mesh()
+	note.modulate = App.DIM; note.text = "Texture d'origine restaurée"
+
+func _export_png_dialog() -> void:
+	_ensure_texture_loaded()
+	if tex_work_img == null: return
+	var fd := FileDialog.new(); fd.file_mode = FileDialog.FILE_MODE_SAVE_FILE; fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.filters = PackedStringArray(["*.png ; Texture PNG"]); fd.current_file = str(_collect_form().id) + "_albedo.png"
+	fd.file_selected.connect(func(p: String):
+		tex_work_img.save_png(p); note.modulate = Color("86efac"); note.text = "Texture exportée : %s" % p.get_file(); fd.queue_free()
+	)
+	add_child(fd); fd.popup_centered(Vector2i(720, 460))
+
+func _import_png_dialog() -> void:
+	var fd := FileDialog.new(); fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE; fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.filters = PackedStringArray(["*.png, *.jpg, *.webp ; Image texture"])
+	fd.file_selected.connect(func(p: String):
+		var img := Image.load_from_file(p)
+		if img:
+			img.convert(Image.FORMAT_RGBA8); tex_base_img = img.duplicate(); tex_work_img = img.duplicate(); tex_dirty = true
+			if tex_rect: tex_rect.texture = ImageTexture.create_from_image(tex_work_img)
+			_update_preview_mesh(); note.modulate = Color("86efac"); note.text = "Texture importée : %s" % p.get_file()
+		fd.queue_free()
+	)
+	add_child(fd); fd.popup_centered(Vector2i(720, 460))
+
+# ---------------------------------------------------------------- EXPORT / IMPORT 3D BLENDER (.GLB / .GLTF)
+func _export_glb_dialog() -> void:
+	if DisplayServer.get_name() == "headless": return
+	var fd := FileDialog.new(); fd.file_mode = FileDialog.FILE_MODE_SAVE_FILE; fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.filters = PackedStringArray(["*.glb ; Modèle 3D binaire glTF/Blender", "*.gltf ; Modèle 3D glTF JSON"])
+	fd.current_file = str(_collect_form().id) + ".glb"
+	fd.file_selected.connect(func(p: String):
+		var data := _collect_form()
+		var mname := _current_model_name()
+		var root_3d := Node3D.new(); root_3d.name = str(data.id)
+		var mi := MeshInstance3D.new(); mi.name = "UnitMesh"
+		mi.mesh = custom_mesh if custom_mesh != null else Assets.mesh(mname)[0][0]
+		var sc := float(controls.scale.value)
+		mi.scale = Vector3(sc * float(controls.scale_x.value), sc * float(controls.scale_y.value), sc * float(controls.scale_z.value))
+		mi.position.y = float(controls.offset_y.value)
+		mi.rotation_degrees = Vector3(float(controls.pitch.value), 0.0, float(controls.roll.value))
+		var mat := StandardMaterial3D.new()
+		mat.roughness = float(controls.roughness.value); mat.metallic = float(controls.metallic.value)
+		_ensure_texture_loaded()
+		if tex_work_img != null: mat.albedo_texture = ImageTexture.create_from_image(tex_work_img)
+		if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
+		var nt: Texture2D = load(Assets.DIR + mname + "_n.png")
+		if nt: mat.normal_enabled = true; mat.normal_texture = nt
+		mi.material_override = mat; root_3d.add_child(mi); mi.owner = root_3d
+		# Embarque les caractéristiques de l'unité dans glTF extras ET écrit un .json compagnon
+		root_3d.set_meta("extras", {"escarmouche_unit": data})
+		var doc := GLTFDocument.new(); var st := GLTFState.new()
+		var err := doc.append_from_scene(root_3d, st)
+		if err == OK: err = doc.write_to_filesystem(st, p)
+		root_3d.free()
+		var json_path := p.get_basename() + ".json"
+		var jf := FileAccess.open(json_path, FileAccess.WRITE)
+		if jf: jf.store_string(JSON.stringify(data, "\t")); jf.close()
+		if err == OK:
+			note.modulate = Color("86efac"); note.text = "Export 3D Blender réussi : %s + %s" % [p.get_file(), json_path.get_file()]
+		else:
+			note.modulate = Color("ff8a5a"); note.text = "Erreur export 3D (code %d)" % err
+		fd.queue_free()
+	)
+	add_child(fd); fd.popup_centered(Vector2i(740, 480))
+
+func _import_glb_dialog() -> void:
+	if DisplayServer.get_name() == "headless": return
+	var fd := FileDialog.new(); fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE; fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.filters = PackedStringArray(["*.glb, *.gltf ; Modèle 3D Blender / glTF 2.0"])
+	fd.file_selected.connect(func(p: String):
+		if _load_custom_glb(p, true):
+			# Si un fichier .json compagnon existe à côté du .glb, recharge aussi les caractéristiques
+			var jpath := p.get_basename() + ".json"
+			if FileAccess.file_exists(jpath):
+				var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(jpath))
+				if parsed is Dictionary and parsed.has("id"):
+					cur = parsed; cur.appearance.custom_mesh = custom_mesh_file; _sync_form()
+			note.modulate = Color("86efac"); note.text = "Modèle 3D importé : %s" % p.get_file()
+		else:
+			note.modulate = Color("ff8a5a"); note.text = "Impossible de lire ce fichier 3D glTF/GLB"
+		fd.queue_free()
+	)
+	add_child(fd); fd.popup_centered(Vector2i(740, 480))
+
+func _find_first_mesh_node(n: Node) -> MeshInstance3D:
+	if n is MeshInstance3D and n.mesh != null: return n
+	for c in n.get_children():
+		var r := _find_first_mesh_node(c)
+		if r != null: return r
+	return null
+
+func _load_custom_glb(path: String, copy_to_units: bool) -> bool:
+	var doc := GLTFDocument.new(); var st := GLTFState.new()
+	if doc.append_from_file(path, st) != OK: return false
+	var sc := doc.generate_scene(st)
+	if sc == null: return false
+	var found := _find_first_mesh_node(sc)
+	if found == null: sc.free(); return false
+	custom_mesh = found.mesh.duplicate()
+	# Récupère la texture albedo si présente sur le modèle Blender
+	var smat := found.get_active_material(0)
+	if smat is BaseMaterial3D and smat.albedo_texture != null:
+		var img: Image = smat.albedo_texture.get_image()
+		if img:
+			img = img.duplicate()
+			if img.is_compressed(): img.decompress()
+			img.convert(Image.FORMAT_RGBA8)
+			tex_base_img = img.duplicate(); tex_work_img = img.duplicate(); tex_dirty = true
+			if tex_rect: tex_rect.texture = ImageTexture.create_from_image(tex_work_img)
+	sc.free()
+	if copy_to_units:
+		var id := App.clean(controls.id.text).to_lower().replace(" ", "_")
+		if id == "": id = "custom_mesh"
+		var ext := path.get_extension().to_lower()
+		custom_mesh_file = id + "." + (ext if ext in ["glb", "gltf"] else "glb")
+		DirAccess.copy_absolute(path, Rules.units_dir().path_join(custom_mesh_file))
+	else:
+		custom_mesh_file = path.get_file()
+	if "mesh_lbl" in controls: controls.mesh_lbl.text = "Modèle 3D personnalisé : " + custom_mesh_file
+	_update_preview_mesh()
+	return true
+
+func _clear_custom_mesh() -> void:
+	custom_mesh = null; custom_mesh_file = ""
+	if "mesh_lbl" in controls: controls.mesh_lbl.text = "Modèle natif du jeu"
+	_update_preview_mesh()
+
+# ---------------------------------------------------------------- RENDU 3D PREVIEW
+func _update_preview_mesh() -> void:
+	if DisplayServer.get_name() == "headless" or preview_mi == null or not ("costume" in controls): return
+	_ensure_texture_loaded()
+	var mname := _current_model_name()
+	var horse: bool = str(COSTUMES[controls.costume.selected]).begins_with("cav_")
+	var n := int(controls.squad.value) if show_squad else 1
 	var sc := clampf(float(controls.scale.value), 0.75, 1.45)
 	var svec := Vector3(sc * float(controls.scale_x.value), sc * float(controls.scale_y.value), sc * float(controls.scale_z.value))
+	var off_y := float(controls.offset_y.value)
+	var rot_b := Basis.from_euler(Vector3(deg_to_rad(float(controls.pitch.value)), 0.0, deg_to_rad(float(controls.roll.value)))).scaled(svec)
 	var cols := n if squad_form == 1 else ((1 if n <= 6 else 2) if squad_form == 2 else maxi(1, int(ceil(sqrt(float(n))))))
 	var sp := 1.65 if horse else 1.05
-	for i in n:
-		var pos := Vector3.ZERO
-		if n > 1:
-			var c_i := i % cols; var r_i := i / cols
-			var lat := (float(c_i) - float(cols - 1) * 0.5) * sp
-			var dep := (float(r_i) - float((n - 1) / cols) * 0.5) * sp
-			if squad_form == 3: dep = -float(r_i) * sp - absf(lat) * 0.75
-			pos = Vector3(lat, 0.0, dep)
-		mm.set_instance_transform(i, Transform3D(Basis().scaled(svec), pos))
-		mm.set_instance_color(i, base)
-	preview_mi.multimesh = mm; preview_mi.material_override = Assets.material(mname, 0)
+
+	var calc_pos := func(i: int) -> Vector3:
+		if n <= 1: return Vector3(0.0, off_y, 0.0)
+		var c_i := i % cols; var r_i := i / cols
+		var lat := (float(c_i) - float(cols - 1) * 0.5) * sp
+		var dep := (float(r_i) - float((n - 1) / cols) * 0.5) * sp
+		if squad_form == 3: dep = -float(r_i) * sp - absf(lat) * 0.75
+		return Vector3(lat, off_y, dep)
+
+	for ch in custom_root.get_children(): ch.queue_free()
+	if custom_mesh != null:
+		preview_mi.visible = false
+		var mat := StandardMaterial3D.new()
+		mat.roughness = float(controls.roughness.value); mat.metallic = float(controls.metallic.value)
+		if tex_work_img != null: mat.albedo_texture = ImageTexture.create_from_image(tex_work_img)
+		if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
+		for i in n:
+			var mi := MeshInstance3D.new(); mi.mesh = custom_mesh; mi.material_override = mat
+			mi.transform = Transform3D(rot_b, calc_pos.call(i)); custom_root.add_child(mi)
+	else:
+		preview_mi.visible = true
+		var hcode := "r" if controls.helmet.selected == 1 else "b"
+		var ms: ArrayMesh = Assets.mesh(mname)[0][0]
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms; mm.instance_count = n
+		var base := Color(0.62, 0.22, 0.20, 0.0) if hcode == "r" else Color(0.16, 0.34, 0.78, 0.0)
+		if controls.tint_on.button_pressed:
+			var tc: Color = controls.tint_col.color; var ts := clampf(float(controls.tint_strength.value), 0.1, 1.0)
+			base = Color(lerpf(base.r, tc.r, ts), lerpf(base.g, tc.g, ts), lerpf(base.b, tc.b, ts), clampf(float(controls.wear.value), 0.0, 0.65))
+		else:
+			base.a = clampf(float(controls.wear.value), 0.0, 0.65)
+		for i in n:
+			mm.set_instance_transform(i, Transform3D(rot_b, calc_pos.call(i)))
+			mm.set_instance_color(i, base)
+		preview_mi.multimesh = mm
+		var mat := Assets.material(mname, 0).duplicate() as ShaderMaterial
+		if tex_dirty and tex_work_img != null:
+			mat.set_shader_parameter("tex_a", ImageTexture.create_from_image(tex_work_img))
+		preview_mi.material_override = mat
+
 	var clips: Dictionary = Assets.info.horse.clips if horse else Assets.info.foot.clips
 	var cname := "ridle" if horse else "idle"
-	if horse:
-		cname = "rgallop" if preview_anim == "run" else ("sstrike" if preview_anim == "strike" else ("raim" if preview_anim == "aim" else "ridle"))
-	else:
-		match preview_anim:
-			"run": cname = "run"
-			"aim": cname = "aim"
-			"kneel": cname = "kneel" if clips.has("kneel") else "aim"
-			"strike": cname = "sstrike" if clips.has("sstrike") else "aim"
-			"salute": cname = "salute" if clips.has("salute") else "idle"
-			_: cname = "idle"
+	for a in ANIMS:
+		if a[1] == preview_anim:
+			var wanted: String = a[3] if horse else a[2]
+			if clips.has(wanted): cname = wanted
+			break
 	var c: Array = clips.get(cname, clips.values()[0])
 	preview_clip = Vector4(float(c[0]), float(c[1]), float(c[2]), float(c[3]) / maxf(1.0, float(c[1])))
+	if timeline_slider:
+		timeline_slider.max_value = maxf(0.0, float(c[1]) - 1.0)
 	_update_3d_rings()
 
-# ---------------------------------------------------------------- DONNÉES & BANC D'ESSAI
+# ---------------------------------------------------------------- DONNÉES, BANC D'ESSAI & FORMULAIRE
 func _resolved_weapon(n: int) -> Dictionary:
 	if n == 1:
 		var base: Dictionary = weapons[controls.w1.selected].w.duplicate(true)
@@ -530,7 +872,6 @@ func _update_summary() -> void:
 		mg_txt = "  ·  ✦ %s" % str(p.get(_lang(), p.id))
 	if "btn_cast_3d" in controls: controls.btn_cast_3d.visible = magic_unlocked and magic_opt.selected > 0
 	summary_lbl.text = "Escouade ×%d (%d PV tot.) · %.1f DPS · Portée %d m · Coût %d vivres (suggéré %d)%s" % [sq, sq * hp, sq_dps, int(w1.range / 100), int(controls.cost_s.value), sug, mg_txt]
-	# Banc d'essai contre unités officielles
 	var lines := PackedStringArray()
 	for uid in ["rifle", "sniper", "lmg", "officer", "ltank"]:
 		for u in Rules.units:
@@ -597,7 +938,7 @@ func _save_custom_power() -> void:
 	var f := FileAccess.open(_custom_powers_path(), FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(custom_list, "\t")); f.close()
 	_load_custom_powers(); school_filter = "all"; _fill_magic_opt(pid); _on_edit(); _trigger_3d_cast()
-	note.modulate = Color("d8b4fe"); note.text = "Pouvoir personnalisé enregistré : %s" % entry.fr
+	note.modulate = Color("d8b4fe"); note.text = "Pouvoir enregistré : %s" % entry.fr
 
 func _refresh_list() -> void:
 	for c in list_box.get_children(): c.queue_free()
@@ -608,7 +949,7 @@ func _refresh_list() -> void:
 		if not (parsed is Dictionary): continue
 		var nm: String = str(parsed.get("name", {}).get(_lang(), parsed.get("id", path.get_file())))
 		if q != "" and not nm.to_lower().contains(q) and not str(parsed.get("id", "")).to_lower().contains(q): continue
-		var b := App.button(nm, func(): cur = parsed; _sync_form(), 200); b.custom_minimum_size.y = 32
+		var b := App.button(nm, func(): cur = parsed; _sync_form(), 196); b.custom_minimum_size.y = 32
 		list_box.add_child(b)
 
 func _load_template(k: String) -> void:
@@ -646,15 +987,28 @@ func _sync_form() -> void:
 	if tint.length() >= 6: controls.tint_col.color = Color(tint)
 	controls.tint_strength.value = float(ap.get("tint_strength", 0.65))
 	controls.wear.value = float(ap.get("wear", 0.0))
+	controls.roughness.value = float(ap.get("roughness", 0.78))
+	controls.metallic.value = float(ap.get("metallic", 0.05))
 	controls.scale.value = float(ap.get("scale", 1.0))
 	var sxyz: Array = ap.get("scale_xyz", [1.0, 1.0, 1.0])
 	controls.scale_x.value = float(sxyz[0]) if sxyz.size() > 0 else 1.0
 	controls.scale_y.value = float(sxyz[1]) if sxyz.size() > 1 else 1.0
 	controls.scale_z.value = float(sxyz[2]) if sxyz.size() > 2 else 1.0
+	controls.offset_y.value = float(ap.get("offset_y", 0.0))
+	controls.pitch.value = float(ap.get("pitch", 0.0))
+	controls.roll.value = float(ap.get("roll", 0.0))
+	anim_speed = float(ap.get("anim_speed", 1.0)); controls.anim_speed.value = anim_speed
 	var vfx: Dictionary = ap.get("vfx", {})
 	if str(vfx.get("muzzle_color", "")).length() >= 6: controls.vfx_muzzle.color = Color(str(vfx.muzzle_color))
 	if str(vfx.get("aura_color", "")).length() >= 6: controls.vfx_aura.color = Color(str(vfx.aura_color))
 	if str(vfx.get("magic_color", "")).length() >= 6: controls.vfx_magic.color = Color(str(vfx.magic_color))
+
+	custom_mesh = null; custom_mesh_file = str(ap.get("custom_mesh", ""))
+	if custom_mesh_file != "" and FileAccess.file_exists(Rules.units_dir().path_join(custom_mesh_file)):
+		_load_custom_glb(Rules.units_dir().path_join(custom_mesh_file), false)
+	else:
+		custom_mesh_file = ""; controls.mesh_lbl.text = "Modèle natif du jeu"
+	custom_tex_file = str(ap.get("custom_texture", "")); tex_model_key = ""
 
 	var w1v: Variant = cur.get("weapon1", "rifle_std")
 	var w2v: Variant = cur.get("weapon2", null)
@@ -687,7 +1041,6 @@ func _sync_form() -> void:
 	controls.cost_s.value = int(cost[0]); controls.cost_f.value = int(cost[1]) if cost.size() > 1 else 0
 	var mg: Variant = cur.get("magic")
 	var mid: String = str(mg.get("id", "")) if mg is Dictionary else ""
-	if mid != "": magic_unlocked = true; magic_box.visible = true
 	_fill_magic_opt(mid)
 	_on_edit()
 
@@ -707,15 +1060,18 @@ func _collect_form() -> Dictionary:
 			"preset": w2_id, "range": int(controls.w2_range.value), "dmg": int(controls.w2_dmg.value),
 			"pen": int(controls.w2_pen.value), "reload": int(controls.w2_reload.value), "acc": int(controls.w2_acc.value),
 		}
-	var mg: Variant = null
-	if magic_unlocked and magic_opt.selected > 0:
-		var p: Dictionary = magic_opt.get_item_metadata(magic_opt.selected)
-		mg = {
-			"id": p.id, "school": p.school, "effect": p.effect, "cooldown": int(p.cooldown),
-			"range": int(p.range), "radius": int(p.radius), "power": int(p.power),
-			"color": "#" + controls.vfx_magic.color.to_html(false), "fr": p.get("fr", p.id), "en": p.get("en", p.id),
-		}
-	return {
+	var mg: Variant = cur.get("magic", null)
+	if magic_unlocked:
+		if magic_opt.selected > 0:
+			var p: Dictionary = magic_opt.get_item_metadata(magic_opt.selected)
+			mg = {
+				"id": p.id, "school": p.school, "effect": p.effect, "cooldown": int(p.cooldown),
+				"range": int(p.range), "radius": int(p.radius), "power": int(p.power),
+				"color": "#" + controls.vfx_magic.color.to_html(false), "fr": p.get("fr", p.id), "en": p.get("en", p.id),
+			}
+		else:
+			mg = null
+	var out := {
 		"format": "escarmouche-unit-v1", "id": id,
 		"name": {"fr": controls.name_fr.text.strip_edges(), "en": controls.name_en.text.strip_edges()},
 		"description": {"fr": controls.desc_fr.text.strip_edges(), "en": controls.desc_en.text.strip_edges()},
@@ -726,9 +1082,17 @@ func _collect_form() -> Dictionary:
 			"tint": "#" + controls.tint_col.color.to_html(false) if controls.tint_on.button_pressed else "",
 			"tint_strength": snappedf(float(controls.tint_strength.value), 0.05),
 			"wear": snappedf(float(controls.wear.value), 0.05),
+			"roughness": snappedf(float(controls.roughness.value), 0.05),
+			"metallic": snappedf(float(controls.metallic.value), 0.05),
 			"scale": snappedf(float(controls.scale.value), 0.05),
 			"scale_xyz": [snappedf(float(controls.scale_x.value), 0.05), snappedf(float(controls.scale_y.value), 0.05), snappedf(float(controls.scale_z.value), 0.05)],
-			"vfx": {"muzzle_color": "#" + controls.vfx_muzzle.color.to_html(false), "aura_color": "#" + controls.vfx_aura.color.to_html(false), "magic_color": "#" + controls.vfx_magic.color.to_html(false)},
+			"offset_y": snappedf(float(controls.offset_y.value), 0.05),
+			"pitch": snappedf(float(controls.pitch.value), 1.0),
+			"roll": snappedf(float(controls.roll.value), 1.0),
+			"anim_speed": snappedf(float(controls.anim_speed.value), 0.05),
+			"custom_mesh": custom_mesh_file,
+			"custom_texture": custom_tex_file,
+			"vfx": {"muzzle_color": "#" + controls.vfx_muzzle.color.to_html(false), "aura_color": "#" + controls.vfx_aura.color.to_html(false)},
 		},
 		"stats": {
 			"hp": int(controls.hp.value), "armor": int(controls.armor.value),
@@ -737,8 +1101,12 @@ func _collect_form() -> Dictionary:
 			"mines": int(controls.mines.value), "smoke": int(controls.smoke.value),
 			"aa": int(controls.aa.value), "aa_range": int(controls.aa_range.value) * 100,
 		},
-		"weapon1": w1_out, "weapon2": w2_out, "magic": mg,
+		"weapon1": w1_out, "weapon2": w2_out,
 	}
+	if mg != null:
+		out.appearance.vfx["magic_color"] = "#" + controls.vfx_magic.color.to_html(false)
+		out["magic"] = mg
+	return out
 
 func _apply_json_text() -> void:
 	var parsed: Variant = JSON.parse_string(json_edit.text)
@@ -749,6 +1117,10 @@ func _apply_json_text() -> void:
 
 func _save_cur() -> void:
 	var data := _collect_form()
+	if tex_dirty and tex_work_img != null:
+		custom_tex_file = str(data.id) + "_albedo.png"
+		tex_work_img.save_png(Rules.units_dir().path_join(custom_tex_file))
+		data.appearance.custom_texture = custom_tex_file
 	var path := Rules.units_dir().path_join(str(data.id) + ".json")
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null: note.modulate = Color("ff8a5a"); note.text = tr("UC_ERR"); return
@@ -780,16 +1152,6 @@ func _import_dialog() -> void:
 			note.modulate = Color("86efac"); note.text = tr("UC_IMPORTED") % str(parsed.id)
 		else:
 			note.modulate = Color("ff8a5a"); note.text = tr("UC_ERR")
-		fd.queue_free()
-	)
-	add_child(fd); fd.popup_centered(Vector2i(720, 460))
-
-func _export_dialog() -> void:
-	var fd := FileDialog.new(); fd.file_mode = FileDialog.FILE_MODE_SAVE_FILE; fd.access = FileDialog.ACCESS_FILESYSTEM
-	fd.filters = PackedStringArray(["*.json ; Unit JSON"]); fd.current_file = str(_collect_form().id) + ".json"
-	fd.file_selected.connect(func(p: String):
-		var f := FileAccess.open(p, FileAccess.WRITE)
-		if f: f.store_string(JSON.stringify(_collect_form(), "\t")); f.close(); note.modulate = Color("86efac"); note.text = "Exporté : %s" % p.get_file()
 		fd.queue_free()
 	)
 	add_child(fd); fd.popup_centered(Vector2i(720, 460))

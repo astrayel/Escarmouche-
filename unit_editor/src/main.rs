@@ -1,6 +1,7 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Escarmouche — Lanceur natif du Studio d'Unités 3D + Serveur MCP (JSON-RPC 2.0) + CLI.
 //! Aucun Python, aucune application web :
-//!   - Double-clic / sans option : ouvre directement la vraie fenêtre Windows 3D native (modèles .msh, animations .bones, charte du jeu).
+//!   - Double-clic / sans option : ouvre directement la vraie fenêtre Windows 3D native (sans fenêtre CLI).
 //!   - `--mcp` : serveur MCP JSON-RPC 2.0 sur stdio pour les IA (11 outils).
 //!   - `list` | `validate <fichier>` | `export <dest> [--id <id>]` : outils CLI natifs.
 
@@ -455,25 +456,34 @@ fn run_mcp(store: &mut UnitStore) {
 
 // ------------------------------------------------------------------ Lanceur natif du Studio 3D Windows/Linux
 
+fn spawn_detached(bin: &Path, args: &[&str]) -> i32 {
+    let mut cmd = Command::new(bin);
+    cmd.args(args);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    match cmd.spawn() {
+        Ok(_) => 0,
+        Err(e) => { eprintln!("Impossible de lancer {} : {e}", bin.display()); 1 }
+    }
+}
+
 fn launch_native_3d_studio() -> i32 {
     let exe_dir = env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
     if let Some(dir) = &exe_dir {
         for cand in ["Escarmouche.exe", "Escarmouche.x86_64", "Escarmouche"] {
             let bin = dir.join(cand);
             if bin.exists() {
-                match Command::new(&bin).args(["--", "--unit-studio", "--fenetre"]).status() {
-                    Ok(st) => return st.code().unwrap_or(0),
-                    Err(e) => { eprintln!("Impossible de lancer {} : {e}", bin.display()); return 1; }
-                }
+                return spawn_detached(&bin, &["--", "--unit-studio", "--fenetre"]);
             }
         }
     }
     // En mode développement (depuis le dépôt source), lance Godot sur game/
     if Path::new("game/project.godot").exists() {
-        match Command::new("godot").args(["--path", "game", "--", "--unit-studio", "--fenetre"]).status() {
-            Ok(st) => return st.code().unwrap_or(0),
-            Err(e) => { eprintln!("Godot introuvable : {e}"); return 1; }
-        }
+        return spawn_detached(Path::new("godot"), &["--path", "game", "--", "--unit-studio", "--fenetre"]);
     }
     eprintln!("Placez EscarmoucheUnitEditor.exe dans le même dossier que Escarmouche.exe pour ouvrir le Studio 3D natif.");
     1
