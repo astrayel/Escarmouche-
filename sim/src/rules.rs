@@ -31,6 +31,7 @@ pub struct UnitDef {
     #[serde(default)] pub costume: String, #[serde(default)] pub helmet: u8, #[serde(default)] pub tint: String,
     #[serde(default)] pub tint_strength: f32, #[serde(default)] pub wear: f32, #[serde(default)] pub vfx_color: String,
     #[serde(default)] pub scale: f32, #[serde(default)] pub scale_xyz: [f32; 3],
+    #[serde(default)] pub custom_mesh: String, #[serde(default)] pub custom_texture: String,
     #[serde(default)] pub name_fr: String, #[serde(default)] pub name_en: String,
     #[serde(default)] pub desc_fr: String, #[serde(default)] pub desc_en: String,
     #[serde(default)] pub magic: String, #[serde(default)] pub magic_cd: u16, #[serde(default)] pub magic_power: i32,
@@ -140,6 +141,7 @@ struct OpenAppear {
     #[serde(default)] tint: String, #[serde(default)] tint_strength: f32,
     #[serde(default)] wear: f32, #[serde(default)] scale: f32,
     #[serde(default)] scale_xyz: [f32; 3], #[serde(default)] vfx: OpenVfx,
+    #[serde(default)] custom_mesh: String, #[serde(default)] custom_texture: String,
 }
 #[derive(Deserialize, Default)]
 struct OpenStats {
@@ -228,6 +230,8 @@ pub fn parse_custom_unit(raw: &str) -> Result<UnitDef, String> {
             if o.appearance.scale_xyz[1] > 0.1 { o.appearance.scale_xyz[1].clamp(0.7, 1.5) } else { 1.0 },
             if o.appearance.scale_xyz[2] > 0.1 { o.appearance.scale_xyz[2].clamp(0.7, 1.5) } else { 1.0 },
         ],
+        custom_mesh: o.appearance.custom_mesh,
+        custom_texture: o.appearance.custom_texture,
         name_fr: if o.name.fr.is_empty() { id.clone() } else { o.name.fr },
         name_en: if o.name.en.is_empty() { id } else { o.name.en },
         desc_fr: o.description.fr, desc_en: o.description.en,

@@ -1248,6 +1248,8 @@ func _save_cur() -> void:
 	if f == null: note.modulate = Color("ff8a5a"); note.text = tr("UC_ERR"); return
 	f.store_string(JSON.stringify(data, "\t")); f.close()
 	cur = data
+	Assets.drop_custom_cache("custom_" + str(data.id))
+	Icons.tex.clear(); Icons.gray.clear()
 	var main := get_tree().root.get_node_or_null("Main")
 	if main and main.has_method("reload_units"): main.reload_units()
 	else: Rules.reload()
