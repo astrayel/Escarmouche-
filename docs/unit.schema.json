@@ -32,7 +32,14 @@
         "helmet": { "type": "string", "enum": ["adrian", "stahlhelm"], "default": "adrian" },
         "tint": { "type": "string", "pattern": "^(#?[0-9a-fA-F]{6})?$" },
         "tint_strength": { "type": "number", "minimum": 0.05, "maximum": 1.0, "default": 0.65 },
+        "wear": { "type": "number", "minimum": 0.0, "maximum": 0.65, "default": 0.0 },
         "scale": { "type": "number", "minimum": 0.75, "maximum": 1.45, "default": 1.0 },
+        "scale_xyz": {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0.7, "maximum": 1.5 },
+          "minItems": 3,
+          "maxItems": 3
+        },
         "vfx": {
           "type": "object",
           "properties": {

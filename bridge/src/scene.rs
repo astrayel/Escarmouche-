@@ -421,7 +421,12 @@ impl Scene {
                 } }
             }
             let sc = if d.scale > 0.1 { d.scale } else { 1.0 };
-            let col = [k[0], k[1], k[2], 0.0]; let mut m = xf([x, gy, z], yaw + a.off, [sc; 3]); let Some(b) = models[c.kind as usize * 2 + oc as usize % 2] else { continue }; if !d.class.foot() { m = mul(m, mul(tilt(0.0, a.sus[0] - a.slope[0]), tilt(LIE, a.sus[1] - a.slope[1]))); }
+            let sxyz = [
+                sc * if d.scale_xyz[0] > 0.1 { d.scale_xyz[0].clamp(0.7, 1.5) } else { 1.0 },
+                sc * if d.scale_xyz[1] > 0.1 { d.scale_xyz[1].clamp(0.7, 1.5) } else { 1.0 },
+                sc * if d.scale_xyz[2] > 0.1 { d.scale_xyz[2].clamp(0.7, 1.5) } else { 1.0 },
+            ];
+            let col = [k[0], k[1], k[2], d.wear.clamp(0.0, 0.65)]; let mut m = xf([x, gy, z], yaw + a.off, sxyz); let Some(b) = models[c.kind as usize * 2 + oc as usize % 2] else { continue }; if !d.class.foot() { m = mul(m, mul(tilt(0.0, a.sus[0] - a.slope[0]), tilt(LIE, a.sus[1] - a.slope[1]))); }
             if let Some(cb) = crew[oc as usize % 2].filter(|_| team && !c.post) { let men = (c.hp * d.crew as f32).ceil() as usize; let dig = c.still < d.setup && d.setup > 0;
                 for (j, o) in posts(c.kind).iter().enumerate().take(men) { let q = mul(m, xf([o.0, 0.0, o.1], if c.moving { 0.0 } else { -o.0 * 0.5 }, [1.0; 3])); let h = hash(c.id * 5 + j as u32); let set = if c.moving { if d.class == Class::Gun { Set::Haul } else { Set::Run } } else if dig { Set::Dig } else { [Set::Gunner, Set::Loader, Set::Spotter][j] };
                     let l = &self.clips[set as usize]; let k = l[if set == Set::Run { 0 } else { pick(l, h) }]; let r = if c.moving { k.cycle((a.phase + j as f32 * 0.31).fract()) } else if j == 1 && !dig { k.since(if c.fire > 0 { since } else { 100.0 + time + h * BREATH }) } else { k.cycle((time * k.3 / k.1 * (0.85 + 0.3 * h) + h).fract()) };

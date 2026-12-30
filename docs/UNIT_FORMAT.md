@@ -108,15 +108,12 @@ Débloqués dans l'éditeur en jeu et dans l'éditeur externe / MCP avec le code
 
 ---
 
-## 5. Éditeur externe autonome (`EscarmoucheUnitEditor.exe`) et Serveur MCP
+## 5. Studio d'Unités 3D natif (`EscarmoucheUnitEditor.exe`) et Serveur MCP
 
-L'éditeur externe est un **exécutable natif autonome** (compilé en Rust, aucune dépendance Python) produit à côté de `Escarmouche.exe` par `tools/build.ps1` (ou via `cargo build --release -p unit_editor`).
+L'éditeur externe est une **application Windows 3D native** (aucun Python, aucune application web) utilisant directement la charte graphique, les modèles 3D `.msh`, les animations `.bones` et les shaders du jeu. Il est produit à côté de `Escarmouche.exe` par `tools/build.ps1`.
 
-### Interface Web locale
-Double-cliquez simplement sur `EscarmoucheUnitEditor.exe` (ouvre automatiquement votre navigateur sur `http://127.0.0.1:8765` et édite directement le dossier `units/` du jeu), ou en ligne de commande :
-```powershell
-.\EscarmoucheUnitEditor.exe --port 8765 --units-dir .\units
-```
+### Application Windows 3D native
+Double-cliquez sur `EscarmoucheUnitEditor.exe` pour ouvrir directement la fenêtre Windows **Escarmouche — Studio d'Unités 3D** (caméra orbitale 360°, vue soldat ou escouade en formation, éclairages, animations, portées 3D, VFX tir/sort, édition complète et sauvegarde dans `units/`).
 
 ### Configuration du serveur MCP (JSON-RPC 2.0 sur stdio)
 ```json
@@ -139,4 +136,4 @@ Outils MCP exposés : `get_format_spec`, `list_units`, `get_unit`, `create_unit`
 ```
 
 ### Import dans le jeu
-Copiez les fichiers `.json` dans le sous-répertoire `units/` du jeu (ou utilisez le bouton **Importer JSON** dans le **Créateur d'unités** du menu principal). Si `EscarmoucheUnitEditor.exe` est lancé depuis le dossier du jeu, il écrit directement dans `units/`.
+Les unités enregistrées depuis le Studio 3D ou exportées dans le sous-répertoire `units/` du jeu sont automatiquement chargées au lancement d'Escarmouche (et importables via le bouton **Importer JSON**).

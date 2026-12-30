@@ -1,26 +1,19 @@
-//! Escarmouche — Éditeur d'unités autonome (exécutable natif) + Serveur MCP (JSON-RPC 2.0).
-//! Format ouvert : `escarmouche-unit-v1` (voir `docs/UNIT_FORMAT.md`).
-//!
-//! Usages :
-//!   EscarmoucheUnitEditor.exe [--units-dir <dossier>] [--port 8765] [--no-open]
-//!   EscarmoucheUnitEditor.exe --mcp [--units-dir <dossier>]
-//!   EscarmoucheUnitEditor.exe list|validate <fichier>|export <dest> [--id <id>]
+//! Escarmouche — Lanceur natif du Studio d'Unités 3D + Serveur MCP (JSON-RPC 2.0) + CLI.
+//! Aucun Python, aucune application web :
+//!   - Double-clic / sans option : ouvre directement la vraie fenêtre Windows 3D native (modèles .msh, animations .bones, charte du jeu).
+//!   - `--mcp` : serveur MCP JSON-RPC 2.0 sur stdio pour les IA (11 outils).
+//!   - `list` | `validate <fichier>` | `export <dest> [--id <id>]` : outils CLI natifs.
 
 use serde_json::{json, Map, Value};
 use sim::magic::{MAGIC_POWERS, SECRET_CODE};
 use sim::rules::weapon_presets;
 use std::env;
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
-use std::thread;
 
 const FORMAT_VERSION: &str = "escarmouche-unit-v1";
-const WEB_HTML: &str = include_str!("web.html");
-
 const HELMETS: &[&str] = &["adrian", "stahlhelm"];
 const BUILDINGS: &[&str] = &["hq", "barracks", "stable", "factory", "shipyard", "airfield"];
 const SCHOOLS: &[&str] = &["fire", "ice", "storm", "earth", "light", "shadow"];
@@ -49,7 +42,7 @@ fn costumes_json() -> Value {
 fn is_valid_id(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 48
-        && s.as_bytes()[0].is_ascii_lowercase().then_some(()).or_else(|| s.as_bytes()[0].is_ascii_digit().then_some(())).is_some()
+        && (s.as_bytes()[0].is_ascii_lowercase() || s.as_bytes()[0].is_ascii_digit())
         && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
@@ -63,17 +56,10 @@ fn builtin_powers_json() -> Vec<Value> {
         .iter()
         .map(|p| {
             json!({
-                "id": p.id,
-                "school": p.school,
-                "fr": p.fr,
-                "en": p.en,
-                "desc_fr": p.desc_fr,
-                "desc_en": p.desc_en,
+                "id": p.id, "school": p.school, "fr": p.fr, "en": p.en,
+                "desc_fr": p.desc_fr, "desc_en": p.desc_en,
                 "effect": format!("{:?}", p.effect).to_lowercase(),
-                "cooldown": p.cooldown,
-                "range": p.range,
-                "radius": p.radius,
-                "power": p.power,
+                "cooldown": p.cooldown, "range": p.range, "radius": p.radius, "power": p.power,
             })
         })
         .collect()
@@ -130,8 +116,7 @@ impl UnitStore {
             return Err(format!("school invalide, attendu parmi {:?}", SCHOOLS));
         }
         let entry = json!({
-            "id": pid,
-            "school": sch,
+            "id": pid, "school": sch,
             "fr": p.get("fr").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or(&pid),
             "en": p.get("en").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or(&pid),
             "desc_fr": p.get("desc_fr").and_then(|v| v.as_str()).unwrap_or("Pouvoir personnalisé."),
@@ -166,37 +151,25 @@ impl UnitStore {
         };
         if let Some(ap) = u.get("appearance").and_then(|v| v.as_object()) {
             let c = ap.get("costume").and_then(|v| v.as_str()).unwrap_or("rifle");
-            if !costume_ok(c) {
-                errs.push(format!("appearance.costume inconnu : {c}"));
-            }
+            if !costume_ok(c) { errs.push(format!("appearance.costume inconnu : {c}")); }
             let h = ap.get("helmet").and_then(|v| v.as_str()).unwrap_or("adrian");
-            if !HELMETS.contains(&h) {
-                errs.push(format!("appearance.helmet doit être parmi {:?}", HELMETS));
-            }
+            if !HELMETS.contains(&h) { errs.push(format!("appearance.helmet doit être parmi {:?}", HELMETS)); }
             let tint = ap.get("tint").and_then(|v| v.as_str()).unwrap_or("");
             if !tint.is_empty() && !is_valid_hex_color(tint) {
                 errs.push("appearance.tint doit être un code hexadécimal #RRGGBB ou vide".into());
             }
         }
         let at = u.get("at").and_then(|v| v.as_str()).unwrap_or("barracks");
-        if !BUILDINGS.contains(&at) {
-            errs.push(format!("at doit être parmi {:?}", BUILDINGS));
-        }
+        if !BUILDINGS.contains(&at) { errs.push(format!("at doit être parmi {:?}", BUILDINGS)); }
         let wp = weapon_presets();
         let has_w = |id: &str| wp.iter().any(|w| w.id == id);
         if let Some(w1) = u.get("weapon1") {
-            if let Some(s) = w1.as_str() {
-                if !has_w(s) { errs.push(format!("weapon1 inconnu : {s}")); }
-            } else if let Some(p) = w1.get("preset").and_then(|v| v.as_str()) {
-                if !has_w(p) { errs.push(format!("weapon1.preset inconnu : {p}")); }
-            }
+            if let Some(s) = w1.as_str() { if !has_w(s) { errs.push(format!("weapon1 inconnu : {s}")); } }
+            else if let Some(p) = w1.get("preset").and_then(|v| v.as_str()) { if !has_w(p) { errs.push(format!("weapon1.preset inconnu : {p}")); } }
         }
         if let Some(w2) = u.get("weapon2") {
-            if let Some(s) = w2.as_str() {
-                if !s.is_empty() && s != "none" && !has_w(s) { errs.push(format!("weapon2 inconnu : {s}")); }
-            } else if let Some(p) = w2.get("preset").and_then(|v| v.as_str()) {
-                if !has_w(p) { errs.push(format!("weapon2.preset inconnu : {p}")); }
-            }
+            if let Some(s) = w2.as_str() { if !s.is_empty() && s != "none" && !has_w(s) { errs.push(format!("weapon2 inconnu : {s}")); } }
+            else if let Some(p) = w2.get("preset").and_then(|v| v.as_str()) { if !has_w(p) { errs.push(format!("weapon2.preset inconnu : {p}")); } }
         }
         if let Some(mg) = u.get("magic") {
             if !mg.is_null() {
@@ -232,12 +205,16 @@ impl UnitStore {
         };
         let scale = (ap.and_then(|x| x.get("scale")).and_then(|v| v.as_f64()).unwrap_or(1.0).clamp(0.75, 1.45) * 100.0).round() / 100.0;
         let tint_strength = (ap.and_then(|x| x.get("tint_strength")).and_then(|v| v.as_f64()).unwrap_or(0.65).clamp(0.05, 1.0) * 100.0).round() / 100.0;
+        let wear = (ap.and_then(|x| x.get("wear")).and_then(|v| v.as_f64()).unwrap_or(0.0).clamp(0.0, 0.65) * 100.0).round() / 100.0;
+        let sxyz = [0usize, 1, 2].map(|i| {
+            let v = ap.and_then(|x| x.get("scale_xyz")).and_then(|a| a.get(i)).and_then(|n| n.as_f64()).unwrap_or(1.0);
+            (v.clamp(0.7, 1.5) * 100.0).round() / 100.0
+        });
         let w2 = match u.get("weapon2") {
             None | Some(Value::Null) => Value::Null,
             Some(Value::String(s)) if s.is_empty() || s == "none" => Value::Null,
             Some(v) => v.clone(),
         };
-        // Si le pouvoir magique est personnalisé (dans _custom_powers.json), embarque ses paramètres pour le moteur sim
         let mg = match u.get("magic") {
             None | Some(Value::Null) => Value::Null,
             Some(v) => {
@@ -259,8 +236,7 @@ impl UnitStore {
             }
         };
         json!({
-            "format": FORMAT_VERSION,
-            "id": uid,
+            "format": FORMAT_VERSION, "id": uid,
             "name": {"fr": gs(nm, "fr", &uid), "en": gs(nm, "en", &uid)},
             "description": {"fr": gs(ds, "fr", ""), "en": gs(ds, "en", "")},
             "at": u.get("at").and_then(|v| v.as_str()).unwrap_or("barracks"),
@@ -268,69 +244,48 @@ impl UnitStore {
             "cost": [c0, c1],
             "time": u.get("time").and_then(|v| v.as_i64()).unwrap_or(180).clamp(40, 1200),
             "appearance": {
-                "costume": gs(ap, "costume", "rifle"),
-                "helmet": gs(ap, "helmet", "adrian"),
-                "tint": gs(ap, "tint", ""),
-                "tint_strength": tint_strength,
-                "scale": scale,
+                "costume": gs(ap, "costume", "rifle"), "helmet": gs(ap, "helmet", "adrian"),
+                "tint": gs(ap, "tint", ""), "tint_strength": tint_strength, "wear": wear,
+                "scale": scale, "scale_xyz": sxyz,
                 "vfx": {
                     "muzzle_color": gs(vfx, "muzzle_color", "#ffd27a"),
                     "aura_color": gs(vfx, "aura_color", "#e0a94a"),
                     "magic_color": gs(vfx, "magic_color", "#a78bfa"),
-                    "trail": gs(vfx, "trail", "none"),
                 },
             },
             "stats": {
-                "hp": gi(st, "hp", 220, 40, 5000),
-                "armor": gi(st, "armor", 0, 0, 120),
-                "speed": gi(st, "speed", 290, 100, 1200),
-                "sight": gi(st, "sight", 55, 25, 140),
-                "aura": gi(st, "aura", 0, 0, 4000),
-                "heal": gi(st, "heal", 0, 0, 30),
-                "mines": gi(st, "mines", 0, 0, 12),
-                "smoke": gi(st, "smoke", 0, 0, 6),
-                "aa": gi(st, "aa", 0, 0, 60),
-                "aa_range": gi(st, "aa_range", 0, 0, 12000),
+                "hp": gi(st, "hp", 220, 40, 5000), "armor": gi(st, "armor", 0, 0, 120),
+                "speed": gi(st, "speed", 290, 100, 1200), "sight": gi(st, "sight", 55, 25, 140),
+                "aura": gi(st, "aura", 0, 0, 4000), "heal": gi(st, "heal", 0, 0, 30),
+                "mines": gi(st, "mines", 0, 0, 12), "smoke": gi(st, "smoke", 0, 0, 6),
+                "aa": gi(st, "aa", 0, 0, 60), "aa_range": gi(st, "aa_range", 0, 0, 12000),
             },
             "weapon1": u.get("weapon1").cloned().unwrap_or_else(|| json!("rifle_std")),
-            "weapon2": w2,
-            "magic": mg,
+            "weapon2": w2, "magic": mg,
         })
     }
 
     fn list_units(&self) -> Vec<Value> {
         let mut paths: Vec<PathBuf> = fs::read_dir(&self.dir)
-            .ok()
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
+            .ok().into_iter().flatten().flatten().map(|e| e.path())
             .filter(|p| {
                 p.extension().and_then(|s| s.to_str()) == Some("json")
                     && !p.file_name().and_then(|s| s.to_str()).unwrap_or("").starts_with('_')
             })
             .collect();
         paths.sort();
-        paths
-            .into_iter()
-            .filter_map(|p| fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok()))
-            .collect()
+        paths.into_iter().filter_map(|p| fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok())).collect()
     }
 
     fn get_unit(&self, uid: &str) -> Option<Value> {
-        if !is_valid_id(uid) {
-            return None;
-        }
-        let p = self.dir.join(format!("{uid}.json"));
-        fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok())
+        if !is_valid_id(uid) { return None; }
+        fs::read_to_string(self.dir.join(format!("{uid}.json"))).ok().and_then(|s| serde_json::from_str(&s).ok())
     }
 
     fn save_unit(&self, u: &Value) -> Result<Value, String> {
         let norm = self.normalize(u);
         let errs = self.validate(&norm);
-        if !errs.is_empty() {
-            return Err(errs.join(" ; "));
-        }
+        if !errs.is_empty() { return Err(errs.join(" ; ")); }
         let uid = norm["id"].as_str().unwrap();
         let txt = serde_json::to_string_pretty(&norm).map_err(|e| e.to_string())?;
         fs::write(self.dir.join(format!("{uid}.json")), txt).map_err(|e| e.to_string())?;
@@ -338,9 +293,7 @@ impl UnitStore {
     }
 
     fn delete_unit(&self, uid: &str) -> bool {
-        if !is_valid_id(uid) {
-            return false;
-        }
+        if !is_valid_id(uid) { return false; }
         fs::remove_file(self.dir.join(format!("{uid}.json"))).is_ok()
     }
 
@@ -348,13 +301,9 @@ impl UnitStore {
         fs::create_dir_all(dest).map_err(|e| e.to_string())?;
         let mut copied = Vec::new();
         if let Some(id) = uid {
-            if !is_valid_id(id) {
-                return Err(format!("ID invalide : {id}"));
-            }
+            if !is_valid_id(id) { return Err(format!("ID invalide : {id}")); }
             let src = self.dir.join(format!("{id}.json"));
-            if !src.exists() {
-                return Err(format!("Unité introuvable : {id}"));
-            }
+            if !src.exists() { return Err(format!("Unité introuvable : {id}")); }
             fs::copy(&src, dest.join(format!("{id}.json"))).map_err(|e| e.to_string())?;
             copied.push(format!("{id}.json"));
         } else {
@@ -375,7 +324,7 @@ impl UnitStore {
 
 fn mcp_tools() -> Value {
     json!([
-        {"name": "get_format_spec", "description": "Retourne la spécification complète du format escarmouche-unit-v1 (costumes, casques, bâtiments, catalogue d'armes).", "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "get_format_spec", "description": "Retourne la spécification complète du format escarmouche-unit-v1 (costumes 3D, casques, bâtiments, catalogue d'armes).", "inputSchema": {"type": "object", "properties": {}}},
         {"name": "list_units", "description": "Liste toutes les unités personnalisées présentes dans le dossier de travail.", "inputSchema": {"type": "object", "properties": {}}},
         {"name": "get_unit", "description": "Lit une unité personnalisée par son id.", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
         {"name": "validate_unit", "description": "Valide un objet JSON au format escarmouche-unit-v1.", "inputSchema": {"type": "object", "properties": {"unit": {"type": "object"}}, "required": ["unit"]}},
@@ -391,25 +340,17 @@ fn mcp_tools() -> Value {
 
 fn need_magic(store: &mut UnitStore, args: &Value) -> Result<(), String> {
     if let Some(code) = args.get("secret_code").and_then(|v| v.as_str()) {
-        if !code.is_empty() {
-            store.check_secret(code);
-        }
+        if !code.is_empty() { store.check_secret(code); }
     }
-    if store.magic_unlocked {
-        Ok(())
-    } else {
-        Err("Accès aux pouvoirs magiques verrouillé : appelez unlock_magic ou fournissez secret_code.".into())
-    }
+    if store.magic_unlocked { Ok(()) }
+    else { Err("Accès aux pouvoirs magiques verrouillé : appelez unlock_magic ou fournissez secret_code.".into()) }
 }
 
 fn mcp_call(store: &mut UnitStore, name: &str, args: &Value) -> Result<Value, String> {
     match name {
         "get_format_spec" => Ok(json!({
-            "format": FORMAT_VERSION,
-            "costumes": costumes_json(),
-            "helmets": HELMETS,
-            "buildings": BUILDINGS,
-            "weapons": weapon_presets(),
+            "format": FORMAT_VERSION, "costumes": costumes_json(),
+            "helmets": HELMETS, "buildings": BUILDINGS, "weapons": weapon_presets(),
             "magic_unlocked": store.magic_unlocked,
         })),
         "list_units" => Ok(Value::Array(store.list_units())),
@@ -424,27 +365,19 @@ fn mcp_call(store: &mut UnitStore, name: &str, args: &Value) -> Result<Value, St
         }
         "create_unit" => {
             let u = args.get("unit").ok_or("unit manquant")?;
-            if u.get("magic").map_or(false, |m| !m.is_null()) {
-                need_magic(store, args)?;
-            }
+            if u.get("magic").map_or(false, |m| !m.is_null()) { need_magic(store, args)?; }
             store.save_unit(u)
         }
         "update_unit" => {
             let id = args.get("id").and_then(|v| v.as_str()).ok_or("id manquant")?;
             let mut cur = store.get_unit(id).ok_or_else(|| format!("Unité introuvable : {id}"))?;
             let patch = args.get("patch").and_then(|v| v.as_object()).ok_or("patch manquant")?;
-            if patch.get("magic").map_or(false, |m| !m.is_null()) {
-                need_magic(store, args)?;
-            }
+            if patch.get("magic").map_or(false, |m| !m.is_null()) { need_magic(store, args)?; }
             if let Some(cur_obj) = cur.as_object_mut() {
                 for (k, v) in patch {
                     if let (Some(vo), Some(co)) = (v.as_object(), cur_obj.get_mut(k).and_then(|x| x.as_object_mut())) {
-                        for (sk, sv) in vo {
-                            co.insert(sk.clone(), sv.clone());
-                        }
-                    } else {
-                        cur_obj.insert(k.clone(), v.clone());
-                    }
+                        for (sk, sv) in vo { co.insert(sk.clone(), sv.clone()); }
+                    } else { cur_obj.insert(k.clone(), v.clone()); }
                 }
             }
             store.save_unit(&cur)
@@ -461,9 +394,7 @@ fn mcp_call(store: &mut UnitStore, name: &str, args: &Value) -> Result<Value, St
         "list_magic_powers" => {
             need_magic(store, args)?;
             let sch = args.get("school").and_then(|v| v.as_str()).unwrap_or("");
-            let ps: Vec<Value> = store
-                .all_powers()
-                .into_iter()
+            let ps: Vec<Value> = store.all_powers().into_iter()
                 .filter(|p| sch.is_empty() || sch == "all" || p["school"].as_str() == Some(sch))
                 .collect();
             Ok(Value::Array(ps))
@@ -488,23 +419,17 @@ fn run_mcp(store: &mut UnitStore) {
     let mut stdout = io::stdout();
     for line in stdin.lock().lines().flatten() {
         let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Ok(req) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
+        if line.is_empty() { continue; }
+        let Ok(req) = serde_json::from_str::<Value>(line) else { continue };
         let rid = req.get("id").cloned();
         let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
         let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
-        if method == "notifications/initialized" {
-            continue;
-        }
+        if method == "notifications/initialized" { continue; }
         let resp = match method {
             "initialize" => Ok(json!({
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "escarmouche-unit-editor", "version": "1.0.0"}
+                "serverInfo": {"name": "escarmouche-unit-editor", "version": "2.0.0"}
             })),
             "tools/list" => Ok(json!({"tools": mcp_tools()})),
             "tools/call" => {
@@ -528,194 +453,35 @@ fn run_mcp(store: &mut UnitStore) {
     }
 }
 
-// ------------------------------------------------------------------ Serveur HTTP local (Web UI)
+// ------------------------------------------------------------------ Lanceur natif du Studio 3D Windows/Linux
 
-fn send_http(stream: &mut TcpStream, status: &str, ctype: &str, body: &[u8]) {
-    let hdr = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    let _ = stream.write_all(hdr.as_bytes());
-    let _ = stream.write_all(body);
-    let _ = stream.flush();
-}
-
-fn percent_decode(s: &str) -> String {
-    let mut out = Vec::with_capacity(s.len());
-    let b = s.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(if b[i] == b'+' { b' ' } else { b[i] });
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn handle_http(mut stream: TcpStream, store: Arc<Mutex<UnitStore>>) {
-    let mut reader = BufReader::new(&mut stream);
-    let mut req_line = String::new();
-    if reader.read_line(&mut req_line).unwrap_or(0) == 0 {
-        return;
-    }
-    let parts: Vec<&str> = req_line.split_whitespace().collect();
-    if parts.len() < 2 {
-        return;
-    }
-    let method = parts[0];
-    let target = parts[1];
-    let (path, query) = target.split_once('?').unwrap_or((target, ""));
-
-    let mut content_len = 0usize;
-    loop {
-        let mut h = String::new();
-        if reader.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" || h == "\n" {
-            break;
-        }
-        if let Some((k, v)) = h.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("content-length") {
-                content_len = v.trim().parse().unwrap_or(0);
-            }
-        }
-    }
-    let mut body = vec![0u8; content_len.min(4 * 1024 * 1024)];
-    if !body.is_empty() {
-        let _ = reader.read_exact(&mut body);
-    }
-    drop(reader);
-
-    let json_ct = "application/json; charset=utf-8";
-    match (method, path) {
-        ("GET", "/") => send_http(&mut stream, "200 OK", "text/html; charset=utf-8", WEB_HTML.as_bytes()),
-        ("GET", "/api/catalog") => {
-            let st = store.lock().unwrap();
-            let benchmarks: Vec<Value> = sim::rules::rules()
-                .units
-                .iter()
-                .filter(|u| matches!(u.id.as_str(), "rifle" | "sniper" | "lmg" | "officer" | "cav_sabre" | "ltank"))
-                .map(|u| {
-                    json!({
-                        "id": u.id, "hp": u.hp, "armor": u.armor, "speed": u.speed,
-                        "sight": u.sight, "squad": u.squad, "cost": u.cost, "w": u.w
-                    })
-                })
-                .collect();
-            let payload = json!({
-                "units_dir": st.dir.to_string_lossy(),
-                "costumes": costumes_json(),
-                "weapons": weapon_presets(),
-                "buildings": BUILDINGS,
-                "schools": SCHOOLS,
-                "effects": EFFECTS,
-                "benchmarks": benchmarks,
-            });
-            send_http(&mut stream, "200 OK", json_ct, payload.to_string().as_bytes());
-        }
-        ("POST", "/api/export") => {
-            let data: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
-            let dest = data.get("dest").and_then(|v| v.as_str()).unwrap_or("");
-            let id = data.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
-            if dest.is_empty() {
-                send_http(&mut stream, "400 Bad Request", json_ct, br#"{"error":"Chemin de destination vide"}"#);
-                return;
-            }
-            let st = store.lock().unwrap();
-            match st.export_to(Path::new(dest), id) {
-                Ok(copied) => send_http(&mut stream, "200 OK", json_ct, json!({"exported": copied, "count": copied.len()}).to_string().as_bytes()),
-                Err(e) => send_http(&mut stream, "400 Bad Request", json_ct, json!({"error": e}).to_string().as_bytes()),
-            }
-        }
-        ("GET", "/api/units") => {
-            let st = store.lock().unwrap();
-            let payload = Value::Array(st.list_units()).to_string();
-            send_http(&mut stream, "200 OK", json_ct, payload.as_bytes());
-        }
-        ("POST", "/api/unlock") => {
-            let data: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
-            let code = data.get("secret_code").and_then(|v| v.as_str()).unwrap_or("");
-            let mut st = store.lock().unwrap();
-            let ok = st.check_secret(code);
-            let payload = json!({"unlocked": ok, "powers": if ok { st.all_powers() } else { vec![] }});
-            send_http(&mut stream, "200 OK", json_ct, payload.to_string().as_bytes());
-        }
-        ("POST", "/api/powers") => {
-            let data: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
-            let mut st = store.lock().unwrap();
-            if let Some(code) = data.get("secret_code").and_then(|v| v.as_str()) {
-                st.check_secret(code);
-            }
-            if !st.magic_unlocked {
-                send_http(&mut stream, "403 Forbidden", json_ct, br#"{"error":"Code secret requis"}"#);
-                return;
-            }
-            match st.save_custom_power(data.get("power").unwrap_or(&Value::Null)) {
-                Ok(p) => {
-                    let payload = json!({"power": p, "powers": st.all_powers()});
-                    send_http(&mut stream, "200 OK", json_ct, payload.to_string().as_bytes());
+fn launch_native_3d_studio() -> i32 {
+    let exe_dir = env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    if let Some(dir) = &exe_dir {
+        for cand in ["Escarmouche.exe", "Escarmouche.x86_64", "Escarmouche"] {
+            let bin = dir.join(cand);
+            if bin.exists() {
+                match Command::new(&bin).args(["--", "--unit-studio", "--fenetre"]).status() {
+                    Ok(st) => return st.code().unwrap_or(0),
+                    Err(e) => { eprintln!("Impossible de lancer {} : {e}", bin.display()); return 1; }
                 }
-                Err(e) => send_http(&mut stream, "400 Bad Request", json_ct, json!({"error": e}).to_string().as_bytes()),
             }
         }
-        ("POST", "/api/units") => {
-            let data: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
-            let st = store.lock().unwrap();
-            match st.save_unit(&data) {
-                Ok(saved) => send_http(&mut stream, "200 OK", json_ct, saved.to_string().as_bytes()),
-                Err(e) => send_http(&mut stream, "400 Bad Request", json_ct, json!({"error": e}).to_string().as_bytes()),
-            }
+    }
+    // En mode développement (depuis le dépôt source), lance Godot sur game/
+    if Path::new("game/project.godot").exists() {
+        match Command::new("godot").args(["--path", "game", "--", "--unit-studio", "--fenetre"]).status() {
+            Ok(st) => return st.code().unwrap_or(0),
+            Err(e) => { eprintln!("Godot introuvable : {e}"); return 1; }
         }
-        ("DELETE", "/api/units") => {
-            let uid = query
-                .split('&')
-                .find_map(|kv| kv.split_once('=').filter(|(k, _)| *k == "id").map(|(_, v)| percent_decode(v)))
-                .unwrap_or_default();
-            let st = store.lock().unwrap();
-            let payload = json!({"deleted": st.delete_unit(&uid)});
-            send_http(&mut stream, "200 OK", json_ct, payload.to_string().as_bytes());
-        }
-        _ => send_http(&mut stream, "404 Not Found", json_ct, br#"{"error":"not found"}"#),
     }
-}
-
-fn open_browser(url: &str) {
-    #[cfg(target_os = "windows")]
-    let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
-    #[cfg(target_os = "macos")]
-    let _ = Command::new("open").arg(url).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = Command::new("xdg-open").arg(url).spawn();
-}
-
-fn run_web(store: UnitStore, port: u16, auto_open: bool) {
-    let addr = format!("127.0.0.1:{port}");
-    let listener = TcpListener::bind(&addr).unwrap_or_else(|e| {
-        eprintln!("Impossible d'ouvrir {addr} : {e}");
-        std::process::exit(1);
-    });
-    let url = format!("http://{addr}");
-    println!("Éditeur d'unités Escarmouche : {url}");
-    println!("Dossier des unités : {}", store.dir.display());
-    println!("Appuyez sur Ctrl+C pour fermer.");
-    if auto_open {
-        open_browser(&url);
-    }
-    let shared = Arc::new(Mutex::new(store));
-    for stream in listener.incoming().flatten() {
-        let s = Arc::clone(&shared);
-        thread::spawn(move || handle_http(stream, s));
-    }
+    eprintln!("Placez EscarmoucheUnitEditor.exe dans le même dossier que Escarmouche.exe pour ouvrir le Studio 3D natif.");
+    1
 }
 
 fn default_units_dir() -> PathBuf {
     if let Ok(exe) = env::current_exe() {
         if let Some(dir) = exe.parent() {
-            // Si lancé à côté de Escarmouche.exe (dossier d'installation), édite directement <dossier>/units
             if dir.join("Escarmouche.exe").exists() || dir.join("Escarmouche.x86_64").exists() || dir.join("units").exists() {
                 return dir.join("units");
             }
@@ -728,8 +494,6 @@ fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let mut units_dir: Option<PathBuf> = None;
     let mut mcp = false;
-    let mut no_open = false;
-    let mut port: u16 = 8765;
     let mut pos: Vec<String> = Vec::new();
     let mut export_id: Option<String> = None;
 
@@ -737,19 +501,15 @@ fn main() {
     while i < args.len() {
         match args[i].as_str() {
             "--units-dir" if i + 1 < args.len() => { units_dir = Some(PathBuf::from(&args[i + 1])); i += 2; }
-            "--port" if i + 1 < args.len() => { port = args[i + 1].parse().unwrap_or(8765); i += 2; }
             "--id" if i + 1 < args.len() => { export_id = Some(args[i + 1].clone()); i += 2; }
             "--mcp" => { mcp = true; i += 1; }
-            "--web" => { i += 1; }
-            "--no-open" => { no_open = true; i += 1; }
             "-h" | "--help" => {
-                println!("EscarmoucheUnitEditor — Éditeur d'unités autonome & Serveur MCP");
-                println!("  (sans option)                    Lance l'interface web locale et ouvre le navigateur");
-                println!("  --mcp [--units-dir <dir>]        Lance le serveur MCP (JSON-RPC 2.0 sur stdio)");
-                println!("  --web [--port 8765] [--no-open]  Lance l'interface web locale");
-                println!("  list                             Liste les unités au format JSON");
-                println!("  validate <fichier.json>          Valide un fichier escarmouche-unit-v1");
-                println!("  export <dest> [--id <id>]        Exporte vers le dossier units/ du jeu");
+                println!("EscarmoucheUnitEditor — Studio d'Unités 3D natif & Serveur MCP");
+                println!("  (sans option)               Ouvre l'application Windows 3D native (vrais modèles 3D du jeu)");
+                println!("  --mcp [--units-dir <dir>]   Lance le serveur MCP (JSON-RPC 2.0 sur stdio)");
+                println!("  list                        Liste les unités au format JSON");
+                println!("  validate <fichier.json>     Valide un fichier escarmouche-unit-v1");
+                println!("  export <dest> [--id <id>]   Exporte vers le dossier units/ du jeu");
                 return;
             }
             other => { pos.push(other.to_string()); i += 1; }
@@ -762,9 +522,7 @@ fn main() {
         return;
     }
     match pos.first().map(|s| s.as_str()) {
-        Some("list") => {
-            println!("{}", serde_json::to_string_pretty(&store.list_units()).unwrap());
-        }
+        Some("list") => println!("{}", serde_json::to_string_pretty(&store.list_units()).unwrap()),
         Some("validate") => {
             let Some(file) = pos.get(1) else { eprintln!("Usage: validate <fichier.json>"); std::process::exit(2); };
             let raw = fs::read_to_string(file).unwrap_or_else(|e| { eprintln!("Erreur lecture : {e}"); std::process::exit(1); });
@@ -780,7 +538,7 @@ fn main() {
                 Err(e) => { eprintln!("Erreur export : {e}"); std::process::exit(1); }
             }
         }
-        _ => run_web(store, port, !no_open),
+        _ => std::process::exit(launch_native_3d_studio()),
     }
 }
 
@@ -790,41 +548,32 @@ mod tests {
 
     #[test]
     fn mcp_flow_and_magic_unlock() {
-        let dir = env::temp_dir().join(format!("esc_ue_test_{}", std::process::id()));
+        let dir = env::temp_dir().join(format!("esc_ue_native_{}", std::process::id()));
         let exp = dir.join("exported");
         let _ = fs::remove_dir_all(&dir);
         let mut store = UnitStore::new(dir.clone());
 
-        // Magic locked before secret code
         assert!(mcp_call(&mut store, "list_magic_powers", &json!({})).is_err());
-        // Wrong code fails
-        let r = mcp_call(&mut store, "unlock_magic", &json!({"secret_code": "NOPE"})).unwrap();
-        assert_eq!(r["unlocked"], false);
-        // Correct code unlocks 54+ powers
+        assert_eq!(mcp_call(&mut store, "unlock_magic", &json!({"secret_code": "NOPE"})).unwrap()["unlocked"], false);
         let r = mcp_call(&mut store, "unlock_magic", &json!({"secret_code": "ARCANA1914"})).unwrap();
         assert_eq!(r["unlocked"], true);
         assert!(r["powers_count"].as_u64().unwrap() >= 54);
 
-        // Create custom power
-        let cp = json!({"id": "solar_lance", "fr": "Lance solaire", "en": "Solar Lance", "school": "light", "effect": "blast", "cooldown": 160, "range": 5500, "radius": 500, "power": 240});
-        let p = mcp_call(&mut store, "create_magic_power", &json!({"power": cp})).unwrap();
-        assert_eq!(p["id"], "solar_lance");
+        let cp = json!({"id": "solar_lance", "fr": "Lance solaire", "en": "Solar Lance", "school": "light", "effect": "blast", "cooldown": 160, "range": 5500, "radius": 500, "power": 240, "color": "#ffd56b"});
+        assert_eq!(mcp_call(&mut store, "create_magic_power", &json!({"power": cp})).unwrap()["id"], "solar_lance");
 
-        // Create unit using custom power
         let u = json!({
             "id": "garde_solaire", "name": {"fr": "Garde Solaire", "en": "Solar Guard"},
-            "weapon1": "sniper_rifle", "weapon2": "revolver",
-            "appearance": {"costume": "officer", "helmet": "adrian", "tint": "#e8c454", "scale": 1.05},
+            "weapon1": {"preset": "sniper_rifle", "dmg": 320}, "weapon2": "revolver",
+            "appearance": {"costume": "officer", "helmet": "adrian", "tint": "#e8c454", "tint_strength": 0.8, "wear": 0.15, "scale": 1.05, "scale_xyz": [1.1, 1.05, 1.0]},
             "stats": {"hp": 250, "armor": 10, "speed": 330, "sight": 65},
-            "magic": {"id": "solar_lance", "cooldown": 160, "power": 240}
+            "magic": {"id": "solar_lance"}
         });
         let saved = mcp_call(&mut store, "create_unit", &json!({"unit": u})).unwrap();
         assert_eq!(saved["id"], "garde_solaire");
-        let val = mcp_call(&mut store, "validate_unit", &json!({"unit": saved})).unwrap();
-        assert_eq!(val["valid"], true);
-
-        let ex = mcp_call(&mut store, "export_to_game", &json!({"game_units_dir": exp.to_string_lossy(), "id": "garde_solaire"})).unwrap();
-        assert_eq!(ex["count"], 1);
+        assert_eq!(saved["magic"]["effect"], "blast");
+        assert_eq!(mcp_call(&mut store, "validate_unit", &json!({"unit": saved})).unwrap()["valid"], true);
+        assert_eq!(mcp_call(&mut store, "export_to_game", &json!({"game_units_dir": exp.to_string_lossy(), "id": "garde_solaire"})).unwrap()["count"], 1);
         assert!(exp.join("garde_solaire.json").exists());
 
         let _ = fs::remove_dir_all(&dir);

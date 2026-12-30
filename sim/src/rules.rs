@@ -29,8 +29,9 @@ pub struct UnitDef {
     /* dégâts et portée contre avion */ #[serde(default)] pub aa: i32, #[serde(default)] pub aa_range: i32,
     // champs optionnels pour les unités personnalisées (units/*.json)
     #[serde(default)] pub costume: String, #[serde(default)] pub helmet: u8, #[serde(default)] pub tint: String,
-    #[serde(default)] pub tint_strength: f32, #[serde(default)] pub vfx_color: String,
-    #[serde(default)] pub scale: f32, #[serde(default)] pub name_fr: String, #[serde(default)] pub name_en: String,
+    #[serde(default)] pub tint_strength: f32, #[serde(default)] pub wear: f32, #[serde(default)] pub vfx_color: String,
+    #[serde(default)] pub scale: f32, #[serde(default)] pub scale_xyz: [f32; 3],
+    #[serde(default)] pub name_fr: String, #[serde(default)] pub name_en: String,
     #[serde(default)] pub desc_fr: String, #[serde(default)] pub desc_en: String,
     #[serde(default)] pub magic: String, #[serde(default)] pub magic_cd: u16, #[serde(default)] pub magic_power: i32,
     #[serde(default)] pub magic_effect: String, #[serde(default)] pub magic_range: i32, #[serde(default)] pub magic_radius: i32,
@@ -137,7 +138,8 @@ struct OpenVfx {
 struct OpenAppear {
     #[serde(default)] costume: String, #[serde(default)] helmet: String,
     #[serde(default)] tint: String, #[serde(default)] tint_strength: f32,
-    #[serde(default)] scale: f32, #[serde(default)] vfx: OpenVfx,
+    #[serde(default)] wear: f32, #[serde(default)] scale: f32,
+    #[serde(default)] scale_xyz: [f32; 3], #[serde(default)] vfx: OpenVfx,
 }
 #[derive(Deserialize, Default)]
 struct OpenStats {
@@ -218,8 +220,14 @@ pub fn parse_custom_unit(raw: &str) -> Result<UnitDef, String> {
         helmet: if o.appearance.helmet == "stahlhelm" || o.appearance.helmet == "r" { 1 } else { 0 },
         tint: o.appearance.tint,
         tint_strength: if o.appearance.tint_strength > 0.01 { o.appearance.tint_strength.clamp(0.05, 1.0) } else { 0.65 },
+        wear: o.appearance.wear.clamp(0.0, 0.65),
         vfx_color,
         scale: if o.appearance.scale > 0.1 { o.appearance.scale.clamp(0.75, 1.45) } else { 1.0 },
+        scale_xyz: [
+            if o.appearance.scale_xyz[0] > 0.1 { o.appearance.scale_xyz[0].clamp(0.7, 1.5) } else { 1.0 },
+            if o.appearance.scale_xyz[1] > 0.1 { o.appearance.scale_xyz[1].clamp(0.7, 1.5) } else { 1.0 },
+            if o.appearance.scale_xyz[2] > 0.1 { o.appearance.scale_xyz[2].clamp(0.7, 1.5) } else { 1.0 },
+        ],
         name_fr: if o.name.fr.is_empty() { id.clone() } else { o.name.fr },
         name_en: if o.name.en.is_empty() { id } else { o.name.en },
         desc_fr: o.description.fr, desc_en: o.description.en,
