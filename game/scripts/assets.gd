@@ -72,7 +72,7 @@ static func bake_glb_to_game_mesh(path: String, like: String) -> Dictionary:
 	var sc := doc.generate_scene(st, 30.); if sc == null: return {}
 	var r := rig(like); var o := _bake(sc, str(r[0]) if r else "", st); sc.free(); return o
 
-static func _bake(sc: Node, rname: String, st: GLTFState = null) -> Dictionary:
+static func _bake(sc: Node, rname: String, st: GLTFState) -> Dictionary:
 	var found: MeshInstance3D = null
 	for m: MeshInstance3D in sc.find_children("*", "MeshInstance3D", true, false):
 		if found == null or (m.skin != null and found.skin == null) or ((m.skin == null) == (found.skin == null) and m.mesh.get_faces().size() > found.mesh.get_faces().size()): found = m
@@ -105,12 +105,10 @@ static func _bake(sc: Node, rname: String, st: GLTFState = null) -> Dictionary:
 		if nrm == null: nrm = Image.create(side, side, false, Image.FORMAT_RGBA8); nrm.fill(Color(.5, .5, 1))
 		if rgh == null: rgh = Image.create(side, side, false, Image.FORMAT_RGBA8); rgh.fill(Color(1, mat.roughness, 0))
 		nrm.resize(side, side); rgh.resize(side, side); o.normal = mipped(Image.create_from_data(side, side, false, Image.FORMAT_RGBA8, ClassDB.class_call_static("Core", "convert_normals", src[Mesh.ARRAY_NORMAL], src[Mesh.ARRAY_TANGENT], src[Mesh.ARRAY_TEX_UV], src[Mesh.ARRAY_INDEX], nrm.get_data(), rgh.get_data(), side)[0]))
-	if st != null and map:
+	if map:
 		var tres := read_gltf_table(st, rname)
+		if not tres.refusals.is_empty(): push_warning("; ".join(tres.refusals)); return {}
 		if tres.texture != null: o.table = tres.texture; o.description = tres.desc
-	else:
-		var ap := sc.find_children("*", "AnimationPlayer", true, false)
-		if ap and map: o.table = _table(ap[0], rname)
 	return o
 
 ## Couleur et masque d'équipe ; une image opaque n'a pas de masque et garde ses couleurs telles quelles.
@@ -168,7 +166,7 @@ static func build_export_scene(mname: String, clip_pairs: Array = [], custom_alb
 	var r := rig(mname)
 	if r.is_empty():
 		root_3d.add_child(mi); mi.owner = root_3d; return root_3d
-	var rig_name: String = str(r[0]); var table := bones_for(mname, rig_name).get_image(); var inf: Dictionary = info[rig_name]
+	var rig_name: String = str(r[0]); var table := bones_for(mname, rig_name).get_image(); var inf: Dictionary = info[rig_name]; var animation_table := animation_info(mname)
 	if not inf.has("rig"):
 		root_3d.add_child(mi); mi.owner = root_3d; return root_3d
 	var nb := int(inf.bones); var par: Array = inf.rig.parents
@@ -186,10 +184,12 @@ static func build_export_scene(mname: String, clip_pairs: Array = [], custom_alb
 		for k in ks: pairs.append([str(k), str(k)])
 	for pair in pairs:
 		var act_name: String = str(pair[0]); var cname: String = str(pair[1])
-		if not inf.clips.has(cname): continue
-		var cl: Array = inf.clips[cname]; var f0 := int(cl[0]); var n := int(cl[1]); var fps := rate(rig_name, cname); var cyc := int(cl[2]) == n
+		var current := animation_table if animation_table.clips.has(cname) else inf
+		if not current.clips.has(cname): continue
+		var anim_image := table if current == animation_table else bones(rig_name).get_image()
+		var cl: Array = current.clips[cname]; var f0 := int(cl[0]); var n := int(cl[1]); var fps := rate(mname, cname, "", current); var cyc := int(cl[2]) == n
 		var anim := Animation.new(); anim.step = 1.0 / fps; anim.length = maxf(1, n if cyc else n - 1) / fps; anim.loop_mode = Animation.LOOP_LINEAR if cyc else Animation.LOOP_NONE
-		var poses := range(n + int(cyc)).map(func(k): return range(nb).map(func(b): return bone_xform(table, b, f0 + k % n) * rests[b]))
+		var poses := range(n + int(cyc)).map(func(k): return range(nb).map(func(b): return bone_xform(anim_image, b, f0 + k % n) * rests[b]))
 		for b in nb:
 			var path := NodePath("Armature:" + str(inf.rig.names[b])); var tr := [anim.add_track(Animation.TYPE_POSITION_3D), anim.add_track(Animation.TYPE_ROTATION_3D)]
 			var sized := poses.any(func(g): return absf(g[b].basis.x.length() - 1.) > .005)
@@ -462,31 +462,6 @@ static func _gait_metres(state: String, rname: String) -> float:
 	if rname == "horse": return 5.2
 	return float({"crawl": .8, "walk_hurt": 1.1, "walk": 1.35, "flee": 2.05}.get(state, 1.95))
 
-## Table d'os du jeu où les actions du .glb remplacent les clips de même nom ; les autres restent communs à toutes les unités.
-static func _table(ap: AnimationPlayer, rname: String) -> ImageTexture:
-	var base_img := bones(rname).get_image()
-	var inf: Dictionary = info[rname]; var par: Array = inf.rig.parents; var names: Array = inf.rig.names; var nb := names.size()
-	var rests := range(nb).map(func(b): return rest(inf, b))
-	var data := base_img.get_data().to_float32_array(); var done := {}
-	var order := []
-	while order.size() < nb: order.append_array(range(nb).filter(func(b): return b not in order and (par[b] < 0 or int(par[b]) in order)))
-	for e in UnitEditor.ANIMS:
-		var clip: String = e[3] if rname == "horse" else e[2]; var act := UnitEditor._anim_name(e)
-		if clip in done or not inf.clips.has(clip) or not ap.has_animation(act): continue
-		done[clip] = true; var an := ap.get_animation(act); var c: Array = inf.clips[clip]; var n := int(c[1]); var span := n if int(c[2]) == n else n - 1; var tr := {}
-		for t in an.get_track_count(): tr["%s:%d" % [an.track_get_path(t).get_concatenated_subnames(), an.track_get_type(t)]] = t
-		for k in n:
-			var at := an.length * k / maxf(1, span); var g := []; g.resize(nb)
-			for b in order:
-				var l := local(rests, par, b); var key: String = names[b] + ":%d"; var pt: int = tr.get(key % Animation.TYPE_POSITION_3D, -1); var rt: int = tr.get(key % Animation.TYPE_ROTATION_3D, -1); var zt: int = tr.get(key % Animation.TYPE_SCALE_3D, -1)
-				if rt >= 0: l.basis = Basis(an.rotation_track_interpolate(rt, at))
-				if zt >= 0: l.basis = l.basis.scaled_local(an.scale_track_interpolate(zt, at))
-				if pt >= 0: l.origin = an.position_track_interpolate(pt, at)
-				g[b] = l if par[b] < 0 else (g[int(par[b])] as Transform3D) * l
-				var m: Transform3D = (g[b] as Transform3D) * (rests[b] as Transform3D).affine_inverse(); var i: int = ((int(c[0]) + k) * nb + b) * 12
-				for r in 3: data[i + r * 4] = m.basis.x[r]; data[i + r * 4 + 1] = m.basis.y[r]; data[i + r * 4 + 2] = m.basis.z[r]; data[i + r * 4 + 3] = m.origin[r]
-	return ImageTexture.create_from_image(Image.create_from_data(nb * 3, int(inf.frames), false, Image.FORMAT_RGBAF, data.to_byte_array()))
-
 ## Matériaux et textures partagés.
 static func shader(n: String) -> Shader: return load("res://shaders/%s.gdshader" % n)
 static func tex(n: String) -> Texture2D: return load("res://assets/textures/%s.png" % n)
@@ -590,10 +565,39 @@ static func bones_for(mname: String, rname: String) -> ImageTexture:
 	tables[key] = common
 	return common
 
-## Images par seconde d'un clip ; une allure, réglée en mètres par cycle, est montrée à sa vitesse usuelle.
-static func rate(t: String, clip: String) -> float:
-	var c: Array = info[t].clips[clip]; var m := float(c[3])
-	return m if clip not in info[t].gait else float(c[1]) * (1.5 if m < 1.5 else (2.9 if m < 3. else 7.8)) / m
+## Description de la texture effectivement utilisée par le modèle.
+static func animation_info(n: String) -> Dictionary:
+	var r := rig(n)
+	if r.is_empty(): return {}
+	if n.begins_with("custom_"): mesh(n)
+	var base_name := base(n); bones_for(base_name, r[0])
+	var text: String = descriptions.get(n, descriptions.get(base_name, ""))
+	if text: return JSON.parse_string(text)
+	return info[r[0]]
+
+static func animation_choices(desc: Dictionary) -> Array:
+	var result := []
+	for state in desc.get("sets", {}):
+		for clip in desc.sets[state]:
+			result.append([state, clip])
+	return result
+
+static func first_frame(n: String, states: Array) -> int:
+	var d := animation_info(n)
+	for state in states:
+		if state in d.get("sets", {}): return int(d.clips[d.sets[state][0]][0])
+	return 0
+
+## Images par seconde en présentation, définies par l'allure de l'état.
+static func rate(model: String, clip: String, state := "", override := {}) -> float:
+	var d: Dictionary = override if override else animation_info(model)
+	var c: Array = d.clips[clip]; var metres := float(c[3])
+	if clip not in d.gait: return metres
+	if state.is_empty():
+		for candidate: String in d.get("sets", {}):
+			if clip in d.sets[candidate]: state = candidate; break
+	var speed := 1.5 if state in ["walk", "walk_hurt", "crawl"] else (1.8 if state == "cwalk" else (7.8 if rig(model)[0] == "horse" else (3.4 if state == "flee" else 2.9)))
+	return float(c[1]) * speed / metres
 
 static func material(n: String, lod: int) -> Material:
 	var leaf := n.ends_with("_f"); var key := "%s:%d" % [n, 0 if leaf else lod]

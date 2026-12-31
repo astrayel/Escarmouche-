@@ -555,7 +555,7 @@ impl Scene {
                 a.crawl_prone = !mv && !c.rout && c.suppression > SUPPRESS_OFF && (a.clip == Crawl || a.crawl_prone);
                 if clip == Cast { a.cast = 0; }
                 // chaque homme garde son allure et sa tenue au tir ; les coups et les gestes d'attente sont tirés à mesure
-                let l = &clips[clip as usize]; let own = hash(c.id ^ 0x5A17); let pace = 0.85 + 0.3 * own; let fresh = clip != a.clip; let mut alt = if clip.rests() { if fresh || c.post && l.own { 0 } else { a.alt as usize } } else if clip.timed() && !fresh { a.alt as usize } else { pick(l, if clip.blow() { hash(c.id ^ c.fire.wrapping_mul(97)) } else { own }) };
+                let l = &clips[clip as usize]; let own = hash(c.id ^ 0x5A17); let pace = 0.85 + 0.3 * own; let fresh = clip != a.clip || (clip.rests() && l.own && a.turn == 0); let mut alt = if clip.rests() { if fresh || c.post && l.own { 0 } else { a.alt as usize } } else if clip.timed() && !fresh { a.alt as usize } else { pick(l, if clip.blow() { hash(c.id ^ c.fire.wrapping_mul(97)) } else { own }) };
                 if fresh && clip.rests() && l.own { a.phase = 0.0; a.turn = 1; }
                 if mv { a.phase = (a.phase + sp * dt / l[alt].3).fract(); } else if clip.rests() || clip.works() { a.phase += dt * pace * l[alt].3 / l[alt].1; if a.phase >= 1.0 || a.turn == 0 { a.phase = a.phase.fract(); if clip.rests() { a.turn += 1; let h = hash(c.id.wrapping_mul(31).wrapping_add(a.turn)); alt = if c.post { 0 } else { pick(l, h) }; } } }
                 let off = if clip.rests() && !c.post { (hash(c.id ^ 0x3C5) - 0.5) * if horse { 0.6 } else { 1.0 } } else { 0.0 }; a.off += (off - a.off) * (dt * if off == 0.0 { 12.0 } else { 3.0 }).min(1.0);

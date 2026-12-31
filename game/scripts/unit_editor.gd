@@ -56,7 +56,7 @@ var custom_root: Node3D
 var custom_mesh: Mesh = null
 var custom_glb_path := ""
 var custom_mesh_file := ""
-var custom_anim_players: Array = []
+var preview_bake := {}; var preview_bake_key := ""
 var preview_cam: Camera3D
 var preview_sun: DirectionalLight3D
 var preview_rim: DirectionalLight3D
@@ -86,6 +86,8 @@ var show_ranges := false
 var ground_mode := 0
 var light_mode := 0
 var preview_anim := "idle"
+var preview_selection := []
+var preview_choices := []
 var anim_paused := false
 var anim_loop := true
 var anim_speed := 1.0
@@ -218,12 +220,12 @@ func _build() -> void:
 	vp = SubViewport.new(); vp.own_world_3d = true; vp.msaa_3d = Viewport.MSAA_4X; vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS; vpc.add_child(vp)
 	_init_3d_stage()
 
-	# Barre rapide d'animations (sélecteur des 13 animations + lecture/pause + VFX)
+	# Barre rapide des animations du modèle affiché.
 	var anim_row := HBoxContainer.new(); anim_row.add_theme_constant_override("separation", 5); mid.add_child(anim_row)
-	var anim_opt := App.choice(ANIMS.map(func(a): return a[0]), 0, func(i): preview_anim = ANIMS[i][1]; anim_paused = false; _update_preview_mesh(), 155)
+	var anim_opt := App.choice(["Repos"], 0, _select_variant, 155)
 	anim_row.add_child(anim_opt); controls["anim_opt"] = anim_opt
 	for qa in [["Repos", 0], ["Marche", 2], ["Course", 3], ["Visée", 5], ["Rech.", 7], ["Assaut", 8], ["Mort", 11]]:
-		var b := App.button(qa[0], func(): anim_opt.selected = qa[1]; preview_anim = ANIMS[qa[1]][1]; anim_paused = false; _update_preview_mesh(), 60)
+		var b := App.button(qa[0], func(): _select_preset(ANIMS[qa[1]][1]), 60)
 		b.custom_minimum_size.y = 32; anim_row.add_child(b)
 	var pause_b := App.button("❚❚", func(): anim_paused = not anim_paused, 34); pause_b.custom_minimum_size.y = 32; anim_row.add_child(pause_b)
 	var sp_v := Control.new(); sp_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; anim_row.add_child(sp_v)
@@ -333,13 +335,10 @@ func _build() -> void:
 	tex_btns.add_child(App.button("Importer PNG", _import_png_dialog))
 	tex_btns.add_child(App.button("Réinitialiser", _reset_texture))
 
-	# Onglet 4 : Éditeur simple d'Animations (13 animations + timeline + vitesse)
-	t_anim.add_child(App.text("Bibliothèque d'animations", 14, App.GOLD, true))
-	var ag := GridContainer.new(); ag.columns = 3; t_anim.add_child(ag)
-	for i in ANIMS.size():
-		var ab := App.button(ANIMS[i][0], func():
-			controls.anim_opt.selected = i; preview_anim = ANIMS[i][1]; anim_paused = false; _update_preview_mesh()
-		, 132); ab.custom_minimum_size.y = 32; ag.add_child(ab)
+	# Onglet 4 : états, variantes, timeline et vitesse.
+	t_anim.add_child(App.text("Animations du modèle", 14, App.GOLD, true))
+	var library := App.choice(["Repos"], 0, _select_variant, 260)
+	t_anim.add_child(library); controls["anim_library"] = library
 	t_anim.add_child(HSeparator.new()); t_anim.add_child(App.text("Contrôle & Timeline", 14, App.GOLD, true))
 	timeline_lbl = App.text("Image : 0 / 1", 13, App.DIM); t_anim.add_child(timeline_lbl)
 	timeline_slider = HSlider.new(); timeline_slider.min_value = 0; timeline_slider.max_value = 1; timeline_slider.step = 1
@@ -490,17 +489,19 @@ func _process(dt: float) -> void:
 	if drag_mode == 0: cam_yaw += dt * 0.20
 	if preview_mi and preview_mi.visible and preview_mi.multimesh:
 		var f0 := preview_clip.x; var cnt := maxf(1.0, preview_clip.y); var spd := maxf(0.1, preview_clip.w)
-		var raw_ph := preview_t * spd
-		var norm_ph := fmod(raw_ph, 1.0) if anim_loop else minf(raw_ph, 0.999)
-		var ph := norm_ph * cnt
+		var loop := preview_clip.z if anim_loop else 0.0; var once := cnt - loop
+		var input := preview_t * spd * cnt
+		var ph := input if input < once else (once + fmod(input - once, loop) if loop else cnt - 1.0)
 		if timeline_slider and not anim_paused:
 			timeline_slider.set_value_no_signal(floorf(ph))
 		if timeline_lbl:
 			timeline_lbl.text = "Image : %d / %d" % [int(floorf(ph)) + 1, int(cnt)]
 		var mm := preview_mi.multimesh
 		for idx in mm.instance_count:
-			var p_i := fmod(ph + idx * 1.37, cnt) if anim_loop else ph
-			var next_i := fmod(floorf(p_i) + 1.0, cnt) if anim_loop else minf(floorf(p_i) + 1.0, cnt - 1.0)
+			var offset := ph + idx * 1.37 if loop == cnt and not anim_paused else ph
+			var p_i := offset if offset < once else (once + fmod(offset - once, loop) if loop else cnt - 1.0)
+			var next_i := floorf(p_i) + 1.0
+			if next_i >= cnt: next_i = once if loop else cnt - 1.0
 			mm.set_instance_custom_data(idx, Color(f0 + floorf(p_i), f0 + next_i, p_i - floorf(p_i), 0.0))
 	var horse: bool = str(COSTUMES[controls.costume.selected]).begins_with("cav_") if "costume" in controls else false
 	var focus := Vector3(0, (1.25 if horse else 0.92) + cam_pan_y, 0)
@@ -771,11 +772,44 @@ func _load_custom_glb(path: String, copy_to_units: bool) -> bool:
 	return true
 
 func _clear_custom_mesh() -> void:
-	custom_mesh = null; custom_mesh_file = ""; custom_glb_path = ""; custom_anim_players.clear()
+	custom_mesh = null; custom_mesh_file = ""; custom_glb_path = ""; preview_bake.clear(); preview_bake_key = ""
 	if "mesh_lbl" in controls: controls.mesh_lbl.text = "Modèle natif du jeu"
 	tex_model_key = ""; _ensure_texture_loaded(); _update_preview_mesh()
 
 # ---------------------------------------------------------------- RENDU 3D PREVIEW
+func _select_variant(i: int) -> void:
+	if i < 0 or i >= preview_choices.size(): return
+	preview_selection = preview_choices[i]; anim_paused = false; preview_t = 0.0; _update_preview_mesh()
+
+func _select_preset(name: String) -> void:
+	preview_anim = name; preview_selection = []; anim_paused = false; preview_t = 0.0; _update_preview_mesh()
+
+func _preview_state(d: Dictionary, mname: String) -> Array:
+	preview_choices = Assets.animation_choices(d)
+	if preview_choices.is_empty(): return []
+	var style := mname.trim_suffix("_b").trim_suffix("_r")
+	var candidates: Array = {"idle":["idle_lead" if style == "officer" else ("idle_short" if style in ["smg", "medic", "grenadier", "flamer"] else "idle")],
+		"run":["run_fight" if style in ["smg", "medic", "officer", "flamer", "grenadier"] else "run", "run_fight", "srun", "cgallop_s", "cgallop_r"],
+		"walk":["walk", "cwalk"], "aim":["aimb" if style in ["rifle", "sapper", "sniper", "grenadier"] else "aim", "caim"],
+		"reload":["reload", "reload_kneel", "reload_prone"], "strike":["sstrike", "cstrike", "cgstrike"], "death":["deathb", "deathf", "cdeath"]}.get(preview_anim, [])
+	if preview_anim == "idle":
+		if style == "sabre": candidates.push_front("sidle")
+		if style == "cav_sabre": candidates.push_front("cidle_s")
+		if style == "cav_rifle": candidates.push_front("cidle_r")
+	var selected := preview_choices.find(preview_selection)
+	if selected < 0:
+		for state in candidates:
+			selected = preview_choices.find([state, d.get("sets", {}).get(state, [""])[0]])
+			if selected >= 0: break
+	if selected < 0: selected = 0
+	for key in ["anim_opt", "anim_library"]:
+		if key not in controls: continue
+		var option: OptionButton = controls[key]; option.clear()
+		for entry in preview_choices:
+			option.add_item("%s — %s" % [entry[0], str(entry[1]).trim_prefix("@commun.")])
+		option.select(selected)
+	return preview_choices[selected]
+
 func _update_preview_mesh() -> void:
 	if DisplayServer.get_name() == "headless" or preview_mi == null or not ("costume" in controls): return
 	_ensure_texture_loaded()
@@ -798,64 +832,43 @@ func _update_preview_mesh() -> void:
 		return Vector3(lat, off_y, dep)
 
 	for ch in custom_root.get_children(): ch.queue_free()
-	custom_anim_players.clear()
-	if custom_mesh != null:
+	var source_key := custom_glb_path + "|" + mname
+	if preview_bake_key != source_key:
+		preview_bake_key = source_key
+		preview_bake = Assets.bake_glb_to_game_mesh(custom_glb_path, mname) if custom_glb_path and FileAccess.file_exists(custom_glb_path) else {}
+	if custom_mesh != null and preview_bake.is_empty():
 		preview_mi.visible = false
-		var mat := StandardMaterial3D.new()
-		mat.roughness = float(controls.roughness.value); mat.metallic = float(controls.metallic.value)
-		if tex_work_img != null: mat.albedo_texture = ImageTexture.create_from_image(tex_work_img)
-		if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
-		var dyed: ImageTexture = null
-		if tex_work_img != null: dyed = ImageTexture.create_from_image(Image.create_from_data(tex_work_img.get_width(), tex_work_img.get_height(), false, Image.FORMAT_RGBA8, ClassDB.class_call_static("Core", "dyed", Assets.masked(tex_work_img.duplicate()).get_data(), tex_work_img.get_width(), _tint_color())))
+		var material := StandardMaterial3D.new()
+		material.roughness = float(controls.roughness.value); material.metallic = float(controls.metallic.value)
+		if tex_work_img != null: material.albedo_texture = ImageTexture.create_from_image(tex_work_img)
+		if controls.tint_on.button_pressed: material.albedo_color = controls.tint_col.color
 		for i in n:
-			var inst: Node3D = null
-			if custom_glb_path != "" and FileAccess.file_exists(custom_glb_path):
-				var doc := GLTFDocument.new(); var st := GLTFState.new()
-				if doc.append_from_file(custom_glb_path, st) == OK:
-					inst = doc.generate_scene(st) as Node3D
-			if inst != null:
-				inst.transform = Transform3D(rot_b, calc_pos.call(i)); custom_root.add_child(inst); var shown := _find_first_mesh_node(inst); var own := shown.get_active_material(0) as BaseMaterial3D
-				if dyed and own: own = own.duplicate(); own.albedo_texture = dyed; shown.set_surface_override_material(0, own)
-				var ap := _find_anim_player(inst)
-				if ap != null:
-					custom_anim_players.append(ap)
-					var al := ap.get_animation_list()
-					if al.size() > 0:
-						var wanted := ""
-						for a in ANIMS:
-							if a[1] == preview_anim: wanted = _anim_name(a)
-							var cl: Array = Assets.info["horse" if horse else "foot"].clips[a[3] if horse else a[2]]  # glTF ne transporte pas les boucles : celles du jeu font foi
-							if _anim_name(a) in al and int(cl[2]) == int(cl[1]): ap.get_animation(_anim_name(a)).loop_mode = Animation.LOOP_LINEAR
-						ap.speed_scale = anim_speed
-						ap.play(wanted if wanted in al else al[0])
-			else:
-				var mi := MeshInstance3D.new(); mi.mesh = custom_mesh; mi.material_override = mat
-				mi.transform = Transform3D(rot_b, calc_pos.call(i)); custom_root.add_child(mi)
+			var mi := MeshInstance3D.new(); mi.mesh = custom_mesh; mi.material_override = material
+			mi.transform = Transform3D(rot_b, calc_pos.call(i)); custom_root.add_child(mi)
 	else:
 		preview_mi.visible = true
-		var ms: ArrayMesh = Assets.mesh(mname)[0][0]
-		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms; mm.instance_count = n
-		var base := _tint_color(); base.a = clampf(float(controls.wear.value), 0.0, 0.65)
+		var skinned: ArrayMesh = preview_bake.get("mesh", Assets.mesh(mname)[0][0])
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = skinned; mm.instance_count = n
+		var tint := _tint_color(); tint.a = clampf(float(controls.wear.value), 0.0, 0.65)
 		for i in n:
 			mm.set_instance_transform(i, Transform3D(rot_b, calc_pos.call(i)))
-			mm.set_instance_color(i, base)
+			mm.set_instance_color(i, tint)
 		preview_mi.multimesh = mm
-		var mat := Assets.material(mname, 0).duplicate() as ShaderMaterial
-		if tex_dirty and tex_work_img != null:
-			mat.set_shader_parameter("tex_a", ImageTexture.create_from_image(tex_work_img))
-		preview_mi.material_override = mat
+		var material := Assets.material(mname, 0).duplicate() as ShaderMaterial
+		if "albedo" in preview_bake: material.set_shader_parameter("tex_a", preview_bake.albedo)
+		if "normal" in preview_bake: material.set_shader_parameter("tex_n", preview_bake.normal)
+		if "table" in preview_bake: material.set_shader_parameter("bones", preview_bake.table)
+		if preview_bake.get("rigid", false): material.set_shader_parameter("nb", 0)
+		if tex_dirty and tex_work_img != null: material.set_shader_parameter("tex_a", ImageTexture.create_from_image(tex_work_img))
+		preview_mi.material_override = material
 
-	var clips: Dictionary = Assets.info.horse.clips if horse else Assets.info.foot.clips
-	var cname := "ridle" if horse else "idle"
-	for a in ANIMS:
-		if a[1] == preview_anim:
-			var wanted: String = a[3] if horse else a[2]
-			if clips.has(wanted): cname = wanted
-			break
-	var c: Array = clips.get(cname, clips.values()[0])
-	preview_clip = Vector4(float(c[0]), float(c[1]), float(c[2]), Assets.rate("horse" if horse else "foot", cname) / maxf(1.0, float(c[1])))
-	if timeline_slider:
-		timeline_slider.max_value = maxf(0.0, float(c[1]) - 1.0)
+	var d: Dictionary = preview_bake.get("description", Assets.animation_info(mname))
+	var selection := _preview_state(d, mname)
+	if selection:
+		var c: Array = d.clips[selection[1]]
+		preview_clip = Vector4(float(c[0]), float(c[1]), float(c[2]), Assets.rate(mname, selection[1], selection[0], d) / maxf(1.0, float(c[1])))
+		if timeline_slider: timeline_slider.max_value = maxf(0.0, float(c[1]) - 1.0)
+
 	_update_3d_rings()
 
 # ---------------------------------------------------------------- DONNÉES, BANC D'ESSAI & FORMULAIRE

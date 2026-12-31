@@ -62,6 +62,51 @@ def restore_model(mname: str, bdir: Path) -> None:
     if rep.exists() and not (bdir / "remplaces.txt").exists():
         rep.unlink()
 
+def custom_unit_check(pristine: dict, data: bytearray, work: Path) -> None:
+    gl = copy.deepcopy(pristine)
+    run = next(a for a in gl["animations"] if a["name"] == "run")
+    reload = next(a for a in gl["animations"] if a["name"] == "reload")
+    gl["animations"] = [dict(run, name="run.a"), dict(run, name="run.b"), dict(reload, name="reload.x")]
+    asset = work / "anim_essai.glb"
+    save_glb(asset, gl, bytearray(data))
+    script = work / "custom_anim.gd"
+    script.write_text(
+        """extends Node
+var main: Node
+func _ready() -> void:
+    var file := OS.get_cmdline_user_args()[-1].trim_prefix("fixture=")
+    var d := Rules.units_dir(); var p := d.path_join("anim_essai.glb"); var j := d.path_join("anim_essai.json")
+    DirAccess.copy_absolute(file, p)
+    var stream := FileAccess.open(j, FileAccess.WRITE)
+    stream.store_string(JSON.stringify({"id":"anim_essai", "appearance":{"costume":"rifle", "custom_mesh":"anim_essai.glb"}})); stream.close()
+    Rules.refresh()
+    var name := "custom_anim_essai"
+    var desc := Assets.animation_info(name)
+    var ok: bool = not desc.is_empty() and desc.sets.run == ["run.a","run.b"] and desc.sets.run_fight == ["run.a","run.b"] and desc.sets.reload == ["reload.x"]
+    var studio := UnitEditor.new()
+    studio._preview_state(desc, "rifle_b")
+    ok = ok and ["run","run.b"] in studio.preview_choices and ["reload","reload.x"] in studio.preview_choices
+    var battle := Node3D.new(); add_child(battle)
+    Assets.batches(main.core, battle, 1.0)
+    var batch := battle.get_node_or_null(name + "_0") as MultiMeshInstance3D
+    ok = ok and batch != null and batch.material_override.get_shader_parameter("bones") == Assets.tables[name]
+    for node in [studio.list_box, studio.note, studio.summary_lbl, studio.bench_lbl, studio.magic_desc]: node.free()
+    studio.free(); main.core.drop_batches(); battle.queue_free()
+    DirAccess.remove_absolute(j); DirAccess.remove_absolute(p)
+    Rules.refresh()
+    print("ANIM_CUSTOM=", ok)
+    get_tree().quit(0 if ok else 1)
+""".replace("    ", "\t"),
+        encoding="utf-8",
+    )
+    import glb as glb_mod
+    proc = subprocess.run(
+        [glb_mod.find_godot(), "--headless", "--path", str(ROOT / "game"), "--", "--essai", str(script), f"fixture={asset}"],
+        capture_output=True, text=True, timeout=100,
+    )
+    assert proc.returncode == 0 and "ANIM_CUSTOM=true" in proc.stdout, proc.stdout + proc.stderr
+    print("ok unité ajoutée : variantes chargées par le Studio et le lot de bataille")
+
 
 def main() -> int:
     mname = "rifle_b"
@@ -196,6 +241,7 @@ def main() -> int:
             desc = json.loads(own_json.read_text(encoding="utf-8"))
             assert desc["clips"]["idle.long"][1:3] == [240, 240]
             print("ok variantes libres et durée d’un cycle")
+            custom_unit_check(pristine, pristine_bytes, wdir)
 
             # Le nombre de lignes est vérifié avant l'installation.
             for n in {sample["input"] for sample in idle["samplers"]}:
@@ -226,6 +272,16 @@ def main() -> int:
             save_glb(wdir / f"{mname}.glb", custom, data)
             proc = run_glb("verifier", str(wdir), mname)
             assert proc.returncode and "run : interpolation CUBICSPLINE" in proc.stdout, proc.stdout + proc.stderr
+
+            custom, data = copy.deepcopy(pristine), bytearray(pristine_bytes)
+            broken = next(a for a in custom["animations"] if a["name"] == "run")
+            accessor = custom["accessors"][broken["samplers"][0]["output"]]
+            view = custom["bufferViews"][accessor["bufferView"]]
+            struct.pack_into("<f", data, view.get("byteOffset", 0) + accessor.get("byteOffset", 0), float("nan"))
+            custom["animations"] = [broken]
+            save_glb(wdir / f"{mname}.glb", custom, data)
+            proc = run_glb("verifier", str(wdir), mname)
+            assert proc.returncode and "non finies" in proc.stdout, proc.stdout + proc.stderr
 
             # 3. .glb sans aucune action -> supprime la table propre
             gl2, buf2 = load_glb(wdir / f"{mname}.glb")
