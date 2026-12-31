@@ -103,6 +103,10 @@ def main() -> int:
         wdir = tdir / "work"; wdir.mkdir()
         backup_model(mname, bdir)
         try:
+            # Le modèle livré peut avoir sa table propre : on part de la table commune, `restore_model` la remet.
+            for ext in ("bones", "json"):
+                (MODELS / f"{mname}.propre.{ext}").unlink(missing_ok=True)
+
             orig_lods = read_msh(MODELS / f"{mname}.msh")
             orig_a = np.asarray(Image.open(MODELS / f"{mname}_a.png").convert("RGBA"))
 
