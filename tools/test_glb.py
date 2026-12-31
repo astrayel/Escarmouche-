@@ -246,6 +246,59 @@ def main() -> int:
             assert p.returncode != 0 and f"REFUS {mname}" in p.stdout
             assert (MODELS / f"{mname}.msh").read_bytes() == before_msh
             print("ok 10. refus squelette modifié")
+
+            # 11. Unité ajoutée avec run.a, run.b et reload.x : jouée en bataille et listée dans le Studio
+            (wdir / "custom_essai_anim.glb").write_bytes(base_glb)
+            gl, buf = load_glb(wdir / "custom_essai_anim.glb")
+            gl["animations"] = [
+                make_simple_anim(gl, buf, "run.a", 1.0, dy=0.05, extras={"metres": 2.0, "poids": 2}),
+                make_simple_anim(gl, buf, "run.b", 1.2, dy=0.08, extras={"metres": 2.1}),
+                make_simple_anim(gl, buf, "reload.x", 3.0, dy=0.04, extras={"ips": 20}),
+            ]
+            save_glb(wdir / "custom_essai_anim.glb", gl, buf)
+            chk_u = tdir / "chk_custom.gd"
+            chk_u.write_text(
+                "extends Node\nvar main: Node\nfunc _ready() -> void:\n"
+                "\tvar udir := Rules.units_dir()\n"
+                f"\tvar src := {json.dumps(str(wdir / 'custom_essai_anim.glb'))}\n"
+                "\tvar dst_glb := udir.path_join('essai_anim.glb')\n"
+                "\tvar dst_json := udir.path_join('essai_anim.json')\n"
+                "\tvar dst_base := udir.path_join('essai_base.json')\n"
+                "\tDirAccess.copy_absolute(src, dst_glb)\n"
+                "\tvar u1 := {'format':'escarmouche-unit-v1','id':'essai_anim','name':{'fr':'Essai','en':'Test'},'at':'barracks','squad':4,'cost':[100,0],'time':120,'appearance':{'costume':'rifle','helmet':'adrian','custom_mesh':'essai_anim.glb'},'stats':{'hp':200,'armor':4,'speed':300,'sight':58},'weapon1':'rifle_std'}\n"
+                "\tvar u2 := {'format':'escarmouche-unit-v1','id':'essai_base','name':{'fr':'Base','en':'Base'},'at':'barracks','squad':4,'cost':[100,0],'time':120,'appearance':{'costume':'rifle','helmet':'adrian','custom_mesh':''},'stats':{'hp':200,'armor':4,'speed':300,'sight':58},'weapon1':'rifle_std'}\n"
+                "\tvar f1 := FileAccess.open(dst_json, FileAccess.WRITE); f1.store_string(JSON.stringify(u1)); f1.close()\n"
+                "\tvar f2 := FileAccess.open(dst_base, FileAccess.WRITE); f2.store_string(JSON.stringify(u2)); f2.close()\n"
+                "\tRules.refresh()\n"
+                "\tAssets.drop_custom_cache('custom_essai_anim')\n"
+                "\tAssets.mesh('custom_essai_anim')\n"
+                "\tvar pm: Dictionary = Assets.propre_meta.get('custom_essai_anim', {})\n"
+                "\tvar sets_d: Dictionary = pm.get('info', {}).get('sets', {})\n"
+                "\tvar ok_mesh: bool = sets_d.get('run', []) == ['run.a', 'run.b'] and sets_d.get('run_fight', []) == ['run.a', 'run.b'] and sets_d.get('reload', []) == ['reload.x'] and 'custom_essai_anim' in Assets.tables\n"
+                "\tvar core: Object = ClassDB.instantiate('Core')\n"
+                "\tvar holder := Node3D.new(); add_child(holder)\n"
+                "\tAssets.batches(core, holder, 1.0)\n"
+                "\tvar ed := UnitEditor.new(true); add_child(ed)\n"
+                "\ted.cur = u1; ed._sync_form()\n"
+                "\tvar found_ra := false; var found_rb := false; var found_rx := -1\n"
+                "\tfor i in ed.model_anims.size():\n"
+                "\t\tvar e: Array = ed.model_anims[i]\n"
+                "\t\tif e[1] == 'run' and e[2] == 'run.a': found_ra = true\n"
+                "\t\tif e[1] == 'run' and e[2] == 'run.b': found_rb = true\n"
+                "\t\tif e[1] == 'reload' and e[2] == 'reload.x': found_rx = i\n"
+                "\tvar ok_studio := found_ra and found_rb and found_rx >= 0\n"
+                "\tif found_rx >= 0:\n"
+                "\t\ted._select_model_anim(found_rx)\n"
+                "\t\tok_studio = ok_studio and int(ed.preview_clip.y) == 61\n"
+                "\tvar ok_base := Assets.base('custom_essai_base') == 'rifle_b' and Assets.table_info('custom_essai_base') == Assets.table_info('rifle_b')\n"
+                "\tprint('CUSTOM_OK=', ok_mesh, ',', ok_studio, ',', ok_base)\n"
+                "\tDirAccess.remove_absolute(dst_glb); DirAccess.remove_absolute(dst_json); DirAccess.remove_absolute(dst_base)\n"
+                "\tAssets.drop_custom_cache('custom_essai_anim'); Rules.refresh()\n"
+                "\tget_tree().quit()\n"
+            )
+            gp = subprocess.run([glb_mod.find_godot(), "--headless", "--path", str(ROOT / "game"), "--", "--essai", str(chk_u)], capture_output=True, text=True)
+            assert "CUSTOM_OK=true,true,true" in gp.stdout, f"test unité ajoutée échoué: {gp.stdout}\n{gp.stderr}"
+            print("ok 11. unité ajoutée (run.a, run.b, reload.x) en bataille + Studio + repli base")
             print("RESULTAT OK")
             return 0
         finally:

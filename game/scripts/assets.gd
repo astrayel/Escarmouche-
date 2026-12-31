@@ -22,7 +22,7 @@ static var propre_meta := {} # nom -> {"raw": String, "info": Dictionary} ou {}
 static var custom_meta := {} # custom_<id> -> textures tirées du .glb
 
 static func drop_custom_cache(cname: String) -> void:
-	meshes.erase(cname); custom_meta.erase(cname); tables.erase(cname)
+	meshes.erase(cname); custom_meta.erase(cname); tables.erase(cname); propre_meta.erase(cname)
 	for k in mats.keys().filter(func(x): return str(x).begins_with(cname + ":")): mats.erase(k)
 
 ## Vide le cache mémoire d'un modèle du jeu (utilisé par les outils sans interface).
@@ -107,10 +107,8 @@ static func _bake(sc: Node, rname: String, st: GLTFState = null) -> Dictionary:
 		nrm.resize(side, side); rgh.resize(side, side); o.normal = mipped(Image.create_from_data(side, side, false, Image.FORMAT_RGBA8, ClassDB.class_call_static("Core", "convert_normals", src[Mesh.ARRAY_NORMAL], src[Mesh.ARRAY_TANGENT], src[Mesh.ARRAY_TEX_UV], src[Mesh.ARRAY_INDEX], nrm.get_data(), rgh.get_data(), side)[0]))
 	if st != null and map:
 		var tres := read_gltf_table(st, rname)
-		if tres.matched > 0: o.table = tres.texture
-	else:
-		var ap := sc.find_children("*", "AnimationPlayer", true, false)
-		if ap and map: o.table = _table(ap[0], rname)
+		if tres.get("ok", false) and tres.get("has_propre", false):
+			o.table = tres.texture; o.propre_json = tres.propre_json; o.propre_dict = tres.propre_dict
 	return o
 
 ## Couleur et masque d'équipe ; une image opaque n'a pas de masque et garde ses couleurs telles quelles.
@@ -570,31 +568,6 @@ static func read_gltf_table(st: GLTFState, rname: String) -> Dictionary:
 	var propre_json := JSON.stringify(propre_dict)
 	return {"ok": true, "refusals": [], "warnings": warnings, "unattached": unattached, "blender_dups": blender_dups, "has_propre": true, "changed": changed_clips, "provided": provided, "inherited": inherited, "matched": matched_actions, "expected": inf.clips.size(), "frames": total_frames, "mib": mib, "texture": tex, "data": out_data, "propre_dict": propre_dict, "propre_json": propre_json, "sampled": sampled, "non_finite": false}
 
-## Table d'os du jeu où les actions du .glb remplacent les clips de même nom ; les autres restent communs à toutes les unités.
-static func _table(ap: AnimationPlayer, rname: String) -> ImageTexture:
-	var base_img := bones(rname).get_image()
-	var inf: Dictionary = info[rname]; var par: Array = inf.rig.parents; var names: Array = inf.rig.names; var nb := names.size()
-	var rests := range(nb).map(func(b): return rest(inf, b))
-	var data := base_img.get_data().to_float32_array(); var done := {}
-	var order := []
-	while order.size() < nb: order.append_array(range(nb).filter(func(b): return b not in order and (par[b] < 0 or int(par[b]) in order)))
-	for e in UnitEditor.ANIMS:
-		var clip: String = e[3] if rname == "horse" else e[2]; var act := UnitEditor._anim_name(e)
-		if clip in done or not inf.clips.has(clip) or not ap.has_animation(act): continue
-		done[clip] = true; var an := ap.get_animation(act); var c: Array = inf.clips[clip]; var n := int(c[1]); var span := n if int(c[2]) == n else n - 1; var tr := {}
-		for t in an.get_track_count(): tr["%s:%d" % [an.track_get_path(t).get_concatenated_subnames(), an.track_get_type(t)]] = t
-		for k in n:
-			var at := an.length * k / maxf(1, span); var g := []; g.resize(nb)
-			for b in order:
-				var l := local(rests, par, b); var key: String = names[b] + ":%d"; var pt: int = tr.get(key % Animation.TYPE_POSITION_3D, -1); var rt: int = tr.get(key % Animation.TYPE_ROTATION_3D, -1); var zt: int = tr.get(key % Animation.TYPE_SCALE_3D, -1)
-				if rt >= 0: l.basis = Basis(an.rotation_track_interpolate(rt, at))
-				if zt >= 0: l.basis = l.basis.scaled_local(an.scale_track_interpolate(zt, at))
-				if pt >= 0: l.origin = an.position_track_interpolate(pt, at)
-				g[b] = l if par[b] < 0 else (g[int(par[b])] as Transform3D) * l
-				var m: Transform3D = (g[b] as Transform3D) * (rests[b] as Transform3D).affine_inverse(); var i: int = ((int(c[0]) + k) * nb + b) * 12
-				for r in 3: data[i + r * 4] = m.basis.x[r]; data[i + r * 4 + 1] = m.basis.y[r]; data[i + r * 4 + 2] = m.basis.z[r]; data[i + r * 4 + 3] = m.origin[r]
-	return ImageTexture.create_from_image(Image.create_from_data(nb * 3, int(inf.frames), false, Image.FORMAT_RGBAF, data.to_byte_array()))
-
 ## Matériaux et textures partagés.
 static func shader(n: String) -> Shader: return load("res://shaders/%s.gdshader" % n)
 static func tex(n: String) -> Texture2D: return load("res://assets/textures/%s.png" % n)
@@ -613,7 +586,9 @@ static func mesh(n: String) -> Array:
 		var glb := _find_unit_file(str(_custom_unit_def(n).get("custom_mesh", ""))); var got := bake_glb_to_game_mesh(glb, base(n)) if glb else {}; var l: Array[ArrayMesh] = [got.mesh if got else mesh(base(n))[0][0]]
 		if glb and not got: push_warning("%s : squelette différent de celui du jeu, modèle d'origine affiché" % glb.get_file())
 		for i in 3: l.append(far(l[-1]))
-		custom_meta[n] = got; if "table" in got: tables[n] = got.table
+		custom_meta[n] = got
+		if "table" in got: tables[n] = got.table
+		if "propre_json" in got: propre_meta[n] = {"raw": got.propre_json, "info": got.propre_dict}
 		meshes[n] = [l, true]; return meshes[n]
 	var b := FileAccess.get_file_as_bytes(DIR + n + ".msh"); var out: Array[ArrayMesh] = []; var o := 12
 	for l in b.decode_u32(4):
@@ -683,10 +658,29 @@ static func bones_for(mname: String, rname: String) -> ImageTexture:
 		return tables[key]
 	return bones(rname)
 
-## Images par seconde d'un clip ; une allure, réglée en mètres par cycle, est montrée à sa vitesse usuelle.
-static func rate(t: String, clip: String) -> float:
-	var c: Array = info[t].clips[clip]; var m := float(c[3])
-	return m if clip not in info[t].gait else float(c[1]) * (1.5 if m < 1.5 else (2.9 if m < 3. else 7.8)) / m
+## Description active d'animation pour un modèle (table propre du .glb ou du dépôt, sinon commune).
+static func table_info(mname: String) -> Dictionary:
+	if mname in info: return info[mname]
+	if mname in propre_meta and not propre_meta[mname].is_empty(): return propre_meta[mname].info
+	var r := rig(mname); if r.is_empty(): return {}
+	var rname := str(r[0]); bones(rname)
+	var pm := propre_info(base(mname), rname)
+	return pm.info if not pm.is_empty() else info.get(rname, {})
+
+const GAIT_SPEED := {"crawl": 0.9, "walk": 1.5, "walk_hurt": 1.3, "cwalk": 1.6, "flee": 3.3, "run": 2.9, "run_fight": 2.9, "srun": 2.9, "haul": 2.0, "cgallop_s": 7.8, "cgallop_r": 7.8, "cgstrike": 7.8, "cgaim": 7.8, "cflee": 8.4}
+
+## Images par seconde d'un clip dans une description d'animation ; la vitesse de présentation d'une allure dépend de l'état.
+static func rate_in(inf: Dictionary, clip: String, state := "") -> float:
+	if inf.is_empty() or not inf.get("clips", {}).has(clip): return 20.0
+	var c: Array = inf.clips[clip]; var m := float(c[3])
+	if clip not in inf.get("gait", []): return m
+	var st := state if state != "" else clip.get_slice(".", 0)
+	var spd := float(GAIT_SPEED.get(st, 1.5 if m < 1.5 else (2.9 if m < 3.0 else 7.8)))
+	return float(c[1]) * spd / maxf(m, 0.05)
+
+## Images par seconde d'un clip pour un modèle ; la vitesse de présentation d'une allure dépend de l'état.
+static func rate(mname: String, clip: String, state := "") -> float:
+	return rate_in(table_info(mname), clip, state)
 
 static func material(n: String, lod: int) -> Material:
 	var leaf := n.ends_with("_f"); var key := "%s:%d" % [n, 0 if leaf else lod]
@@ -733,7 +727,8 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 			if ms.size() == 2: ms = ms + [far(ms[1])]
 		_add(core, root, n, ms, d.map(func(v): return v * detail if v < 500. else v), func(l): return material(n, mini(l, mesh(n)[0].size() - 1)), ms[0].get_aabb().size.length())
 		if r:
-			var pm := propre_info(base(n), r[0])
+			var own_pm: Dictionary = propre_meta.get(n, {})
+			var pm := own_pm if not own_pm.is_empty() else propre_info(base(n), r[0])
 			core.set_model_table(n, pm.raw if not pm.is_empty() else r[0])
 	var q := QuadMesh.new(); q.size = Vector2(2, 2)
 	var fl := PlaneMesh.new(); fl.size = Vector2(1.5, .95); fl.subdivide_width = 10; fl.orientation = PlaneMesh.FACE_Z; fl.center_offset = Vector3(.78, 2.95, 0)
