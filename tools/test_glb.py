@@ -299,6 +299,49 @@ def main() -> int:
             gp = subprocess.run([glb_mod.find_godot(), "--headless", "--path", str(ROOT / "game"), "--", "--essai", str(chk_u)], capture_output=True, text=True)
             assert "CUSTOM_OK=true,true,true" in gp.stdout, f"test unité ajoutée échoué: {gp.stdout}\n{gp.stderr}"
             print("ok 11. unité ajoutée (run.a, run.b, reload.x) en bataille + Studio + repli base")
+
+            # 12. Export antérieur (durée flee/haul de main, sans extras) : aucune table propre écrite
+            (wdir / f"{mname}.glb").write_bytes(base_glb)
+            gl, buf = load_glb(wdir / f"{mname}.glb")
+            for a in gl.get("animations", []):
+                a.pop("extras", None)
+                scale = 3.3 / 2.9 if a.get("name") == "flee" else (2.0 / 2.9 if a.get("name") == "haul" else 1.0)
+                if scale != 1.0:
+                    seen_acc = set()
+                    for smp in a.get("samplers", []):
+                        ai = smp["input"]
+                        if ai in seen_acc:
+                            continue
+                        seen_acc.add(ai)
+                        acc = gl["accessors"][ai]
+                        bv = gl["bufferViews"][acc["bufferView"]]
+                        off = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+                        cnt = acc["count"]
+                        ts = np.frombuffer(buf, dtype=np.float32, count=cnt, offset=off).copy() * np.float32(scale)
+                        buf[off : off + cnt * 4] = ts.tobytes()
+                        if "max" in acc:
+                            acc["max"] = [float(ts.max())]
+            save_glb(wdir / f"{mname}.glb", gl, buf)
+            p = run_glb("integrer", str(wdir), mname, "--no-import")
+            assert p.returncode == 0, f"integrer export antérieur échoué: {p.stdout}\n{p.stderr}"
+            assert not (MODELS / f"{mname}.propre.bones").exists() and not (MODELS / f"{mname}.propre.json").exists(), f"table propre écrite à tort sur export antérieur: {p.stdout}"
+            print("ok 12. export antérieur (flee/haul ancienne durée) sans table propre")
+
+            # 13. Refus non muet dans Assets._bake (CUBICSPLINE -> push_warning avec la cause)
+            (wdir / "custom_bezier.glb").write_bytes(base_glb)
+            gl, buf = load_glb(wdir / "custom_bezier.glb")
+            gl["animations"] = [make_simple_anim(gl, buf, "idle.bezier", 2.0, interp="CUBICSPLINE")]
+            save_glb(wdir / "custom_bezier.glb", gl, buf)
+            chk_w = tdir / "chk_bake_warn.gd"
+            chk_w.write_text(
+                "extends Node\nvar main: Node\nfunc _ready() -> void:\n"
+                f"\tvar got := Assets.bake_glb_to_game_mesh({json.dumps(str(wdir / 'custom_bezier.glb'))}, 'rifle_b')\n"
+                "\tprint('BAKE_HAS_TABLE=', 'table' in got)\n"
+                "\tget_tree().quit()\n"
+            )
+            gp = subprocess.run([glb_mod.find_godot(), "--headless", "--path", str(ROOT / "game"), "--", "--essai", str(chk_w)], capture_output=True, text=True)
+            assert "BAKE_HAS_TABLE=false" in gp.stdout and "CUBICSPLINE" in gp.stderr and "idle.bezier" in gp.stderr, f"avertissement _bake attendu: out={gp.stdout}\nerr={gp.stderr}"
+            print("ok 13. refus non muet dans _bake (push_warning CUBICSPLINE)")
             print("RESULTAT OK")
             return 0
         finally:

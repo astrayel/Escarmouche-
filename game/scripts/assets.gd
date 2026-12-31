@@ -107,7 +107,9 @@ static func _bake(sc: Node, rname: String, st: GLTFState = null) -> Dictionary:
 		nrm.resize(side, side); rgh.resize(side, side); o.normal = mipped(Image.create_from_data(side, side, false, Image.FORMAT_RGBA8, ClassDB.class_call_static("Core", "convert_normals", src[Mesh.ARRAY_NORMAL], src[Mesh.ARRAY_TANGENT], src[Mesh.ARRAY_TEX_UV], src[Mesh.ARRAY_INDEX], nrm.get_data(), rgh.get_data(), side)[0]))
 	if st != null and map:
 		var tres := read_gltf_table(st, rname)
-		if tres.get("ok", false) and tres.get("has_propre", false):
+		if not tres.get("ok", false):
+			push_warning("Animations .glb refusées, repli sur %s : %s" % [rname, "; ".join(PackedStringArray(tres.get("refusals", [])))])
+		elif tres.get("has_propre", false):
 			o.table = tres.texture; o.propre_json = tres.propre_json; o.propre_dict = tres.propre_dict
 	return o
 
@@ -398,7 +400,7 @@ static func read_gltf_table(st: GLTFState, rname: String) -> Dictionary:
 				var same_m := not extras.has("metres") or absf(float(extras.metres) - orate) < 1e-3
 				var same_resp := not extras.has("respiration") or (orig_resp >= 0.0 and absf(float(extras.respiration) - orig_resp) < 0.05)
 				var same_meta := absf(poids - 1.0) < 1e-4 and same_ips and same_m and same_resp
-				if same_meta and (exp_len <= 0.0 or length <= 0.0 or absf(length - exp_len) / exp_len <= 0.05):
+				if same_meta and (is_gait or exp_len <= 0.0 or length <= 0.0 or absf(length - exp_len) / exp_len <= 0.05):
 					var tmp_buf := PackedFloat32Array(); tmp_buf.resize(on * nb * 12); var diff := false
 					for k in on:
 						var at := length * k / float(ospan)
