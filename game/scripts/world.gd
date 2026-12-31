@@ -11,6 +11,7 @@ var cam := Camera3D.new()
 var focus := Vector3(96, 0, 96); var yaw := 0.; var dist := 46.
 var _yaw := 0.; var _dist := 46.; var _focus := Vector3.ZERO; var shake := 0.; var _ground := 0.; var tilt := 0.  # inclinaison choisie, en degrés
 var env := Environment.new(); var sun := DirectionalLight3D.new(); var lens := CanvasLayer.new()
+var ponds: MeshInstance3D
 var land := Node3D.new(); var vp := SubViewport.new(); var pen := Stamps.new(); var ground_mat: ShaderMaterial; var road_mat: ShaderMaterial; var ways := Node3D.new(); var signs_node := Node3D.new(); var _sign_sig := ""
 var t_h: ImageTexture; var t_f: ImageTexture; var t_g: ImageTexture; var _fog_t := 0.; var _land_t := 0.; var _reach := 0.; var lawn: ShaderMaterial; var hover := 0; var planes := []; var _late := 0; var turf := {}
 
@@ -62,7 +63,13 @@ func rebuild(marks := PackedByteArray()) -> void:
 	vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE; _print(); _late = 3
 	var pm := PlaneMesh.new(); pm.size = Vector2(CH, CH); pm.subdivide_width = CH - 1; pm.subdivide_depth = CH - 1
 	for y in ceili(h / CH): for x in ceili(w / CH): _part(pm, ground_mat, Vector3((x + .5) * CH, 0, (y + .5) * CH)).custom_aabb = AABB(Vector3(-CH / 2., -5, -CH / 2.), Vector3(CH, TOP + 5., CH))
-	var wm := PlaneMesh.new(); wm.size = Vector2(w, h); _part(wm, Assets.smat("water", {"waves": Assets.tex("water_n")}), Vector3(w / 2, -1.1, h / 2)).cast_shadow = 0
+	var water := Assets.smat("water", {"waves": Assets.tex("water_n")})
+	var wm := PlaneMesh.new()
+	wm.size = Vector2(w, h)
+	_part(wm, water, Vector3(w / 2, -1.1, h / 2)).cast_shadow = 0
+	ponds = _part(null, water, Vector3.ZERO)
+	ponds.cast_shadow = 0
+	_lakes()
 	var em := Assets.smat("edge")
 	for i in 4:
 		var l := w if i % 2 == 0 else h; var q := PlaneMesh.new(); q.orientation = PlaneMesh.FACE_Z; q.size = Vector2(l, 1); q.subdivide_width = int(l) - 1
@@ -129,7 +136,21 @@ func _heights() -> void:
 	if t_h == null: t_h = ImageTexture.create_from_image(im); gset("g_height", t_h)
 	else: t_h.update(im)
 
-func refresh_ground() -> void: t_g.update(core.ground_image())
+func _lakes() -> void:
+	var vertices: PackedVector3Array = core.lake_surface()
+	if vertices.is_empty():
+		ponds.mesh = null
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var surface := ArrayMesh.new()
+	surface.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	ponds.mesh = surface
+
+func refresh_ground() -> void:
+	t_g.update(core.ground_image())
+	_lakes()
 func refresh_fog(k := .3) -> void:
 	var f: Image = core.fog_image(k); if f == null: return
 	if t_f.get_size() != Vector2(f.get_size()): t_f = ImageTexture.create_from_image(f); gset("g_fog", t_f)

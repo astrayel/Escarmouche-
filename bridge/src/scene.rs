@@ -1,7 +1,7 @@
 //! Du monde simulé vers des lots d'instances : tri par visibilité, niveaux de détail, animations.
 use crate::{body::*, eglise::Church};
 use godot::{classes::{MultiMesh, MultiMeshInstance3D, RenderingServer}, prelude::*};
-use sim::{build::*, catalog::{family, material, shade, works, HEADS}, fx::*, plan::{self, Plan}, look::{BARE, KEEP}, map::{g, o, Obj, WATER}, nav::BLOCK, rules::*, world::*};
+use sim::{build::*, catalog::{family, material, shade, works, HEADS}, fx::*, plan::{self, Plan}, look::{BARE, KEEP}, map::{g, o, Obj}, nav::BLOCK, rules::*, world::*};
 use std::{collections::HashMap, sync::Arc};
 pub const F: f32 = 1.0 / M as f32;
 pub const ANG: f32 = std::f32::consts::TAU / 65536.0;
@@ -408,7 +408,7 @@ impl Scene {
     pub fn fell(&mut self, i: usize) { self.falling.push((i, 0.0)); }
     pub fn prop(&mut self, w: &World, i: usize) {
         let q = &w.props[i]; let h = hash(i as u32); let yaw = q.rot as f32 * ANG; let live = q.hp > 0;
-        let gy = if o::water_prop(q.k) { WATER as f32 / 100.0 } else if o::PORTS.contains(&q.k) { w.foot_z(q.x, q.y) as f32 / 100.0 } else { w.z(q.x, q.y) as f32 / 100.0 - 0.03 };
+        let gy = if o::water_prop(q.k) { w.map.water_at(q.x, q.y) as f32 / 100.0 } else if o::PORTS.contains(&q.k) { w.foot_z(q.x, q.y) as f32 / 100.0 } else { w.z(q.x, q.y) as f32 / 100.0 - 0.03 };
         let p = [q.x as f32 * F, gy, q.y as f32 * F];
         if o::WHEELS.contains(&q.k) { return self.wheel(i, (q.k - o::WHEEL) as usize, p, yaw, live, h); }
         let (n, s, burnt) = match (q.k, live) { (o::WIRE, true) => ("wire", [1.0; 3], 0.0), (o::WIRE, _) => ("wire", [1.25, 0.16, 1.0], 0.3), (o::SANDBAG, true) => ("sandbag", [1.0; 3], 0.0), (o::SANDBAG, _) => ("sandbag_x", [1.0; 3], 0.25), (o::WALL, true) => ("wall", [1.0; 3], 0.0), (o::WALL, _) => ("wall_x", [1.0; 3], 0.2), (o::FENCE, true) => ("fence", [1.0; 3], 0.0), (o::FENCE, _) => ("fence_x", [1.0; 3], 0.2),
@@ -432,7 +432,7 @@ impl Scene {
     }
     /// Roue à eau et son bâti, posés au niveau de l'eau ; brisée, elle s'arrête de travers.
     fn wheel(&mut self, i: usize, k: usize, p: [f32; 3], yaw: f32, live: bool, h: f32) {
-        let m = xf([p[0], WATER as f32 / 100.0, p[2]], yaw, [1.0; 3]); let hub = mul(m, xf([0.0, [1.45, 1.3, 1.0][k], 0.0], 0.0, [1.0; 3])); let c = [1.0, 1.0, 1.0, if live { 0.0 } else { 0.35 }];
+        let m = xf(p, yaw, [1.0; 3]); let hub = mul(m, xf([0.0, [1.45, 1.3, 1.0][k], 0.0], 0.0, [1.0; 3])); let c = [1.0, 1.0, 1.0, if live { 0.0 } else { 0.35 }];
         let v = self.inst(&format!("wheel_bed{k}"), m, c).into_iter().chain(self.inst(&format!("wheel{k}"), if live { hub } else { let mut m = mul(hub, tilt(h * 6.28, 0.35)); m[7] -= 0.45; m }, c).map(|q| Inst { spin: if live { 0.1 + 0.05 * h } else { 0.0 }, ..q })).collect(); self.set(PROPS, i, p[0], p[2], v);
     }
     /// Emprise réelle : repère de chaque élément, dans l'ordre où `Plan::raise` les pose.
@@ -521,7 +521,63 @@ impl Scene {
         for c in &mut self.corpses { c.t += dt; if !c.down && c.t >= c.arc.end { c.down = true; c.m = c.arc.at(&c.m, c.arc.end, ground); if c.arc.end > 0.3 { l.push(([c.m[3], ground(c.m[3], c.m[11]), c.m[11]], 255, if c.clip.is_some() { 0.3 } else { 1.0 })); } } }
     }
     /// Ornements du catalogue, balcons et écriteaux, chacun lié à la pièce qui le porte : il disparaît avec elle.
+    /// Les décors suivent le repère du bâtiment et les dégâts de leurs appuis.
+    fn fortifications(&self, b: &Building, root: [f32; 12], col: [f32; 4], parts: &mut Vec<Inst>) {
+        let Some(model) = b.model().filter(|m| m.cat == "fort") else { return };
+        let (l, d) = (b.len as f32, b.dep as f32);
+        let top = b.floors as f32 * b.fh() as f32 / 100.;
+        let mut serial = TRIM + 65536;
+        let mut place = |mesh: &str, position, angle, size| {
+            let transform = mul(root, xf(position, angle, size));
+            parts.extend(self.vary(mesh, b.id, transform, col).map(|p| Inst { src: serial, ..p }));
+            serial += 1;
+        };
+        let id = model.id.as_str();
+        let manor = matches!(id, "chateau" | "castel");
+        // Muret continu et merlons, un module par panneau du dernier étage.
+        if !manor && b.roof == 3 {
+            for e in b.elems.iter().filter(|e| e.wall() && e.f + 1 == b.floors && e.st == 0) {
+                let yaw = (e.side as f32 + 1.) * std::f32::consts::FRAC_PI_2;
+                let x = e.lx as f32 / 100.;
+                let z = e.lz as f32 / 100.;
+                place("wall", [x, top - 0.06, z], yaw, [1.32, 0.72, 0.77]);
+                place("wall", [x, top + 0.60, z], yaw, [1.22, 0.85, 0.40]);
+            }
+        }
+        let (radius, rise, rear) = match id {
+            "chateau" => (1.95, 1.65, true),
+            "castel" => (1.66, 2.15, false),
+            "porte_fort" => (1.66, 2.35, false),
+            "citadelle" => (2.05, 1.65, true),
+            "bastion" => (1.50, 0.70, true),
+            "donjon" => (1.04, 1.30, true),
+            "tour_garde" => (0.82, 0.90, false),
+            "rempart" => (1.22, 0.75, false),
+            _ => return,
+        };
+        for sx in [-1.0_f32, 1.] {
+            for sz in [1.0_f32, -1.] {
+                if sz < 0. && !rear { continue; }
+                let x = sx * (l - radius * 0.66);
+                let z = sz * (d - radius * 0.55);
+                let side = if sz > 0. { 0 } else { 2 };
+                let support = b.elems.iter().filter(|e| e.wall() && e.side == side && e.f + 1 == b.floors)
+                    .min_by_key(|e| (e.lx as i32 - (x * 100.) as i32).abs());
+                if !support.is_some_and(|e| e.st < 2) { continue; }
+                let shoulder = top + rise;
+                let scale = radius / 1.95;
+                // Tour de pierre à baies étroites. Sa porte est tournée vers le corps central.
+                let angle = if sz > 0. { std::f32::consts::PI } else { 0. };
+                place("wt_stone", [x, 0., z], angle, [scale, shoulder / 7.4, scale]);
+                let crown = if manor { "wt_head2" } else { "wt_head4" };
+                let height = if manor { scale * 1.12 } else { scale * 0.84 };
+                place(crown, [x, shoulder - 0.07, z], angle, [scale, height, scale]);
+            }
+        }
+    }
+
     fn trim(&self, b: &Building, root: [f32; 12], col: [f32; 4], paint: [f32; 4], ang: &impl Fn(&Elem) -> f32, v: &mut Vec<Inst>, stx: &mut Vec<SignText>) {
+        self.fortifications(b, root, col, v);
         let model = b.model(); let has = |d: &str| model.is_some_and(|m| m.has(d)); let fh = b.fh() as f32 / 100.0; let d = b.dep as f32; let top = b.floors as f32 * fh; let r = |k: u32| hash(b.id * 389 + k); let at = |x: f32, y: f32, z: f32, a: f32, s: f32| mul(root, xf([x, y, z], a, [s; 3])); let mut put = |n: &str, src: usize, p: [f32; 12], c: [f32; 4]| v.extend(self.vary(n, b.id, p, c).map(|q| Inst { src: TRIM + src as u32, ..q }));
         let flue = Self::flue(b); let awn = has("store") && r(1) > 0.25; let mut shop = [f32::MAX, f32::MIN]; let whole = |x: f32, f: u8| b.elems.iter().any(|e| e.side == 0 && e.f == f && e.st < 2 && !matches!(e.k, Ek::Roof | Ek::Slab) && (e.lx as f32 / 100.0 - x).abs() <= 1.01);
         // pente et faîte du toit à deux versants
@@ -605,7 +661,7 @@ impl Scene {
     /// Mort d'une unité : le souffle projette, la balle fait tomber dans son sens, l'homme posté bascule par la fenêtre. `from` : hauteur de départ s'il était à l'étage.
     #[allow(clippy::too_many_arguments)]
     pub fn corpse(&mut self, w: &World, kind: u8, col: u8, x: i32, y: i32, dir: u16, slot: usize, from: Option<f32>) {
-        let d = unit(kind); if d.class.air() { return; } let (yaw, h, t) = (dir as f32 * ANG, hash(x as u32 ^ y as u32), cloth(col)); let g = if d.class.boat() { WATER as f32 / 100.0 } else { w.foot_z(x, y) as f32 / 100.0 }; let p = [x as f32 * F, from.unwrap_or(g).max(g), y as f32 * F]; let body = [t[0], t[1], t[2], 0.12]; let b = self.names.get(&Self::model(kind, col)).copied(); let push = Blast::at(&self.blasts, [p[0], p[1] + 0.8, p[2]]); let hit_shot = self.shots.iter().find(|s| (s.0 - p[0]).hypot(s.1 - p[2]) < 0.6); let shot = hit_shot.map(|s| s.2); let burn = hit_shot.is_some_and(|s| s.3 == Wk::Flame);
+        let d = unit(kind); if d.class.air() { return; } let (yaw, h, t) = (dir as f32 * ANG, hash(x as u32 ^ y as u32), cloth(col)); let g = if d.class.boat() { w.map.water_at(x, y) as f32 / 100.0 } else { w.foot_z(x, y) as f32 / 100.0 }; let p = [x as f32 * F, from.unwrap_or(g).max(g), y as f32 * F]; let body = [t[0], t[1], t[2], 0.12]; let b = self.names.get(&Self::model(kind, col)).copied(); let push = Blast::at(&self.blasts, [p[0], p[1] + 0.8, p[2]]); let hit_shot = self.shots.iter().find(|s| (s.0 - p[0]).hypot(s.1 - p[2]) < 0.6); let shot = hit_shot.map(|s| s.2); let burn = hit_shot.is_some_and(|s| s.3 == Wk::Flame);
         let still = Arc_::new(yaw, 0.0, 0.0, 0.0);
         // mort selon cause (souffle, flammes, couché, en mouvement, dos/face)
         let cb = self.named("crew", col);

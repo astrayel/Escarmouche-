@@ -107,7 +107,7 @@ impl World {
         for ob in s.map.objs.clone() { let (x, y) = (cm(ob.x), cm(ob.y)); match ob.k {
             k if o::is_tree(k) => s.trees.push(Tree { x, y, k: o::tree(k).unwrap(), hp: 60, fall: 0, down: 0 }), o::LOGS..=o::FUEL | o::WHEEL..=33 | o::QUAY..=o::LIGHTHOUSE => match piles.get(&(ob.x, ob.y)).filter(|_| ob.v == 1 && o::tall(ob.k) > 0) { Some(&i) => { let p: &mut Prop = &mut s.props[i]; if p.up.len() + 1 < o::ROWS { p.up.push((ob.k, toughness(ob.k))); } } None => { if o::tall(ob.k) > 0 { piles.insert((ob.x, ob.y), s.props.len()); } s.add_prop(ob.k, x, y, ob.rot); } },
             o::HOUSE..=o::PLAN => { let id = s.buildings.len() as u32 + 1; let b = s.map.raise(id, &ob); s.buildings.push(b); }
-            o::BRIDGE => { let r = (ob.rot >> 14) as u8 % 2; let l = ob.v.clamp(1, 12) as i32 * 2 * M; let (dx, dy) = if r == 0 { (l, 0) } else { (0, l) }; let z = (s.z(x - dx, y - dy) + s.z(x + dx, y + dy)) / 2; s.bridges.push(Bridge { x: x / M * M, y: y / M * M, rot: r, z: z.max(WATER + 90), spans: vec![700; ob.v.clamp(1, 12) as usize], temp: false }); }
+            o::BRIDGE => { let r = (ob.rot >> 14) as u8 % 2; let l = ob.v.clamp(1, 12) as i32 * 2 * M; let (dx, dy) = if r == 0 { (l, 0) } else { (0, l) }; let z = (s.z(x - dx, y - dy) + s.z(x + dx, y + dy)) / 2; s.bridges.push(Bridge { x: x / M * M, y: y / M * M, rot: r, z: z.max(s.map.water_at(x, y) + 90), spans: vec![700; ob.v.clamp(1, 12) as usize], temp: false }); }
             o::CRATER => s.crater(x, y, cm(150 + ob.v as i32 * 10)), _ => {} } }
         s.zones = s.map.zones.iter().map(|z| Zone { k: z.k, x: cm(z.x), y: cm(z.y), team: NONE, owner: NONE, prog: 0, by: NONE }).collect();
         s.rebuild(); let ps = s.setup.players.clone();
@@ -187,13 +187,13 @@ impl World {
         (((g(cx, cy) * (m - fx) + g(cx + 1, cy) * fx) * (m - fy) + (g(cx, cy + 1) * (m - fx) + g(cx + 1, cy + 1) * fx) * fy) / (m * m)) as i32
     }
     pub fn deck_at(&self, x: i32, y: i32) -> Option<(usize, usize)> { let c = self.cell(x, y)?; let b = self.deck[c]; if b == 0 { return None; } let br = &self.bridges[b as usize - 1]; let l = br.spans.len() as i32; let along = if br.rot == 0 { x - br.x } else { y - br.y }; let s = (along + l * 2 * M).div_euclid(4 * M); (s >= 0 && s < l && br.spans[s as usize] > 0).then(|| (b as usize - 1, s as usize)) }
-    pub fn port_deck_z(&self, x: i32, y: i32) -> Option<i32> { let c = self.cell(x, y)?; let i = self.pcell[c]; if i == 0 { return None; } let p = &self.props[i as usize - 1]; if p.hp <= 0 { return None; } match p.k { o::QUAY => Some(WATER + 115), o::PIER => Some(WATER + 95), _ => None } }
-    pub fn foot_z(&self, x: i32, y: i32) -> i32 { match self.deck_at(x, y) { Some((b, _)) => self.bridges[b].z + 25, None => self.port_deck_z(x, y).map_or_else(|| self.z(x, y).max(WATER - 45), |h| h.max(self.z(x, y))) } }
+    pub fn port_deck_z(&self, x: i32, y: i32) -> Option<i32> { let c = self.cell(x, y)?; let i = self.pcell[c]; if i == 0 { return None; } let p = &self.props[i as usize - 1]; if p.hp <= 0 { return None; } match p.k { o::QUAY => Some(self.map.water_at(x, y) + 115), o::PIER => Some(self.map.water_at(x, y) + 95), _ => None } }
+    pub fn foot_z(&self, x: i32, y: i32) -> i32 { match self.deck_at(x, y) { Some((b, _)) => self.bridges[b].z + 25, None => self.port_deck_z(x, y).map_or_else(|| self.z(x, y).max(self.map.water_at(x, y) - 45), |h| h.max(self.z(x, y))) } }
     /// Altitude (cm) d'une unité selon son domaine (sol, eau, ciel).
     pub fn unit_z(&self, u: &Unit) -> i32 {
         let d = unit(u.kind);
-        if d.class.boat() { return WATER; }
-        if d.class.air() { return self.z(u.x, u.y).max(WATER) + match u.kind { k::RECON => 2100, k::FIGHTER => 2400, _ => 2200 }; }
+        if d.class.boat() { return self.map.water_at(u.x, u.y); }
+        if d.class.air() { return self.z(u.x, u.y).max(self.map.water_at(u.x, u.y)) + match u.kind { k::RECON => 2100, k::FIGHTER => 2400, _ => 2200 }; }
         self.foot_z(u.x, u.y)
     }
     /// La carte offre-t-elle un plan d'eau navigable pour les unités fluviales ?
@@ -583,7 +583,7 @@ impl World {
         if u.in_b != 0 { let b = &self.buildings[u.in_b as usize - 1]; return self.bz(b) + if u.post > 0 { b.elems[u.post as usize - 1].f as i32 * b.fh() } else { 0 } + 150; }
         let d = unit(u.kind);
         if d.class.air() { return self.unit_z(u); }
-        if d.class.boat() { return WATER + 180; }
+        if d.class.boat() { return self.map.water_at(u.x, u.y) + 180; }
         self.foot_z(u.x, u.y) + if d.class == Class::Foot { 150 } else { 220 }
     }
     // ---------------------------------------------------------------- garnisons
@@ -811,7 +811,7 @@ impl World {
         let mut best: Option<(i32, i32, i32, u8, i32)> = None; let wet = |s: &Self, x: i32, y: i32| s.cell(x, y).is_none_or(|c| matches!(s.map.ground[c], g::DEEP | g::FORD) && s.deck_at(x, y).is_none());
         for r in 0..2u8 { let st = |k: i32| if r == 0 { (od.x + k * M, od.y) } else { (od.x, od.y + k * M) }; let mut c = None; for k in 0..9 { for s in [k, -k] { let p = st(s); if wet(self, p.0, p.1) { c = Some(s); break; } } if c.is_some() { break; } } let Some(c) = c else { continue }; let (mut a, mut b) = (c, c); while a > c - 26 && { let p = st(a - 1); wet(self, p.0, p.1) } { a -= 1; } while b < c + 26 && { let p = st(b + 1); wet(self, p.0, p.1) } { b += 1; } let len = b - a + 1; if len <= 20 && best.is_none_or(|q| len < q.4) { let m = st((a + b) / 2); best = Some((m.0, m.1, len, r, len)); } }
         let Some((x, y, len, r, _)) = best else { self.ev.push(Ev::Msg { p: u.owner, k: 2 }); return true }; u.work += 1; if u.work < 120 { return false; }
-        let n = ((len + 6) / 4).max(1); let l = n * 2 * M; let (dx, dy) = if r == 0 { (l, 0) } else { (0, l) }; let z = ((self.z(x - dx, y - dy) + self.z(x + dx, y + dy)) / 2).max(WATER + 70); self.bridges.push(Bridge { x: x / M * M, y: y / M * M, rot: r, z, spans: vec![420; n as usize], temp: true }); let i = self.bridges.len() - 1; self.mark_bridge(i); self.renav_at(x, y, l + 3 * M); u.mines = 99; self.ev.push(Ev::Obj { k: 2 }); true
+        let n = ((len + 6) / 4).max(1); let l = n * 2 * M; let (dx, dy) = if r == 0 { (l, 0) } else { (0, l) }; let z = ((self.z(x - dx, y - dy) + self.z(x + dx, y + dy)) / 2).max(self.map.water_at(x, y) + 70); self.bridges.push(Bridge { x: x / M * M, y: y / M * M, rot: r, z, spans: vec![420; n as usize], temp: true }); let i = self.bridges.len() - 1; self.mark_bridge(i); self.renav_at(x, y, l + 3 * M); u.mines = 99; self.ev.push(Ev::Obj { k: 2 }); true
     }
     fn crush(&mut self, u: &Unit) {
         for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { let (x, y) = (u.x + dx * M, u.y + dy * M); let Some(c) = self.cell(x, y) else { continue }; if self.tcell[c] > 0 { let i = self.tcell[c] as usize - 1; self.fell(i, u.dir); } if self.pcell[c] > 0 { let pk = self.props[self.pcell[c] as usize - 1].k; if !matches!(pk, o::HEDGEHOG | o::BOULDER | o::WHEEL..=33 | o::QUAY | o::PIER | o::CRANE | o::BOLLARD | o::BARGE | o::BUOY | o::LIGHTHOUSE) && self.props[self.pcell[c] as usize - 1].top() <= CRUSH { let i = self.pcell[c] as usize - 1; self.kill_prop(i); } } }

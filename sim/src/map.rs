@@ -34,7 +34,10 @@ pub struct Obj { pub k: u8, pub x: i32, pub y: i32, pub rot: u16, pub v: u8, pub
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct ZoneDef { pub k: u8, pub x: i32, pub y: i32 } // 0 drapeau, 1 matériel, 2 carburant
 #[derive(Clone, Serialize, Deserialize, Default, Debug)]
-pub struct MapData { pub name: String, pub w: i32, pub h: i32, pub height: Vec<i16>, pub ground: Vec<u8>, pub objs: Vec<Obj>, pub starts: Vec<(i32, i32)>, pub zones: Vec<ZoneDef>, /* sources à citer */ pub credit: String, pub plans: Vec<Plan>, /* réglages propres à un bâtiment, par position en cm */ pub looks: BTreeMap<(i32, i32), Look>, pub roads: Vec<Road> }
+pub struct MapData { pub name: String, pub w: i32, pub h: i32, pub height: Vec<i16>, pub ground: Vec<u8>, pub objs: Vec<Obj>, pub starts: Vec<(i32, i32)>, pub zones: Vec<ZoneDef>, /* sources à citer */ pub credit: String, pub plans: Vec<Plan>, /* réglages propres à un bâtiment, par position en cm */ pub looks: BTreeMap<(i32, i32), Look>, pub roads: Vec<Road>,
+    /// Case -> (niveau local en cm, sol avant immersion).
+    pub lakes: BTreeMap<u32, (i16, u8)>,
+}
 /// Route : tracé lissé entre ses points (cm). Le sol en porte l'empreinte, seule prise en compte par la simulation ; le tracé sert au rendu et à l'éditeur.
 /// k : surface, rang dans `SURFACES` ; w : demi-largeur de chaussée, dm ; kerb : trottoirs ; mark : signalisation horizontale (0 aucune, 1 axe discontinu, 2 axe continu, 3 axe+rives, 4 passages+axe, 5 passages cloutés).
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -84,7 +87,7 @@ impl From<MapDataV4> for MapData {
     fn from(v: MapDataV4) -> Self {
         let looks = v.looks.into_iter().map(|(k, l)| (k, Look { floors: l.floors, dep: 0, skin: l.skin, roof: l.roof, flue: l.flue, faces: l.faces.into_iter().map(|(b, f)| (b, crate::look::Face { skin: f.skin, row: f.row, sign: f.sign, text: String::new() })).collect() })).collect();
         let roads = v.roads.into_iter().map(|r| Road { k: r.k, w: r.w, kerb: r.kerb, mark: 0, pts: r.pts }).collect();
-        Self { name: v.name, w: v.w, h: v.h, height: v.height, ground: v.ground, objs: v.objs, starts: v.starts, zones: v.zones, credit: v.credit, plans: v.plans, looks, roads }
+        Self { name: v.name, w: v.w, h: v.h, height: v.height, ground: v.ground, objs: v.objs, starts: v.starts, zones: v.zones, credit: v.credit, plans: v.plans, looks, roads, lakes: BTreeMap::new() }
     }
 }
 impl MapData {
@@ -101,11 +104,25 @@ impl MapData {
     /// Retire les routes partout où `keep` est faux ; leur empreinte au sol reste.
     pub fn cut_roads(&mut self, keep: impl Fn(f32, f32) -> bool) { self.roads = std::mem::take(&mut self.roads).into_iter().flat_map(|r| r.cut(&keep)).collect(); }
     pub fn blank(name: &str, w: i32, h: i32) -> Self { Self { name: name.into(), w, h, height: vec![0; ((w + 1) * (h + 1)) as usize], ground: vec![g::GRASS; (w * h) as usize], ..Default::default() } }
-    pub fn to_bytes(&self) -> Vec<u8> { let mut v = b"RTSMAP5\0".to_vec(); v.extend(miniz_oxide::deflate::compress_to_vec(&postcard::to_stdvec(self).unwrap(), 1)); v }
+    pub fn to_bytes(&self) -> Vec<u8> {
+        // Garder le format 5 pour les cartes sans bassin. Postcard code une table vide par un zéro.
+        let mut data = postcard::to_stdvec(self).unwrap();
+        let mut v = if self.lakes.is_empty() {
+            data.pop();
+            b"RTSMAP5\0".to_vec()
+        } else { b"RTSMAP6\0".to_vec() };
+        v.extend(miniz_oxide::deflate::compress_to_vec(&data, 1));
+        v
+    }
     pub fn from_bytes(b: &[u8]) -> Option<Self> {
-        // Versions 1 à 4 relues dans la structure courante (version 5).
+        // Les versions antérieures à 6 utilisent uniquement le niveau marin.
         let v = b.strip_prefix(b"RTSMAP")?; let mut m: Self = match (v.first()?, v.get(2..)?) {
-            (b'5', b) => postcard::from_bytes(&miniz_oxide::inflate::decompress_to_vec_with_limit(b, 128 << 20).ok()?),
+            (b'5', b) => {
+                let mut data = miniz_oxide::inflate::decompress_to_vec_with_limit(b, 128 << 20).ok()?;
+                data.push(0); // Table des bassins vide.
+                postcard::from_bytes(&data)
+            },
+            (b'6', b) => postcard::from_bytes(&miniz_oxide::inflate::decompress_to_vec_with_limit(b, 128 << 20).ok()?),
             (b'4', b) => postcard::from_bytes::<MapDataV4>(&miniz_oxide::inflate::decompress_to_vec_with_limit(b, 128 << 20).ok()?).map(Into::into),
             (n @ b'1'..=b'3', b) => postcard::from_bytes::<MapDataV4>(&[b, &[0u8; 4][(n - b'1') as usize..]].concat()).map(Into::into),
             _ => return None }.ok()?;
@@ -114,7 +131,9 @@ impl MapData {
         let ok = (64..=SIDE).contains(&m.w) && (64..=SIDE).contains(&m.h) && m.height.len() == ((m.w + 1) * (m.h + 1)) as usize && m.ground.len() == (m.w * m.h) as usize && m.objs.len() < OBJS && m.zones.len() < 256 && m.starts.len() <= 8 && m.credit.len() < 400 && m.roads.len() < 8000 && m.roads.iter().all(|r| r.sane(m.w, m.h))
             && m.plans.len() < 4000 && m.plans.iter().all(Plan::sane) && m.objs.iter().all(|o| o.k != o::PLAN || m.plans.get(o.rot as usize).is_some_and(|p| (p.x, p.y) == (o.x, o.y) && p.half() == (o.v, o.w)))
             && m.looks.len() < OBJS && m.looks.values().all(Look::sane) && m.objs.iter().all(|o| o.x >= 0 && o.y >= 0 && o.x < m.w * 100 && o.y < m.h * 100) && m.starts.iter().all(|s| s.0 >= 0 && s.1 >= 0 && s.0 < m.w * 100 && s.1 < m.h * 100) && m.zones.iter().all(|z| z.x >= 0 && z.y >= 0 && z.x < m.w * 100 && z.y < m.h * 100);
-        ok.then_some(m)
+        let valid_water = m.lakes.iter().all(|(&i, &(level, soil))|
+            (i as usize) < m.ground.len() && level as i32 > WATER && soil < g::N);
+        (ok && valid_water).then_some(m)
     }
     pub fn add_plan(&mut self, p: Plan) { let (v, w) = p.half(); self.objs.push(Obj { k: o::PLAN, x: p.x, y: p.y, rot: self.plans.len() as u16, v, w }); self.plans.push(p); }
     pub fn hv(&self, x: i32, y: i32) -> i32 { self.height[(y.clamp(0, self.h) * (self.w + 1) + x.clamp(0, self.w)) as usize] as i32 }
