@@ -180,14 +180,16 @@ static func build_export_scene(mname: String, clip_pairs: Array = [], custom_alb
 	skel.add_child(mi); mi.owner = root_3d; mi.skin = skin; mi.skeleton = NodePath("..")
 	if not include_anims: return root_3d
 	var ap := AnimationPlayer.new(); ap.name = "AnimationPlayer"; root_3d.add_child(ap); ap.owner = root_3d; var lib := AnimationLibrary.new()
+	var tinf: Dictionary = table_info(mname)
+	var tclips: Dictionary = tinf.get("clips", inf.clips)
 	var pairs := clip_pairs
 	if pairs.is_empty():
-		var ks: Array = inf.clips.keys(); ks.sort()
+		var ks: Array = tclips.keys(); ks.sort()
 		for k in ks: pairs.append([str(k), str(k)])
 	for pair in pairs:
 		var act_name: String = str(pair[0]); var cname: String = str(pair[1])
-		if not inf.clips.has(cname): continue
-		var cl: Array = inf.clips[cname]; var f0 := int(cl[0]); var n := int(cl[1]); var fps := rate(rig_name, cname); var cyc := int(cl[2]) == n
+		if not tclips.has(cname): continue
+		var cl: Array = tclips[cname]; var f0 := int(cl[0]); var n := int(cl[1]); var fps := rate_in(tinf, cname); var cyc := int(cl[2]) == n
 		var anim := Animation.new(); anim.step = 1.0 / fps; anim.length = maxf(1, n if cyc else n - 1) / fps; anim.loop_mode = Animation.LOOP_LINEAR if cyc else Animation.LOOP_NONE
 		var poses := range(n + int(cyc)).map(func(k): return range(nb).map(func(b): return bone_xform(table, b, f0 + k % n) * rests[b]))
 		for b in nb:

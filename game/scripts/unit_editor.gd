@@ -91,6 +91,8 @@ var model_anims: Array = []
 var preview_state := ""
 var preview_clip_name := ""
 var anim_grid: GridContainer
+var anim_filter: LineEdit
+var anim_count_lbl: Label
 var anim_paused := false
 var anim_loop := true
 var anim_speed := 1.0
@@ -339,10 +341,8 @@ func _build() -> void:
 	tex_btns.add_child(App.button("Importer PNG", _import_png_dialog))
 	tex_btns.add_child(App.button("Réinitialiser", _reset_texture))
 
-	# Onglet 4 : Animations du modèle affiché (états, variantes, timeline, vitesse)
-	t_anim.add_child(App.text("États et variantes du modèle", 14, App.GOLD, true))
-	anim_grid = GridContainer.new(); anim_grid.columns = 2; t_anim.add_child(anim_grid)
-	t_anim.add_child(HSeparator.new()); t_anim.add_child(App.text("Contrôle & Timeline", 14, App.GOLD, true))
+	# Onglet 4 : Animations du modèle affiché (timeline, vitesse, filtre, tous les états et variantes)
+	t_anim.add_child(App.text("Contrôle & Timeline", 14, App.GOLD, true))
 	timeline_lbl = App.text("Image : 0 / 1", 13, App.DIM); t_anim.add_child(timeline_lbl)
 	timeline_slider = HSlider.new(); timeline_slider.min_value = 0; timeline_slider.max_value = 1; timeline_slider.step = 1
 	timeline_slider.value_changed.connect(func(v):
@@ -356,6 +356,12 @@ func _build() -> void:
 	t_anim.add_child(App.row("Vitesse d'animation (×)", aspd)); controls["anim_speed"] = aspd
 	var aloop := CheckButton.new(); aloop.text = "Lecture en boucle"; aloop.button_pressed = true; aloop.toggled.connect(func(v): anim_loop = v); t_anim.add_child(aloop)
 	var apause := CheckButton.new(); apause.text = "Mode image par image (Pause)"; apause.toggled.connect(func(v): anim_paused = v); t_anim.add_child(apause)
+	t_anim.add_child(HSeparator.new())
+	anim_count_lbl = App.text("États et variantes du modèle", 14, App.GOLD, true); t_anim.add_child(anim_count_lbl)
+	anim_filter = LineEdit.new(); anim_filter.placeholder_text = "Filtrer (ex : crawl, reload, death, run…)"
+	anim_filter.text_changed.connect(func(_s): _rebuild_anim_grid()); t_anim.add_child(anim_filter)
+	var asc := ScrollContainer.new(); asc.custom_minimum_size.y = 360; asc.size_flags_vertical = Control.SIZE_EXPAND_FILL; asc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; t_anim.add_child(asc)
+	anim_grid = GridContainer.new(); anim_grid.columns = 2; anim_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL; asc.add_child(anim_grid)
 
 	# Onglet 5 : Armes + Réglage fin
 	var w_labels := weapons.map(func(w): return "%s (%d dmg, %d m)" % [w[_lang()], int(w.w.dmg), int(w.w.range / 100)])
@@ -665,9 +671,7 @@ func _build_rigged_export_scene(data: Dictionary, mname: String) -> Node3D:
 		if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
 		var mi := MeshInstance3D.new(); mi.name = "UnitMesh"; mi.material_override = mat; mi.mesh = custom_mesh
 		root_3d.add_child(mi); mi.owner = root_3d; place.call(mi); return root_3d
-	var horse := mname.begins_with("cav_")
-	var pairs := ANIMS.map(func(a): return [_anim_name(a), a[3] if horse else a[2]])
-	var root_3d := Assets.build_export_scene(mname, pairs, tex_work_img, {"escarmouche_unit": data})
+	var root_3d := Assets.build_export_scene(mname, [], tex_work_img, {"escarmouche_unit": data})
 	root_3d.name = str(data.id)
 	var skel := root_3d.get_node_or_null("Armature") as Node3D
 	if skel: place.call(skel)
@@ -691,7 +695,10 @@ func _export_glb_dialog() -> void:
 	fd.current_file = str(_collect_form().id) + ".glb"
 	fd.file_selected.connect(func(p: String):
 		var data := _collect_form()
-		var root_3d := _build_rigged_export_scene(data, _current_model_name())
+		var mname := _current_model_name()
+		var root_3d := _build_rigged_export_scene(data, mname)
+		var ap := _find_anim_player(root_3d)
+		var n_anims := ap.get_animation_list().size() if ap != null else 0
 		var doc := GLTFDocument.new(); var st := GLTFState.new()
 		var err := doc.append_from_scene(root_3d, st)
 		if err == OK: err = doc.write_to_filesystem(st, p)
@@ -700,7 +707,7 @@ func _export_glb_dialog() -> void:
 		var jf := FileAccess.open(json_path, FileAccess.WRITE)
 		if jf: jf.store_string(JSON.stringify(data, "\t")); jf.close()
 		if err == OK:
-			note.modulate = Color("86efac"); note.text = "Export 3D riggé + %d animations réussi : %s + %s" % [ANIMS.size(), p.get_file(), json_path.get_file()]
+			note.modulate = Color("86efac"); note.text = "Export 3D riggé + %d animations réussi : %s + %s" % [n_anims, p.get_file(), json_path.get_file()]
 		else:
 			note.modulate = Color("ff8a5a"); note.text = "Erreur export 3D (code %d)" % err
 		fd.queue_free()
@@ -803,33 +810,48 @@ func _select_first_state(states: Array) -> void:
 			if str(model_anims[i][1]) == str(st):
 				_select_model_anim(i); return
 
+func _rebuild_anim_grid() -> void:
+	if anim_grid == null: return
+	for c in anim_grid.get_children(): anim_grid.remove_child(c); c.queue_free()
+	var q := anim_filter.text.strip_edges().to_lower() if anim_filter else ""
+	for i in model_anims.size():
+		var lbl := str(model_anims[i][0])
+		if q != "" and not lbl.to_lower().contains(q): continue
+		var idx := i
+		var ab := App.button(lbl, func(): _select_model_anim(idx), 196)
+		ab.custom_minimum_size.y = 30; anim_grid.add_child(ab)
+
 func _refresh_model_anims(mname: String) -> void:
 	_ensure_custom_baked(mname)
 	var info := _active_anim_table(mname)
 	var sets_d: Dictionary = info.get("sets", {})
+	var clips_d: Dictionary = info.get("clips", {})
 	var states := sets_d.keys(); states.sort()
 	var entries: Array = []
+	var seen_clips := {}
 	for st in states:
 		var variants: Array = sets_d[st]
 		for cn in variants:
 			var s_st := str(st); var s_cn := str(cn)
+			seen_clips[s_cn] = true
 			entries.append([s_st if s_cn == s_st else "%s · %s" % [s_st, s_cn], s_st, s_cn])
+	var extra_clips := clips_d.keys(); extra_clips.sort()
+	for cn in extra_clips:
+		var s_cn := str(cn)
+		if s_cn not in seen_clips:
+			entries.append([s_cn, s_cn.get_slice(".", 0), s_cn])
 	var same := entries.size() == model_anims.size()
 	if same:
 		for i in entries.size():
 			if entries[i][1] != model_anims[i][1] or entries[i][2] != model_anims[i][2]: same = false; break
 	if not same or ("anim_opt" in controls and controls.anim_opt.item_count == 0 and entries.size() > 0):
 		model_anims = entries
+		if anim_count_lbl: anim_count_lbl.text = "États et variantes (%d animations · %d états)" % [model_anims.size(), states.size()]
 		var opt: OptionButton = controls.get("anim_opt")
 		if opt:
 			opt.clear()
 			for e in model_anims: opt.add_item(str(e[0]))
-		if anim_grid:
-			for c in anim_grid.get_children(): c.queue_free()
-			for i in model_anims.size():
-				var idx := i
-				var ab := App.button(str(model_anims[i][0]), func(): _select_model_anim(idx), 200)
-				ab.custom_minimum_size.y = 30; anim_grid.add_child(ab)
+		_rebuild_anim_grid()
 		var pick := -1
 		for i in model_anims.size():
 			if model_anims[i][1] == preview_state and model_anims[i][2] == preview_clip_name: pick = i; break
