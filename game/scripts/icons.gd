@@ -11,8 +11,13 @@ static func make(host: Node) -> void:
 	for u in Rules.units.size():
 		var n: String = ClassDB.class_call_static("Core", "model_of", u, 0); var ms: ArrayMesh = Assets.mesh(n)[0][0]; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms; mm.instance_count = 1; mm.set_instance_transform(0, Transform3D.IDENTITY); mm.set_instance_color(0, Color(.16, .34, .78, 0)); var fr := 0
 		var r: Dictionary = Rules.units[u]; var foot: bool = r["class"] == "foot" and r.get("crew", 0) == 0; var horse: bool = r["class"] == "horse"; var boat: bool = r["class"] == "boat"; var air: bool = r["class"] == "air"
-		if foot and u > 0: fr = int(Assets.info.foot.clips.aim[0])
-		elif u == 8: fr = int(Assets.info.horse.clips.ridle[0])
+		var tinf := Assets.table_info(n)
+		if foot and u > 0 and not tinf.is_empty():
+			var l: Array = tinf.sets.get("aim", tinf.sets.get("aimb", []))
+			if not l.is_empty() and tinf.clips.has(l[0]): fr = int(tinf.clips[l[0]][0])
+		elif u == 8 and not tinf.is_empty():
+			var l: Array = tinf.sets.get("cidle_r", [])
+			if not l.is_empty() and tinf.clips.has(l[0]): fr = int(tinf.clips[l[0]][0])
 		mm.set_instance_custom_data(0, Color(fr, fr, 0, 0)); mi.multimesh = mm; mi.material_override = Assets.material(n, 0)
 		var b := Vector3(0, .95 if foot else (1.3 if horse else (.35 if air else (.75 if boat else clampf(r.radius * .008, .45, 1.4)))), .1)
 		var d := 4.3 if foot else (7.2 if horse else ((24. if r.id == "bomber" else 17.5) if air else (13.5 + maxf(0., r.radius - 145.) * .15 if boat else 4.4 + maxf(0., r.radius - 70.) * .083)))

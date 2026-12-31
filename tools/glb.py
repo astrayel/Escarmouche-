@@ -301,9 +301,15 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
     par = [int(p) for p in inf["rig"]["parents"]]
     rests = [np.vstack([np.array(r, dtype=np.float64).reshape(3, 4), [0, 0, 0, 1]]) for r in inf["rig"]["rest"]]
 
+    gait_speed = {"crawl": 0.9, "walk": 1.5, "walk_hurt": 1.3, "cwalk": 1.6, "flee": 3.3, "run": 2.9, "run_fight": 2.9, "srun": 2.9, "haul": 2.0, "cgallop_s": 7.8, "cgallop_r": 7.8, "cgstrike": 7.8, "cgaim": 7.8, "cflee": 8.4}
+
     def clip_rate(cname: str) -> float:
         c = clips_meta[cname]; m = float(c[3])
-        return m if cname not in gait else float(c[1]) * (1.5 if m < 1.5 else (2.9 if m < 3.0 else 7.8)) / m
+        if cname not in gait:
+            return m
+        st = cname.split(".", 1)[0]
+        spd = gait_speed.get(st, 1.5 if m < 1.5 else (2.9 if m < 3.0 else 7.8))
+        return float(c[1]) * spd / max(m, 0.05)
 
     raw = glb_path.read_bytes()
     jlen = struct.unpack_from("<I", raw, 12)[0]
