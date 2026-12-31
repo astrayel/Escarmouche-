@@ -42,9 +42,9 @@ pub fn mul(a: [f32; 12], b: [f32; 12]) -> [f32; 12] { let mut r = [0.0; 12]; for
 pub fn tilt(axis: f32, a: f32) -> [f32; 12] { let (x, z) = (axis.cos(), -axis.sin()); let (s, c) = a.sin_cos(); let t = 1.0 - c; [t * x * x + c, -s * z, t * x * z, 0.0, s * z, c, -s * x, 0.0, t * x * z, s * x, t * z * z + c, 0.0] }
 pub fn hash(i: u32) -> f32 { ((i.wrapping_mul(2654435761) >> 12) & 1023) as f32 / 1023.0 }
 #[derive(Clone, Copy, Default)]
-pub struct Us { pub id: u32, pub kind: u8, pub owner: u8, pub x: f32, pub y: f32, pub z: f32, pub dir: u16, pub tdir: u16, pub hp: f32, pub show: bool, pub inside: bool, pub moving: bool, pub still: u16, pub fire: u32, pub fk: u8, pub ord: Ok_, pub mines: u8, pub tgt: bool, pub rout: bool, pub slope: [f32; 2], /* tireur visible à sa fenêtre */ pub post: bool }
+pub struct Us { pub id: u32, pub kind: u8, pub owner: u8, pub x: f32, pub y: f32, pub z: f32, pub dir: u16, pub tdir: u16, pub hp: f32, pub show: bool, pub inside: bool, pub moving: bool, pub still: u16, pub fire: u32, pub fk: u8, pub ord: Ok_, pub mines: u8, pub tgt: bool, pub rout: bool, pub slope: [f32; 2], /* tireur visible à sa fenêtre */ pub post: bool, /* suppression 0..100 */ pub supp: f32, /* avancement rechargement 0..1, <0 hors rechargement */ pub reload: f32, pub magic_cd: u16 }
 #[derive(Clone, Copy, Default)]
-struct An { at: [u32; 4], id: u32, b: u16, clip: Set, alt: u8, /* tirages d'attente */ turn: u32, /* écart de cap au repos */ off: f32, t: f32, phase: f32, row: f32, blend: f32, old: f32, wheel: f32, trail: f32, y: f32, slope: [f32; 2], tur: f32, /* suspension : tangage et roulis, leurs vitesses, allure et cap précédents */ sus: [f32; 2], sv: [f32; 2], sp: f32, yaw: f32 }
+struct An { at: [u32; 4], id: u32, b: u16, clip: Set, alt: u8, /* tirages d'attente */ turn: u32, /* écart de cap au repos */ off: f32, t: f32, phase: f32, row: f32, blend: f32, old: f32, wheel: f32, trail: f32, y: f32, slope: [f32; 2], tur: f32, /* suspension : tangage et roulis, leurs vitesses, allure et cap précédents */ sus: [f32; 2], sv: [f32; 2], sp: f32, yaw: f32, /* réactions et transitions en cours */ hit: u8, hit_tick: u32, cast_tick: u32, trans: u8, trans_t: f32, was_crawl: bool, was_mv: bool }
 /// Corps (`clip`) ou épave.
 struct Corpse { b: u16, m: [f32; 12], col: [f32; 4], t: f32, clip: Option<Clip>, tdir: f32, key: u32, at: u32, arc: Arc_, down: bool }
 /// Animal du décor, sans effet sur la partie. `h` > 0 : oiseau.
@@ -58,6 +58,7 @@ impl Clip {
     /// Clip lancé il y a `t` secondes ; la respiration qui le termine dure `BREATH`.
     fn since(&self, t: f32) -> (f32, f32, f32) { let once = self.1 - self.2; let f = t.max(0.0) * self.3; self.row(if f < once || once == 0.0 { f } else { once + (f - once) / self.3 * self.2 / BREATH }) }
     fn cycle(&self, phase: f32) -> (f32, f32, f32) { self.row(phase * self.1) }
+    fn dur(&self) -> f32 { if self.3 > 0.0 { self.1 / self.3 } else { 0.5 } }
 }
 const BREATH: f32 = 3.2;
 const DEFAULT_CLIP: [(Clip, f32); 1] = [(Clip(0.0, 1.0, 0.0, 1.0), 1.0)];
@@ -75,7 +76,6 @@ impl ClipSet {
         let sets = SETS.iter().map(|n| tabs.values().filter_map(|t| Some((t, t.sets.get(*n)?))).flat_map(|(t, l)| l.iter().filter_map(|c| t.clips.get(c).map(|&k| (k, t.poids.get(c).copied().unwrap_or(1.0).max(0.001))))).take(255).collect()).collect();
         Self { sets }
     }
-    #[allow(dead_code)]
     fn has(&self, s: Set) -> bool { self.sets.get(s as usize).is_some_and(|l| !l.is_empty()) }
     fn get(&self, s: Set) -> &[(Clip, f32)] { self.sets.get(s as usize).filter(|l| !l.is_empty()).map_or(&DEFAULT_CLIP, Vec::as_slice) }
 }
@@ -83,19 +83,123 @@ impl ClipSet {
 #[derive(Clone)]
 pub struct SignText { pub m: [f32; 12], pub text: String, pub col: [f32; 3] }
 #[derive(Default)]
-pub struct Scene { pub batches: Vec<Batch>, pub names: HashMap<String, u16>, /* nombre de variantes d'un modèle : nom, nom-1, nom-2… */ alts: HashMap<String, u32>, pub tabs: HashMap<String, Table>, tab_clips: HashMap<String, Arc<ClipSet>>, own_clips: HashMap<String, Arc<ClipSet>>, batch_clips: Vec<Arc<ClipSet>>, default_clips: Arc<ClipSet>, /* TREES, PROPS, BUILDS, SPANS, RAILS */ pub fixed: [Vec<Vec<Inst>>; 5], /* écriteaux libres par bâtiment */ pub sign_texts: Vec<Vec<SignText>>, /* porteurs de drapeaux CTF : (couleur, id unité) */ pub ctf_carriers: Vec<(u8, u32)>, /* mailles de CELL m */ grid: Vec<Vec<(u8, u32)>>, gw: usize, nk: u32, frame: u32, beasts: Vec<Beast>, rng: Option<Rng>, pub extra: Vec<Inst>, falling: Vec<(usize, f32)>, bodies: Vec<Body>, /* solides en chute admis à la fois */ pub debris: usize, pub thuds: Vec<Thud>, /* souffles et tirs (cible, cap) du tic */ pub blasts: Vec<Blast>, pub shots: Vec<(f32, f32, f32)>, pub trails: Vec<f32>, corpses: Vec<Corpse>, an: Vec<An>, pub drawn: usize, pub time: f32 }
-/// Jeux de variantes, dans l'ordre de `SETS` (voir FOOT_SETS et CAV_SETS dans anim.py).
-#[derive(Clone, Copy, PartialEq, Default, Debug)]
-enum Set { #[default] Idle, IdleShort, IdleLead, Run, RunFight, Walk, Flee, Haul, Aim, AimBolt, Kneel, KneelBolt, Prone, ProneBolt, Throw, Dig, Mend, Gunner, Loader, Spotter, DeathB, DeathF, SIdle, SRun, SStrike, CIdleS, CGallopS, CStrike, CGStrike, CIdleR, CGallopR, CAim, CGAim, CDeath, Graze }
-const SETS: [&str; 35] = ["idle", "idle_short", "idle_lead", "run", "run_fight", "walk", "flee", "haul", "aim", "aimb", "kneel", "kneelb", "prone", "proneb", "throw", "dig", "mend", "gunner", "loader", "spotter", "deathb", "deathf", "sidle", "srun", "sstrike", "cidle_s", "cgallop_s", "cstrike", "cgstrike", "cidle_r", "cgallop_r", "caim", "cgaim", "cdeath", "graze"];
-/// Vitesse, en m/s, sous laquelle un fantassin marche au lieu de courir.
+pub struct Scene { pub batches: Vec<Batch>, pub names: HashMap<String, u16>, /* nombre de variantes d'un modèle : nom, nom-1, nom-2… */ alts: HashMap<String, u32>, pub tabs: HashMap<String, Table>, tab_clips: HashMap<String, Arc<ClipSet>>, own_clips: HashMap<String, Arc<ClipSet>>, batch_clips: Vec<Arc<ClipSet>>, default_clips: Arc<ClipSet>, /* TREES, PROPS, BUILDS, SPANS, RAILS */ pub fixed: [Vec<Vec<Inst>>; 5], /* écriteaux libres par bâtiment */ pub sign_texts: Vec<Vec<SignText>>, /* porteurs de drapeaux CTF : (couleur, id unité) */ pub ctf_carriers: Vec<(u8, u32)>, /* mailles de CELL m */ grid: Vec<Vec<(u8, u32)>>, gw: usize, nk: u32, frame: u32, beasts: Vec<Beast>, rng: Option<Rng>, pub extra: Vec<Inst>, falling: Vec<(usize, f32)>, bodies: Vec<Body>, /* solides en chute admis à la fois */ pub debris: usize, pub thuds: Vec<Thud>, /* souffles et tirs (cible, cap, arme) du tic */ pub blasts: Vec<Blast>, pub shots: Vec<(f32, f32, f32, Wk)>, pending_hits: HashMap<u32, (Set, u32)>, pending_casts: HashMap<u32, u32>, pub trails: Vec<f32>, corpses: Vec<Corpse>, an: Vec<An>, pub drawn: usize, pub time: f32 }
+/// Jeux de variantes, dans l'ordre de `SETS` (35 anciens puis 29 nouveaux).
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[repr(u8)]
+pub enum Set { #[default] Idle, IdleShort, IdleLead, Run, RunFight, Walk, Flee, Haul, Aim, AimBolt, Kneel, KneelBolt, Prone, ProneBolt, Throw, Dig, Mend, Gunner, Loader, Spotter, DeathB, DeathF, SIdle, SRun, SStrike, CIdleS, CGallopS, CStrike, CGStrike, CIdleR, CGallopR, CAim, CGAim, CDeath, Graze, Crawl, WalkHurt, Cower, HitBullet, HitBlade, HitBlast, FireHurt, Window, Reload, ReloadKneel, ReloadProne, ProneIn, ProneOut, Mine, Plant, Build, Cast, DeathBlast, DeathBurn, DeathProne, DeathRun, Setup, MgGunner, MgLoader, MortarGunner, MortarLoader, CWalk, CFlee, CDeathRun }
+#[cfg(test)] const OLD_SETS: usize = 35;
+pub const SETS: [&str; 64] = ["idle", "idle_short", "idle_lead", "run", "run_fight", "walk", "flee", "haul", "aim", "aimb", "kneel", "kneelb", "prone", "proneb", "throw", "dig", "mend", "gunner", "loader", "spotter", "deathb", "deathf", "sidle", "srun", "sstrike", "cidle_s", "cgallop_s", "cstrike", "cgstrike", "cidle_r", "cgallop_r", "caim", "cgaim", "cdeath", "graze", "crawl", "walk_hurt", "cower", "hit_bullet", "hit_blade", "hit_blast", "fire_hurt", "window", "reload", "reload_kneel", "reload_prone", "prone_in", "prone_out", "mine", "plant", "build", "cast", "death_blast", "death_burn", "death_prone", "death_run", "setup", "mg_gunner", "mg_loader", "mortar_gunner", "mortar_loader", "cwalk", "cflee", "cdeath_run"];
+/// Seuils d'animation (vitesse de marche, PV blessé, suppression pour ramper).
 const AMBLE: f32 = 1.9;
+const CWALK_IN: f32 = 2.0;
+const CWALK_OUT: f32 = 2.5;
+const HURT_HP: f32 = 0.35;
+const CRAWL_IN: f32 = 70.0;
+const CRAWL_OUT: f32 = 55.0;
 impl Set {
+    fn from_u8(v: u8) -> Option<Self> { (v < SETS.len() as u8).then(|| unsafe { std::mem::transmute(v) }) }
     /// Attente : une variante nouvelle à la fin de chaque geste.
     fn rests(self) -> bool { use Set::*; matches!(self, Idle | IdleShort | IdleLead | SIdle | CIdleS | CIdleR) }
-    /// Coup unique : variante tirée à chaque coup.
-    fn blow(self) -> bool { use Set::*; matches!(self, Throw | SStrike | CStrike | CGStrike) }
-    fn works(self) -> bool { matches!(self, Set::Dig | Set::Mend) }
+    /// Coup unique : variante tirée à chaque coup ou réaction.
+    fn blow(self) -> bool { use Set::*; matches!(self, Throw | SStrike | CStrike | CGStrike | Cast | HitBullet | HitBlade | HitBlast) }
+    /// Travaux et cycles sans déviation de cap.
+    fn works(self) -> bool { use Set::*; matches!(self, Dig | Mend | Mine | Plant | Build | Setup | Cower) }
+    /// Rechargement à durée imposée.
+    fn reloads(self) -> bool { use Set::*; matches!(self, Reload | ReloadKneel | ReloadProne) }
+    fn prone(self) -> bool { use Set::*; matches!(self, Prone | ProneBolt | ReloadProne | Crawl) }
+    fn standing(self) -> bool { use Set::*; !matches!(self, Prone | ProneBolt | ReloadProne | Crawl | Kneel | KneelBolt | ReloadKneel | ProneIn) }
+}
+/// Faits d'une unité à pied ou à cheval pour la cascade pure de choix d'état.
+#[derive(Clone, Copy, Default)]
+pub struct UnitAnim { pub kind: u8, pub horse: bool, pub sab: bool, pub bolt: bool, pub short: bool, pub gren: bool, pub mv: bool, pub sp: f32, pub rout: bool, pub engaged: bool, pub firing: bool, pub since: f32, pub fire: u32, pub fk: u8, pub ord: Ok_, pub post: bool, pub still: u16, pub id_hash: f32, pub hp: f32, pub supp: f32, pub reload: f32, pub prev: Set, pub was_crawl: bool, pub hit: Option<Set>, pub casting: bool, pub trans: Option<Set> }
+/// Cascade pure de choix d'état (testable sans Godot).
+pub fn choose_set(u: &UnitAnim, has: &impl Fn(Set) -> bool) -> Set {
+    use Set::*;
+    let arm = |auto: Set, b: Set| if u.bolt { b } else { auto };
+    if u.horse {
+        return if u.mv {
+            if u.rout && has(CFlee) { CFlee }
+            else if u.sab && u.firing { CGStrike }
+            else if !u.sab && u.engaged && u.since < 0.6 { CGAim }
+            else if u.sp < if u.prev == CWalk { CWALK_OUT } else { CWALK_IN } && has(CWalk) { CWalk }
+            else if u.sab { CGallopS } else { CGallopR }
+        } else if u.sab { if u.firing { CStrike } else { CIdleS } }
+        else if u.engaged { CAim } else { CIdleR };
+    }
+    if u.mv {
+        return if u.rout && !u.sab { Flee }
+        else if !u.rout && u.supp > if u.prev == Crawl { CRAWL_OUT } else { CRAWL_IN } && has(Crawl) { Crawl }
+        else if !u.rout && u.hp < HURT_HP && u.sp < if u.prev == WalkHurt { AMBLE + 0.3 } else { AMBLE } && has(WalkHurt) { WalkHurt }
+        else if u.sab { SRun }
+        else if u.engaged { RunFight }
+        else if u.sp < if u.prev == Walk { AMBLE + 0.3 } else { AMBLE } { Walk }
+        else if u.short { RunFight } else { Run };
+    }
+    // Immobile à pied : posture de visée (window > couché > fire_hurt > genou > debout).
+    let lmg_sniper = matches!(u.kind, k::LMG | k::SNIPER);
+    let stay_prone = !u.post && ((lmg_sniper && u.still > 12) || (u.was_crawl && u.supp > CRAWL_OUT));
+    let aim_posture = || -> Set {
+        if u.post { if has(Window) { Window } else { arm(Aim, AimBolt) } }
+        else if stay_prone { arm(Prone, ProneBolt) }
+        else if u.hp < HURT_HP && has(FireHurt) { FireHurt }
+        else if u.still > 30 && u.kind != k::FLAMER && u.id_hash > 0.35 { arm(Kneel, KneelBolt) }
+        else { arm(Aim, AimBolt) }
+    };
+    if u.casting && has(Cast) { return Cast; }
+    if u.firing && u.fk != 9 {
+        return if u.sab { SStrike } else if u.gren && u.fk == 0 { Throw } else { aim_posture() };
+    }
+    if let Some(hs) = u.hit { if u.prev.standing() && has(hs) { return hs; } }
+    if u.sab { return if u.rout && has(Cower) { Cower } else { SIdle }; }
+    match u.ord {
+        Ok_::Mine => return if has(Mine) { Mine } else { Dig },
+        Ok_::Charge => return if has(Plant) { Plant } else { Dig },
+        Ok_::Bridge if u.kind == k::SAPPER && has(Build) => return Build,
+        Ok_::Dig => return Dig,
+        _ => {}
+    }
+    if u.fk == 9 && u.fire > 0 && u.since < 1.2 { return Mend; }
+    if u.gren && u.fk == 0 && u.fire > 0 && u.since < 0.95 { return Throw; }
+    if u.reload >= 0.0 {
+        if stay_prone && has(ReloadProne) { return ReloadProne; }
+        if !u.post && !stay_prone && u.still > 30 && u.kind != k::FLAMER && u.id_hash > 0.35 && has(ReloadKneel) { return ReloadKneel; }
+        if !stay_prone && has(Reload) { return Reload; }
+        return aim_posture();
+    }
+    if let Some(tr) = u.trans { if has(tr) { return tr; } }
+    let want = if u.engaged && u.fk != 9 { aim_posture() }
+        else if !u.post && u.was_crawl && u.supp > CRAWL_OUT { arm(Prone, ProneBolt) }
+        else if !u.post && u.still > 200 && lmg_sniper { arm(Prone, ProneBolt) }
+        else if u.rout && has(Cower) { Cower }
+        else { match u.kind { k::OFFICER => IdleLead, _ if u.short => IdleShort, _ => Idle } };
+    if want.prone() && !u.prev.prone() && has(ProneIn) { return ProneIn; }
+    if !want.prone() && u.prev.prone() && has(ProneOut) { return ProneOut; }
+    want
+}
+/// Choix d'état de mort : souffle, flammes, couché, en mouvement, dos/face.
+pub fn choose_death(horse: bool, from_floor: bool, push: bool, burn: bool, was_prone: bool, was_mv: bool, back: bool, has: &impl Fn(Set) -> bool) -> Set {
+    use Set::*;
+    if horse { return if was_mv && has(CDeathRun) { CDeathRun } else { CDeath }; }
+    if from_floor { return if back { DeathB } else { DeathF }; }
+    if push && has(DeathBlast) { DeathBlast }
+    else if burn && has(DeathBurn) { DeathBurn }
+    else if was_prone && has(DeathProne) { DeathProne }
+    else if was_mv && has(DeathRun) { DeathRun }
+    else if back { DeathB } else { DeathF }
+}
+/// Choix d'état d'un servant de pièce (`j` = 0 tireur, 1 chargeur, 2 observateur).
+pub fn choose_crew(kind: u8, class: Class, moving: bool, sp: f32, dig: bool, j: usize, has: &impl Fn(Set) -> bool) -> Set {
+    use Set::*;
+    if moving { return if class == Class::Gun { Haul } else if sp < AMBLE { Walk } else { Run }; }
+    if dig { return if has(Setup) { Setup } else { Dig }; }
+    match (kind, j) {
+        (k::HMG, 0) if has(MgGunner) => MgGunner,
+        (k::HMG, 1) if has(MgLoader) => MgLoader,
+        (k::MORTAR, 0) if has(MortarGunner) => MortarGunner,
+        (k::MORTAR, 1) if has(MortarLoader) => MortarLoader,
+        _ => [Gunner, Loader, Spotter][j],
+    }
 }
 fn pick(l: &[(Clip, f32)], h: f32) -> usize {
     if l.len() <= 1 { return 0; }
@@ -123,7 +227,41 @@ const SHOP: [[f32; 3]; 8] = [[0.13, 0.25, 0.18], [0.36, 0.09, 0.08], [0.12, 0.18
 fn turret(kind: u8) -> Option<f32> { match kind { k::TANK => Some(1.52), k::LTANK => Some(1.27), k::HTANK => Some(1.95), k::ACAR => Some(1.7), k::GUNBOAT => Some(1.35), k::MONITOR => Some(1.75), _ => None } }
 const LIE: f32 = std::f32::consts::FRAC_PI_2;
 impl Scene {
-    pub fn reset(&mut self) { self.fixed.iter_mut().for_each(|f| f.clear()); self.sign_texts.clear(); self.ctf_carriers.clear(); self.grid.clear(); self.beasts.clear(); self.extra.clear(); self.falling.clear(); self.bodies.clear(); self.thuds.clear(); self.corpses.clear(); self.an.clear(); }
+    pub fn reset(&mut self) { self.fixed.iter_mut().for_each(|f| f.clear()); self.sign_texts.clear(); self.ctf_carriers.clear(); self.grid.clear(); self.beasts.clear(); self.extra.clear(); self.falling.clear(); self.bodies.clear(); self.thuds.clear(); self.corpses.clear(); self.an.clear(); self.pending_hits.clear(); self.pending_casts.clear(); }
+    /// Détecte les coups reçus (sans mort) et les lancements de pouvoirs sur un tic consommé.
+    pub fn note_tick(&mut self, prev: &[Us], cur: &[Us], ev: &[Ev], tick: u32) {
+        let near_hit = |tx: f32, ty: f32, p: &Us, c: &Us| (tx - c.x).hypot(ty - c.z) < 0.6 || (tx - p.x).hypot(ty - p.z) < 0.6;
+        for (p, c) in prev.iter().zip(cur.iter()) {
+            if c.id == 0 || p.id != c.id { continue; }
+            if c.magic_cd > p.magic_cd { self.pending_casts.insert(c.id, tick); }
+            if c.hp > 0.0 && c.hp < p.hp && !c.inside {
+                let mut kind = None;
+                for e in ev {
+                    if let Ev::Boom { x, y, r, k, .. } = e {
+                        if *k != 5 {
+                            let (bx, bz, br) = (*x as f32 * F, *y as f32 * F, *r as f32 * F);
+                            if (bx - c.x).hypot(bz - c.z) <= br || (bx - p.x).hypot(bz - p.z) <= br { kind = Some(Set::HitBlast); break; }
+                        }
+                    }
+                }
+                if kind.is_none() {
+                    for e in ev {
+                        if let Ev::Shot { k: Wk::Sabre, tx, ty, hit: true, .. } = e {
+                            if near_hit(*tx as f32 * F, *ty as f32 * F, p, c) { kind = Some(Set::HitBlade); break; }
+                        }
+                    }
+                }
+                if kind.is_none() {
+                    for e in ev {
+                        if let Ev::Shot { k, tx, ty, hit: true, .. } = e {
+                            if matches!(k, Wk::Rifle | Wk::Smg | Wk::Lmg | Wk::Sniper | Wk::Hmg) && near_hit(*tx as f32 * F, *ty as f32 * F, p, c) { kind = Some(Set::HitBullet); break; }
+                        }
+                    }
+                }
+                if let Some(hs) = kind { self.pending_hits.insert(c.id, (hs, tick)); }
+            }
+        }
+    }
     pub fn drop_batches(&mut self) { self.batches.clear(); self.names.clear(); self.alts.clear(); self.own_clips.clear(); self.batch_clips.clear(); }
     fn default_table_for(name: &str) -> &'static str { if name.starts_with("cav_") || matches!(name, "cow" | "sheep" | "deer") { "horse" } else { "foot" } }
     fn clip_set_for(&self, name: &str) -> Arc<ClipSet> { self.own_clips.get(name).or_else(|| self.tab_clips.get(Self::default_table_for(name))).cloned().unwrap_or_else(|| self.default_clips.clone()) }
@@ -149,7 +287,8 @@ impl Scene {
         if let Some(&b) = self.names.get(name) { if let Some(slot) = self.batch_clips.get_mut(b as usize) { *slot = cs; } }
         Ok(())
     }
-    fn clips_of(&self, b: Option<u16>, s: Set) -> &[(Clip, f32)] { b.and_then(|i| self.batch_clips.get(i as usize)).unwrap_or(&self.default_clips).get(s) }
+    fn cs_of(&self, b: Option<u16>) -> &ClipSet { b.and_then(|i| self.batch_clips.get(i as usize)).unwrap_or(&self.default_clips) }
+    fn clips_of(&self, b: Option<u16>, s: Set) -> &[(Clip, f32)] { self.cs_of(b).get(s) }
     pub fn add_batch(&mut self, name: String, lods: impl Iterator<Item = (Vec<Gd<MultiMeshInstance3D>>, f32)>, radius: f32) { if let Some((n, k)) = name.rsplit_once('-').and_then(|(n, k)| Some((n, k.parse::<u32>().ok()?))) { let a = self.alts.entry(n.into()).or_default(); *a = (*a).max(k); } let cs = self.clip_set_for(&name); self.names.insert(name, self.batches.len() as u16); self.batches.push(Batch { lods: lods.map(|(l, dist)| Lod { mms: l.into_iter().filter_map(|mut i| { i.set_visible(false); let m = i.get_multimesh()?; Some((i, m)) }).collect(), dist, data: vec![], key: vec![], stamp: vec![], used: 0, free: 0, cap: 0, loose: false, shown: false }).collect(), radius }); self.batch_clips.push(cs); }
     fn inst(&self, n: &str, m: [f32; 12], col: [f32; 4]) -> Option<Inst> { self.names.get(n).map(|&b| Inst { b, m, col, cus: [0.0, 0.0, 0.0, 0.5], spin: 0.0, key: 0, at: 0, src: 0 }) }
     /// Variante tirée par `seed`, stable d'une reconstruction à l'autre.
@@ -377,14 +516,19 @@ impl Scene {
     /// Mort d'une unité : le souffle projette, la balle fait tomber dans son sens, l'homme posté bascule par la fenêtre. `from` : hauteur de départ s'il était à l'étage.
     #[allow(clippy::too_many_arguments)]
     pub fn corpse(&mut self, w: &World, kind: u8, col: u8, x: i32, y: i32, dir: u16, slot: usize, from: Option<f32>) {
-        let d = unit(kind); if d.class.air() { return; } let (yaw, h, t) = (dir as f32 * ANG, hash(x as u32 ^ y as u32), cloth(col)); let g = if d.class.boat() { WATER as f32 / 100.0 } else { w.foot_z(x, y) as f32 / 100.0 }; let p = [x as f32 * F, from.unwrap_or(g).max(g), y as f32 * F]; let body = [t[0], t[1], t[2], 0.12]; let b = self.names.get(&Self::model(kind, col)).copied(); let push = Blast::at(&self.blasts, [p[0], p[1] + 0.8, p[2]]); let shot = self.shots.iter().find(|s| (s.0 - p[0]).hypot(s.1 - p[2]) < 0.6).map(|s| s.2);
+        let d = unit(kind); if d.class.air() { return; } let (yaw, h, t) = (dir as f32 * ANG, hash(x as u32 ^ y as u32), cloth(col)); let g = if d.class.boat() { WATER as f32 / 100.0 } else { w.foot_z(x, y) as f32 / 100.0 }; let p = [x as f32 * F, from.unwrap_or(g).max(g), y as f32 * F]; let body = [t[0], t[1], t[2], 0.12]; let b = self.names.get(&Self::model(kind, col)).copied(); let push = Blast::at(&self.blasts, [p[0], p[1] + 0.8, p[2]]); let hit_shot = self.shots.iter().find(|s| (s.0 - p[0]).hypot(s.1 - p[2]) < 0.6); let shot = hit_shot.map(|s| s.2); let burn = hit_shot.is_some_and(|s| s.3 == Wk::Flame);
         let still = Arc_::new(yaw, 0.0, 0.0, 0.0);
-        // dos ou face contre terre selon l'origine du coup
+        // mort selon cause (souffle, flammes, couché, en mouvement, dos/face)
         let cb = self.named("crew", col);
+        let an_prev = self.an.get(slot).copied();
+        let was_prone = an_prev.is_some_and(|a| a.clip.prone());
+        let was_mv = an_prev.is_some_and(|a| a.was_mv);
         let die = |mb: Option<u16>, s: Set, h: f32| { let l = self.clips_of(mb, s); Some(l[pick(l, (h * 7.0).fract())].0) };
-        let fall = |mb: Option<u16>, h: f32| die(mb, if shot.map_or(h > 0.5, |s| (s - yaw).cos() < 0.0) { Set::DeathB } else { Set::DeathF }, h);
+        let back_dir = |h: f32| shot.map_or(h > 0.5, |s| (s - yaw).cos() < 0.0);
+        let end_set = choose_death(d.class == Class::Horse, from.is_some(), push.is_some(), burn, was_prone, was_mv, back_dir(h), &|s| self.cs_of(b).has(s));
+        let end = die(b, end_set, h);
         let hurl = |h: f32| match push { Some((a, k)) => { let mut q = Arc_::new(a + h - 0.5, k * (3.0 + 5.0 * h), k * (3.5 + 4.0 * h), p[1] - g); q.turns = if k > 0.5 && h > 0.45 { 1.0 } else { 0.0 }; q } None if from.is_some() => { let mut q = Arc_::new(yaw, 1.1 + 0.8 * h, 0.6, p[1] - g); q.turns = if p[1] - g > 4.0 { 1.0 } else { 0.0 }; q } None => still };
-        let end = if d.class == Class::Horse { die(b, Set::CDeath, h) } else { fall(b, h) }; let men: Vec<_> = posts(kind).iter().enumerate().map(|(i, o)| { let r = hash(i as u32 * 97 + x as u32); (o, r, fall(cb, r)) }).collect();
+        let men: Vec<_> = posts(kind).iter().enumerate().map(|(i, o)| { let r = hash(i as u32 * 97 + x as u32); let ms = choose_death(false, from.is_some(), push.is_some(), false, false, false, back_dir(r), &|s| self.cs_of(cb).has(s)); (o, r, die(cb, ms, r)) }).collect();
         for (o, r, c) in men { let m = mul(xf(p, yaw, [1.0; 3]), xf([o.0 * 1.3, 0.0, o.1 * 1.2], r * 3.0 - 1.5, [1.0; 3])); self.lay(cb, m, body, c, 0.0, hurl(r)); }
         if d.class.rolls() || d.class.boat() || d.crew > 0 {
             let mut m = mul(xf(p, yaw, [1.0; 3]), tilt(p[0], if d.class.boat() { 0.28 } else if d.crew > 0 { 0.22 } else { 0.06 })); m[7] -= if d.class.boat() { 0.38 } else { 0.08 }; let paint = [t[0], t[1], t[2], BURN]; let mut td = self.an.get(slot).map_or(0.0, |a| a.tur); let [r, u, q] = [1, 2, 3].map(|k| hash(x as u32 * 5 + y as u32 * 3 + k)); let mut arc = still;
@@ -404,11 +548,12 @@ impl Scene {
         self.rng = Some(r);
     }
     fn graze(&mut self, w: &World, dt: f32) {
+        let bcs = &self.batch_clips; let dcs = &self.default_clips;
         let r = self.rng.get_or_insert(Rng(1)); let mut f = |a: f32, b: f32| a + (b - a) * (r.next() as f32 / u32::MAX as f32);
         for q in &mut self.beasts {
             if q.h > 0.0 { q.phase += dt * (1.0 + q.v); q.v = (q.v - dt * 0.4).max(0.0); q.yaw += dt * (0.32 + 0.1 * (q.phase * 0.7).sin()) * if q.s > 1.0 { 1.0 } else { -1.0 }; let sp = 5.5 + q.v * 3.0; q.p[0] += q.yaw.sin() * sp * dt; q.p[2] += q.yaw.cos() * sp * dt; let g = w.z((q.p[0] / F) as i32, (q.p[2] / F) as i32) as f32 / 100.0; q.p[1] += (g + q.h + (q.phase * 0.5).sin() * 1.5 - q.p[1]) * dt.min(1.0); continue; }
             q.t -= dt; if q.t < 0.0 { let far = (q.p[0] - q.home[0]).hypot(q.p[2] - q.home[1]) > 16.0; let k = f(0.0, 1.0); q.v = 0.0; if far || k < 0.35 { q.v = 1.1; q.yaw = if far { (q.home[0] - q.p[0]).atan2(q.home[1] - q.p[2]) } else { q.yaw + f(-1.4, 1.4) }; q.t = f(2.0, 5.0); } else { q.clip = if k < 0.85 { Set::Graze } else { Set::CIdleR }; q.t = f(4.0, 12.0); } }
-            if q.v > 0.0 { let (x, z) = (q.p[0] + q.yaw.sin() * q.v * dt, q.p[2] + q.yaw.cos() * q.v * dt); let (cx, cy) = ((x / F) as i32, (z / F) as i32); if w.cell(cx, cy).is_none_or(|c| w.nav.cost[0][c] == BLOCK) { q.yaw += 2.0; q.t = q.t.min(2.0); } else { q.p = [x, w.z(cx, cy) as f32 / 100.0, z]; } q.phase = (q.phase + q.v * dt / (4.2 * q.s)).fract(); q.clip = Set::CGallopR; } else { q.phase = (q.phase + dt / 4.0).fract(); }
+            if q.v > 0.0 { let (x, z) = (q.p[0] + q.yaw.sin() * q.v * dt, q.p[2] + q.yaw.cos() * q.v * dt); let (cx, cy) = ((x / F) as i32, (z / F) as i32); if w.cell(cx, cy).is_none_or(|c| w.nav.cost[0][c] == BLOCK) { q.yaw += 2.0; q.t = q.t.min(2.0); } else { q.p = [x, w.z(cx, cy) as f32 / 100.0, z]; } q.phase = (q.phase + q.v * dt / (4.2 * q.s)).fract(); let has_cw = bcs.get(q.b as usize).unwrap_or(dcs).has(Set::CWalk); q.clip = if q.v < CWALK_IN && has_cw { Set::CWalk } else { Set::CGallopR }; } else { q.phase = (q.phase + dt / 4.0).fract(); }
         }
     }
     /// Bruit ou explosion : les bêtes proches meurent (`kill`) ou s'enfuient (`far`).
@@ -419,7 +564,8 @@ impl Scene {
     #[allow(clippy::too_many_arguments)]
     pub fn render(&mut self, w_colors: &[u8], prev: &[Us], cur: &[Us], alpha: f32, dt: f32, tick: u32, cam: Vector3, planes: &[Plane], ground: &impl Fn(f32, f32) -> f32, out: &mut Vec<(u32, f32, f32, f32, f32)>) {
         self.time += dt; self.frame += 1; let v = View { cam, planes, now: self.frame + 2 }; let mut drawn = 0; if self.an.len() < cur.len() { self.an.resize(cur.len(), An::default()); } let time = self.time; let bs = &mut self.batches; let bcs = &self.batch_clips; let dcs = &self.default_clips;
-        let c_of = |b: Option<u16>, s: Set| b.and_then(|i| bcs.get(i as usize)).unwrap_or(dcs).get(s);
+        let cs_of = |b: Option<u16>| -> &ClipSet { b.and_then(|i| bcs.get(i as usize)).unwrap_or(dcs) };
+        let c_of = |b: Option<u16>, s: Set| cs_of(b).get(s);
         let spun = |i: &Inst| if i.spin == 0.0 { i.m } else { let (s, c) = (time * i.spin).sin_cos(); mul(i.m, [c, -s, 0.0, 0.0, s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]) };
         for (n, cell) in self.grid.iter().enumerate() { if !v.sees(((n % self.gw) as f32 + 0.5) * CELL, 10.0, ((n / self.gw) as f32 + 0.5) * CELL, 46.0) { continue; } for &(k, i) in cell { let l = &mut self.fixed[k as usize][i as usize]; let Some(f) = l.first() else { continue }; if l.len() < 6 && !v.sees(f.m[3], f.m[7], f.m[11], 14.0) { continue; } for i in l { let b = &mut bs[i.b as usize]; /* une grande pièce ne masque pas la vue quand la caméra passe dedans */ if b.radius > 10.0 && (i.m[3] - v.cam.x).hypot(i.m[11] - v.cam.z) < 11.0 && v.cam.y < i.m[7] + b.radius { continue; } if v.sees(i.m[3], i.m[7], i.m[11], b.radius + 9.0) { let m = spun(i); b.put(&v, i.key, &mut i.at, &m, &i.col, i.cus); drawn += 1; } } } }
         for i in &mut self.extra { if v.sees(i.m[3], i.m[7], i.m[11], 9.0) { bs[i.b as usize].put(&v, i.key, &mut i.at, &i.m, &i.col, [time, 0.0, 0.0, 0.0]); } }
@@ -439,20 +585,43 @@ impl Scene {
                 row = (0.0, 0.0, 0.0);
             } else if d.class.rolls() || team { let r = match c.kind { k::SIDECAR => 0.33, k::GUN => 0.62, k::ATGUN => 0.42, k::FLAK => 0.36, _ if d.class == Class::Track => 0.27, _ => 0.5 }; a.wheel = (a.wheel + sp * dt / r / 6.2832 * if d.class == Class::Track { 0.5 } else { 1.0 }).fract(); let f = a.wheel * 16.0; row = if d.class.rolls() { (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract()) } else { (0.0, 0.0, 0.0) }; if team { a.phase = (a.phase + sp * dt / c_of(cb, if sp < AMBLE { Set::Walk } else { Set::Run })[0].0.3).fract(); } }
             else {
+                let cs = cs_of(ub);
                 let horse = d.class == Class::Horse; let sab = c.kind == k::SABRE || c.kind == k::CAV_SABRE || (d.custom && d.w.first().is_some_and(|w| w.k == Wk::Sabre)); let mv = c.moving && sp > 0.3; let engaged = c.tgt || c.fire > 0 && since < 3.0;
-                use Set::*; let bolt = matches!(c.kind, k::RIFLE | k::SNIPER | k::GRENADIER | k::SAPPER) || (d.custom && d.w.first().is_some_and(|w| matches!(w.k, Wk::Rifle | Wk::Sniper))); let short = matches!(c.kind, k::SMG | k::FLAMER | k::MEDIC | k::GRENADIER | k::OFFICER) || (d.custom && d.w.first().is_some_and(|w| matches!(w.k, Wk::Smg | Wk::Flame | Wk::Grenade))); let arm = |auto: Set, b: Set| if bolt { b } else { auto };
-                let clip = if horse { match (sab, mv) { (true, true) => if firing { CGStrike } else { CGallopS }, (true, false) => if firing { CStrike } else { CIdleS }, (false, true) => if engaged && since < 0.6 { CGAim } else { CGallopR }, _ => if engaged { CAim } else { CIdleR } } }
-                    else if mv { if c.rout && !sab { Flee } else if sab { SRun } else if engaged { RunFight } else if sp < if a.clip == Walk { AMBLE + 0.3 } else { AMBLE } { Walk } else if short { RunFight } else { Run } } else if sab { if firing { SStrike } else { SIdle } } else if matches!(c.ord, Ok_::Mine | Ok_::Charge | Ok_::Dig) { Dig } else if c.fk == 9 && c.fire > 0 && since < 1.2 { Mend } else if (c.kind == k::GRENADIER || d.custom && d.w.first().is_some_and(|w| w.k == Wk::Grenade)) && c.fk == 0 && since < 0.95 && c.fire > 0 { Throw }
-                    else if engaged && c.fk != 9 { if c.post { arm(Aim, AimBolt) } else if matches!(c.kind, k::LMG | k::SNIPER) && c.still > 12 { arm(Prone, ProneBolt) } else if c.still > 30 && c.kind != k::FLAMER && hash(c.id) > 0.35 { arm(Kneel, KneelBolt) } else { arm(Aim, AimBolt) } }
-                    else if !c.post && c.still > 200 && matches!(c.kind, k::LMG | k::SNIPER) { arm(Prone, ProneBolt) } else { match c.kind { k::OFFICER => IdleLead, _ if short => IdleShort, _ => Idle } };
+                let bolt = matches!(c.kind, k::RIFLE | k::SNIPER | k::GRENADIER | k::SAPPER) || (d.custom && d.w.first().is_some_and(|w| matches!(w.k, Wk::Rifle | Wk::Sniper)));
+                let short = matches!(c.kind, k::SMG | k::FLAMER | k::MEDIC | k::GRENADIER | k::OFFICER) || (d.custom && d.w.first().is_some_and(|w| matches!(w.k, Wk::Smg | Wk::Flame | Wk::Grenade)));
+                let gren = c.kind == k::GRENADIER || (d.custom && d.w.first().is_some_and(|w| w.k == Wk::Grenade));
+                // Réceptions d'événements ponctuels (coup reçu, pouvoir, transitions couché).
+                if let Some(ct) = self.pending_casts.remove(&c.id) { a.cast_tick = ct; }
+                if let Some((hs, ht)) = self.pending_hits.remove(&c.id) { if a.hit == 0 { a.hit = hs as u8; a.hit_tick = ht; } }
+                let cast_el = if a.cast_tick > 0 { (tick.wrapping_sub(a.cast_tick) as f32 + alpha - 1.0).max(0.0) / TPS as f32 } else { 1e9 };
+                if a.cast_tick > 0 && (mv || !cs.has(Set::Cast) || cast_el >= cs.get(Set::Cast)[0].0.dur()) { a.cast_tick = 0; }
+                let hit_set = Set::from_u8(a.hit).filter(|_| a.hit != 0);
+                let hit_el = if a.hit != 0 { (tick.wrapping_sub(a.hit_tick) as f32 + alpha - 1.0).max(0.0) / TPS as f32 } else { 1e9 };
+                if let Some(hs) = hit_set { if mv || !cs.has(hs) || hit_el >= cs.get(hs)[0].0.dur() { a.hit = 0; } }
+                let trans_set = Set::from_u8(a.trans).filter(|_| a.trans != 0);
+                if let Some(tr) = trans_set { a.trans_t += dt; if mv || !cs.has(tr) || a.trans_t >= cs.get(tr)[0].0.dur() { a.trans = 0; a.trans_t = 0.0; } }
+                let inp = UnitAnim { kind: c.kind, horse, sab, bolt, short, gren, mv, sp, rout: c.rout, engaged, firing, since, fire: c.fire, fk: c.fk, ord: c.ord, post: c.post, still: c.still, id_hash: hash(c.id), hp: c.hp, supp: c.supp, reload: c.reload, prev: a.clip, was_crawl: a.was_crawl, hit: Set::from_u8(a.hit).filter(|_| a.hit != 0), casting: a.cast_tick > 0, trans: Set::from_u8(a.trans).filter(|_| a.trans != 0) };
+                let clip = choose_set(&inp, &|s| cs.has(s));
+                if matches!(clip, Set::ProneIn | Set::ProneOut) && a.trans != clip as u8 { a.trans = clip as u8; a.trans_t = 0.0; }
+                if clip == Set::Crawl { a.was_crawl = true; } else if mv || c.supp <= CRAWL_OUT { a.was_crawl = false; }
+                a.was_mv = mv;
                 // chaque homme garde son allure et sa tenue au tir ; les coups et les gestes d'attente sont tirés à mesure
-                let l = c_of(ub, clip); let own = hash(c.id ^ 0x5A17); let pace = 0.85 + 0.3 * own; let fresh = clip != a.clip; let mut alt = if clip.rests() { if fresh { 0 } else { (a.alt as usize).min(l.len() - 1) } } else { pick(l, if clip.blow() { hash(c.id ^ c.fire.wrapping_mul(97)) } else { own }) };
+                let l = cs.get(clip); let own = hash(c.id ^ 0x5A17); let pace = 0.85 + 0.3 * own; let fresh = clip != a.clip;
+                let seed_blow = match clip { Set::Cast => a.cast_tick, Set::HitBullet | Set::HitBlade | Set::HitBlast => a.hit_tick, _ => c.fire };
+                let mut alt = if clip.rests() { if fresh { 0 } else { (a.alt as usize).min(l.len() - 1) } } else { pick(l, if clip.blow() { hash(c.id ^ seed_blow.wrapping_mul(97)) } else { own }) };
                 if mv { a.phase = (a.phase + sp * dt / l[alt].0.3).fract(); } else if clip.rests() || clip.works() { a.phase += dt * pace * l[alt].0.3 / l[alt].0.1; if a.phase >= 1.0 || a.turn == 0 { a.phase = a.phase.fract(); if clip.rests() { a.turn += 1; let h = hash(c.id.wrapping_mul(31).wrapping_add(a.turn)); alt = if c.post { 0 } else { pick(l, h) }; } } }
                 let off = if clip.rests() && !c.post { (hash(c.id ^ 0x3C5) - 0.5) * if horse { 0.6 } else { 1.0 } } else { 0.0 }; a.off += (off - a.off) * (dt * if off == 0.0 { 12.0 } else { 3.0 }).min(1.0);
                 if !clip.rests() { a.turn = a.turn.max(1); }
                 if fresh || alt != a.alt as usize { a.old = a.row; a.blend = 0.0; a.clip = clip; a.alt = alt as u8; }
                 // un homme qui vise sans avoir tiré respire à son propre rythme
-                row = if mv || clip.rests() || clip.works() { l[alt].0.cycle(a.phase) } else if c.fire == 0 { l[alt].0.since(100.0 + time + own * BREATH) } else { l[alt].0.since(since) }; a.row = if row.2 < 0.5 { row.0 } else { row.1 }; a.blend += dt / if clip.rests() { 0.35 } else { 0.16 }; if a.blend < 1.0 { row = (a.old, a.row, a.blend * a.blend * (3.0 - 2.0 * a.blend)); }
+                row = if clip.reloads() { l[alt].0.row(c.reload.clamp(0.0, 1.0) * (l[alt].0.1 - 1.0).max(0.0)) }
+                    else if clip == Set::Cast { l[alt].0.since(cast_el) }
+                    else if matches!(clip, Set::HitBullet | Set::HitBlade | Set::HitBlast) { l[alt].0.since(hit_el) }
+                    else if matches!(clip, Set::ProneIn | Set::ProneOut) { l[alt].0.since(a.trans_t) }
+                    else if mv || clip.rests() || clip.works() { l[alt].0.cycle(a.phase) }
+                    else if c.fire == 0 { l[alt].0.since(100.0 + time + own * BREATH) }
+                    else { l[alt].0.since(since) };
+                a.row = if row.2 < 0.5 { row.0 } else { row.1 }; a.blend += dt / if clip.rests() { 0.35 } else { 0.16 }; if a.blend < 1.0 { row = (a.old, a.row, a.blend * a.blend * (3.0 - 2.0 * a.blend)); }
             }
             if c.moving && !d.class.craft() { a.trail += sp * dt; if a.trail > 0.42 { a.trail = 0.0; self.trails.extend([match d.class { Class::Horse => 1.0, Class::Wheel => 2.0, Class::Track => 3.0, Class::Gun => 4.0, _ => 0.0 }, x, y, z, yaw]); } }
             let sm = (dt * 9.0).min(1.0); a.y += (y - a.y) * sm; for k in 0..2 { a.slope[k] += (c.slope[k] - a.slope[k]) * sm; }
@@ -483,9 +652,9 @@ impl Scene {
                 sc * if d.scale_xyz[2] > 0.1 { d.scale_xyz[2].clamp(0.7, 1.5) } else { 1.0 },
             ];
             let col = [k[0], k[1], k[2], d.wear.clamp(0.0, 0.65)]; let mut m = xf([x, gy, z], yaw + a.off, sxyz); let Some(b) = ub else { continue }; if !d.class.foot() { m = mul(m, mul(tilt(0.0, a.sus[0] - a.slope[0]), tilt(LIE, a.sus[1] - a.slope[1]))); }
-            if let Some(cb) = cb.filter(|_| team && !c.post) { let men = (c.hp * d.crew as f32).ceil() as usize; let dig = c.still < d.setup && d.setup > 0;
-                for (j, o) in posts(c.kind).iter().enumerate().take(men) { let q = mul(m, xf([o.0, 0.0, o.1], if c.moving { 0.0 } else { -o.0 * 0.5 }, [1.0; 3])); let h = hash(c.id * 5 + j as u32); let set = if c.moving { if d.class == Class::Gun { Set::Haul } else if sp < AMBLE { Set::Walk } else { Set::Run } } else if dig { Set::Dig } else { [Set::Gunner, Set::Loader, Set::Spotter][j] };
-                    let l = c_of(Some(cb), set); let k = l[if matches!(set, Set::Run | Set::Walk) { 0 } else { pick(l, h) }].0; let r = if c.moving { k.cycle((a.phase + j as f32 * 0.31).fract()) } else if j == 1 && !dig { k.since(if c.fire > 0 { since } else { 100.0 + time + h * BREATH }) } else { k.cycle((time * k.3 / k.1 * (0.85 + 0.3 * h) + h).fract()) };
+            if let Some(cb) = cb.filter(|_| team && !c.post) { let men = (c.hp * d.crew as f32).ceil() as usize; let dig = c.still < d.setup && d.setup > 0; let ccs = cs_of(Some(cb));
+                for (j, o) in posts(c.kind).iter().enumerate().take(men) { let q = mul(m, xf([o.0, 0.0, o.1], if c.moving { 0.0 } else { -o.0 * 0.5 }, [1.0; 3])); let h = hash(c.id * 5 + j as u32); let set = choose_crew(c.kind, d.class, c.moving, sp, dig, j, &|s| ccs.has(s));
+                    let l = ccs.get(set); let k = l[if matches!(set, Set::Run | Set::Walk) { 0 } else { pick(l, h) }].0; let r = if c.moving { k.cycle((a.phase + j as f32 * 0.31).fract()) } else if j == 1 && !dig { k.since(if c.fire > 0 { since } else { 100.0 + time + h * BREATH }) } else { k.cycle((time * k.3 / k.1 * (0.85 + 0.3 * h) + h).fract()) };
                     bs[cb as usize].put(&v, c.id ^ (j as u32 + 1) << 28, &mut a.at[j + 1], &q, &col, [r.0, r.1, r.2, 0.0]); } if c.moving && d.class.foot() { m = mul(m, xf([0.0, 0.62, 0.0], 0.0, [1.0; 3])); } }
             let tur = if c.kind == k::BRIDGER { if c.mines == 99 { 100.0 } else { 0.0 } } else if c.kind == k::FLAK { let t = c.tdir as f32 * ANG - yaw - a.tur; a.tur + t.sin().atan2(t.cos()) * (dt * 5.0).min(1.0) } else if d.turret { let t = aa(p.tdir, c.tdir) - yaw; t.sin().atan2(t.cos()) } else { 0.0 }; if firing && c.fk == 0 { let q = (1.0 - since / 0.45).max(0.0).powi(2); if d.class == Class::Track { m = mul(m, tilt(0.0, -q * 0.035)); } else if d.class == Class::Gun { m = mul(m, xf([0.0, 0.0, -q * 0.3], 0.0, [1.0; 3])); } }
             drawn += 1; a.tur = tur; bs[b as usize].put(&v, c.id, &mut a.at[0], &m, &col, [row.0, row.1, row.2, tur]); self.an[i] = a;
@@ -502,8 +671,8 @@ impl Scene {
 fn clips() {
     let t: HashMap<String, Table> = serde_json::from_str(include_str!("../../game/assets/models/anims.json")).unwrap(); let sizes = [("foot", 54), ("horse", 102)].map(|(n, w)| (&t[n], std::fs::metadata(format!("{}/../game/assets/models/{n}.bones", env!("CARGO_MANIFEST_DIR"))).unwrap().len() as f32 / (w * 16) as f32));
     for (t, rows) in &sizes { for (n, c) in &t.clips { assert!(c.0 + c.1 <= *rows && c.2 <= c.1 && c.3 > 0.0, "{n}"); for f in 0..200 { for r in [c.since(f as f32 * 0.07), c.cycle(f as f32 / 200.0)] { assert!(r.0 >= c.0 && r.0 < c.0 + c.1 && r.1 >= c.0 && r.1 < c.0 + c.1 && (0.0..=1.0).contains(&r.2), "{n} {r:?}"); } } } }
-    for n in SETS { let l = sizes.iter().find_map(|(t, _)| t.sets.get(n).map(|l| (t, l))); let (t, l) = l.expect(n); assert!(!l.is_empty() && l.iter().all(|c| t.clips.contains_key(c)), "{n}"); }
-    assert_eq!(SETS.len(), Set::Graze as usize + 1); assert_eq!(SETS[Set::SIdle as usize], "sidle"); assert_eq!(SETS[Set::CDeath as usize], "cdeath");
+    for n in &SETS[..OLD_SETS] { let l = sizes.iter().find_map(|(t, _)| t.sets.get(*n).map(|l| (t, l))); let (t, l) = l.expect(n); assert!(!l.is_empty() && l.iter().all(|c| t.clips.contains_key(c)), "{n}"); }
+    assert_eq!(SETS.len(), 64); assert_eq!(SETS.len(), Set::CDeathRun as usize + 1); assert_eq!(SETS[Set::SIdle as usize], "sidle"); assert_eq!(SETS[Set::CDeath as usize], "cdeath");
 }
 #[test]
 fn clips_par_modele() {
@@ -516,8 +685,8 @@ fn clips_par_modele() {
     assert!(Arc::ptr_eq(&foot_cs, &foot_cs2));
     let horse_cs = s.clip_set_for("cav_rifle_b");
     assert!(!Arc::ptr_eq(&foot_cs, &horse_cs));
-    for (i, &n) in SETS.iter().enumerate() {
-        let set = unsafe { std::mem::transmute::<u8, Set>(i as u8) };
+    for (i, &n) in SETS[..OLD_SETS].iter().enumerate() {
+        let set = Set::from_u8(i as u8).unwrap();
         if let Some(names) = t["foot"].sets.get(n) {
             let expected: Vec<Clip> = names.iter().map(|c| t["foot"].clips[c]).collect();
             let got: Vec<Clip> = foot_cs.get(set).iter().map(|x| x.0).collect();
@@ -548,4 +717,80 @@ fn clips_par_modele() {
     // `pick` tient compte des poids (poids 5 pour run.a sur total 11 -> h=0.4 reste sur 0).
     assert_eq!(pick(rb.get(Set::Run), 0.4), 0);
     assert_eq!(pick(rb.get(Set::Run), 0.99), 6);
+}
+#[test]
+fn etats_29_cascade() {
+    use Set::*;
+    let all = |_: Set| true;
+    let none = |_: Set| false;
+    let base = UnitAnim { kind: k::RIFLE, bolt: true, hp: 1.0, reload: -1.0, ..Default::default() };
+    // Crawl & walk_hurt + priorité blessé rampant + repli sans états nouveaux
+    let crawl_hurt = UnitAnim { mv: true, sp: 1.2, hp: 0.2, supp: 75.0, ..base };
+    assert_eq!(choose_set(&crawl_hurt, &all), Crawl);
+    assert_eq!(choose_set(&crawl_hurt, &|s| s == WalkHurt), WalkHurt);
+    assert_eq!(choose_set(&crawl_hurt, &none), Walk);
+    // Hystérésis crawl (reste entre 55 et 70) et arrêt post-crawl -> proneb
+    assert_eq!(choose_set(&UnitAnim { mv: true, sp: 1.5, supp: 60.0, prev: Crawl, ..base }, &all), Crawl);
+    assert_eq!(choose_set(&UnitAnim { mv: false, supp: 60.0, was_crawl: true, prev: Crawl, ..base }, &all), ProneBolt);
+    // Walk_hurt uniquement sous AMBLE (1.9 m/s)
+    assert_eq!(choose_set(&UnitAnim { mv: true, sp: 2.5, hp: 0.2, ..base }, &all), Run);
+    assert_eq!(choose_set(&UnitAnim { mv: true, sp: 1.5, hp: 0.2, engaged: true, ..base }, &all), WalkHurt);
+    // Cower en déroute à l'arrêt
+    assert_eq!(choose_set(&UnitAnim { rout: true, ..base }, &all), Cower);
+    assert_eq!(choose_set(&UnitAnim { rout: true, ..base }, &none), Idle);
+    // Touché pendant un tir : le tir (< 0.45 s) l'emporte ; hors tir et debout -> hit_* ; couché -> ignoré
+    assert_eq!(choose_set(&UnitAnim { firing: true, engaged: true, hit: Some(HitBullet), ..base }, &all), AimBolt);
+    assert_eq!(choose_set(&UnitAnim { hit: Some(HitBullet), prev: Idle, ..base }, &all), HitBullet);
+    assert_eq!(choose_set(&UnitAnim { hit: Some(HitBlade), prev: Idle, ..base }, &all), HitBlade);
+    assert_eq!(choose_set(&UnitAnim { hit: Some(HitBlast), prev: Idle, ..base }, &all), HitBlast);
+    assert_eq!(choose_set(&UnitAnim { kind: k::SNIPER, hit: Some(HitBullet), prev: ProneBolt, still: 20, engaged: true, ..base }, &all), ProneBolt);
+    // Cast avant tir
+    assert_eq!(choose_set(&UnitAnim { casting: true, firing: true, ..base }, &all), Cast);
+    assert_eq!(choose_set(&UnitAnim { casting: true, firing: true, ..base }, &none), AimBolt);
+    // Window > Prone > FireHurt > Kneel > Aim
+    assert_eq!(choose_set(&UnitAnim { engaged: true, post: true, hp: 0.2, ..base }, &all), Window);
+    assert_eq!(choose_set(&UnitAnim { engaged: true, post: true, hp: 0.2, ..base }, &none), AimBolt);
+    assert_eq!(choose_set(&UnitAnim { engaged: true, hp: 0.2, still: 50, id_hash: 0.8, ..base }, &all), FireHurt);
+    assert_eq!(choose_set(&UnitAnim { engaged: true, hp: 0.2, still: 50, id_hash: 0.8, ..base }, &none), KneelBolt);
+    // Rechargement debout / genou / couché + repli sur visée
+    let lmg = UnitAnim { kind: k::LMG, bolt: false, hp: 1.0, reload: 0.4, ..Default::default() };
+    assert_eq!(choose_set(&UnitAnim { still: 20, ..lmg }, &all), ReloadProne);
+    assert_eq!(choose_set(&UnitAnim { still: 20, ..lmg }, &none), Prone);
+    let smg = UnitAnim { kind: k::SMG, short: true, hp: 1.0, reload: 0.4, ..Default::default() };
+    assert_eq!(choose_set(&UnitAnim { still: 40, id_hash: 0.8, ..smg }, &all), ReloadKneel);
+    assert_eq!(choose_set(&UnitAnim { still: 5, ..smg }, &all), Reload);
+    assert_eq!(choose_set(&UnitAnim { still: 5, ..smg }, &none), Aim);
+    // Transitions prone_in / prone_out
+    assert_eq!(choose_set(&UnitAnim { kind: k::SNIPER, bolt: true, engaged: true, still: 20, prev: Idle, hp: 1.0, reload: -1.0, ..Default::default() }, &all), ProneIn);
+    assert_eq!(choose_set(&UnitAnim { kind: k::SNIPER, bolt: true, engaged: false, still: 5, prev: ProneBolt, hp: 1.0, reload: -1.0, ..Default::default() }, &all), ProneOut);
+    // Travaux : mine, plant, build + replis
+    assert_eq!(choose_set(&UnitAnim { kind: k::SAPPER, ord: Ok_::Mine, ..base }, &all), Mine);
+    assert_eq!(choose_set(&UnitAnim { kind: k::SAPPER, ord: Ok_::Mine, ..base }, &none), Dig);
+    assert_eq!(choose_set(&UnitAnim { kind: k::SAPPER, ord: Ok_::Charge, ..base }, &all), Plant);
+    assert_eq!(choose_set(&UnitAnim { kind: k::SAPPER, ord: Ok_::Charge, ..base }, &none), Dig);
+    assert_eq!(choose_set(&UnitAnim { kind: k::SAPPER, ord: Ok_::Bridge, ..base }, &all), Build);
+    assert_eq!(choose_set(&UnitAnim { kind: k::SAPPER, ord: Ok_::Bridge, ..base }, &none), Idle);
+    // Morts : priorité blast > burn > prone > run > back/front ; étage garde chute
+    assert_eq!(choose_death(false, false, true, true, true, true, true, &all), DeathBlast);
+    assert_eq!(choose_death(false, false, false, true, true, true, true, &all), DeathBurn);
+    assert_eq!(choose_death(false, false, false, false, true, true, true, &all), DeathProne);
+    assert_eq!(choose_death(false, false, false, false, false, true, true, &all), DeathRun);
+    assert_eq!(choose_death(false, true, true, true, true, true, true, &all), DeathB);
+    assert_eq!(choose_death(false, false, true, true, true, true, false, &none), DeathF);
+    // Servants : setup, mg_*, mortar_*
+    assert_eq!(choose_crew(k::HMG, Class::Foot, false, 0.0, true, 0, &all), Setup);
+    assert_eq!(choose_crew(k::HMG, Class::Foot, false, 0.0, true, 0, &none), Dig);
+    assert_eq!(choose_crew(k::HMG, Class::Foot, false, 0.0, false, 0, &all), MgGunner);
+    assert_eq!(choose_crew(k::HMG, Class::Foot, false, 0.0, false, 1, &all), MgLoader);
+    assert_eq!(choose_crew(k::MORTAR, Class::Foot, false, 0.0, false, 0, &all), MortarGunner);
+    assert_eq!(choose_crew(k::MORTAR, Class::Foot, false, 0.0, false, 1, &all), MortarLoader);
+    assert_eq!(choose_crew(k::MORTAR, Class::Foot, false, 0.0, false, 0, &none), Gunner);
+    // Cavalerie : cflee, cwalk, cdeath_run
+    let cav = UnitAnim { kind: k::CAV_RIFLE, horse: true, hp: 1.0, reload: -1.0, ..Default::default() };
+    assert_eq!(choose_set(&UnitAnim { mv: true, sp: 6.0, rout: true, ..cav }, &all), CFlee);
+    assert_eq!(choose_set(&UnitAnim { mv: true, sp: 6.0, rout: true, ..cav }, &none), CGallopR);
+    assert_eq!(choose_set(&UnitAnim { mv: true, sp: 1.5, ..cav }, &all), CWalk);
+    assert_eq!(choose_set(&UnitAnim { mv: true, sp: 1.5, ..cav }, &none), CGallopR);
+    assert_eq!(choose_death(true, false, false, false, false, true, true, &all), CDeathRun);
+    assert_eq!(choose_death(true, false, false, false, false, true, true, &none), CDeath);
 }
