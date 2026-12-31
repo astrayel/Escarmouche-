@@ -308,7 +308,7 @@ func maj() -> void:
 		var g := range_.search(txt) if cut[0] and f in web else null; if g: log_[-1] += "[%s]" % g.get_string().trim_prefix("bytes="); return ["206 Partial Content", web[f].to_utf8_buffer().slice(int(g.get_string(1)), int(g.get_string(2)) + 1)]
 		return ["200 OK", web[f].to_utf8_buffer()] if f in web else ["404 Not Found", PackedByteArray()])
 	DirAccess.make_dir_recursive_absolute(d); var v1 := {"jeu.exe": "moteur", "jeu.pck": "ancien commun"}; var v2 := {"jeu.exe": "moteur", "jeu.pck": "nouveau commun", "plus.dll": "ajout"}; for f in v1: put.call(f, v1[f])
-	put.call("maj.json", list.call(1, v1)); main.menu(); ok(await until(func(): return main.screen.page != null), "menu affiché"); var m: Maj = main.maj; main.add_child(m); m.dir = d; var runs := [0]; m.restart = func(): runs[0] += 1
+	put.call("maj.json", list.call(1, v1)); main.menu(); ok(await until(func(): return main.screen.page != null), "menu affiché"); var m: Maj = main.maj; main.add_child(m); m.dir = d; ok(" · 1970-01-01" in m.label() or " · 1969-12-31" in m.label(), "build affiché : " + m.label()); var runs := [0]; m.restart = func(): runs[0] += 1
 	var cfg := func(u: String, auto := false) -> void: put.call("maj.cfg", "[maj]\nurl=\"%s\"\nauto=%s\n" % [u, auto]); await m.check()
 	await cfg.call(""); ok(not m.btn.visible and log_.is_empty(), "adresse vide : rien")
 	for u in ["ftp://exemple.fr/", "exemple.fr", "file:///jeu"]: await cfg.call(u); ok(m.note == "MAJ_URL" and log_.is_empty(), "adresse refusée : " + u)

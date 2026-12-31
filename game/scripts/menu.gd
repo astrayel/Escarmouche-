@@ -37,7 +37,7 @@ func home() -> void:
 	core.quit(); var v := _page("GAME_TITLE", 330, true); v.add_child(App.text("SUBTITLE", 14, App.DIM))
 	if msg: var l := App.text(msg, 15, Color("ff8a5a")); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(l); msg = ""
 	for b in [["TUTORIAL", drills], ["SKIRMISH", _skirmish], ["LAN", _lan], ["LOAD", _saves], ["REPLAYS", _replays], ["EDITOR", _editor], ["UNIT_CREATOR", _sub.bind(UnitEditor)], ["OPTIONS", _sub.bind(Options)], ["HELP", _sub.bind(Help)], ["QUIT", func(): get_tree().quit()]]: v.add_child(App.button(b[0], b[1]))
-	v.add_child(main.maj.button()); v.add_child(App.text("v" + ProjectSettings.get_setting("application/config/version"), 12, App.DIM))
+	v.add_child(main.maj.button()); v.add_child(App.text(main.maj.label(), 12, App.DIM))
 ## Entraînement : bataille guidée, puis une leçon par unité.
 func drills() -> void:
 	var v := _page("TUTORIAL", 890); v.add_child(App.button("TUTO_BASE", main.tutorial)); v.add_child(App.text("TUTO_UNITS", 15, App.DIM)); var all := HFlowContainer.new(); all.add_theme_constant_override("h_separation", 24); all.add_theme_constant_override("v_separation", 12); v.add_child(all)
