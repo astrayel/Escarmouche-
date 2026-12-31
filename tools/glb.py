@@ -373,8 +373,20 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
         f0, n, loop = int(f0), int(n), int(loop)
         cyc = loop == n
         fps = clip_rate(cname)
-        nk = n + (1 if cyc else 0)
-        ts = (np.arange(nk, dtype=np.float64) / fps).astype("<f4")
+        duration = meta.get("durees", {}).get(cname)
+        props = meta.get("extras", {}).get(cname, {})
+        end_pose = 0
+        if duration and 0 < loop < n:
+            head = n - loop
+            breath = float(props.get("respiration", head / fps))
+            ts = np.r_[np.linspace(0.0, breath, head, endpoint=False),
+                       np.linspace(breath, duration, loop + 1)].astype("<f4")
+            end_pose = head
+        elif duration:
+            ts = np.linspace(0.0, duration, n + int(cyc), dtype="<f4")
+        else:
+            ts = (np.arange(n + int(cyc), dtype=np.float64) / fps).astype("<f4")
+        nk = len(ts)
         t_acc = add_acc(ts, "SCALAR", with_minmax=True)
 
         # Poses monde de chaque image et os
