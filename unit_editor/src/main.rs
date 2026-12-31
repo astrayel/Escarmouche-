@@ -22,6 +22,17 @@ const EFFECTS: &[&str] = &[
     "blast", "chain", "frost", "heal", "shield", "haste", "stealth",
     "blink", "fear", "drain", "smoke", "transmute", "quake", "barricade",
 ];
+const ANIM_STATES: &[&str] = &[
+    "idle", "idle_short", "idle_lead", "run", "run_fight", "walk", "flee", "haul",
+    "aim", "aimb", "kneel", "kneelb", "prone", "proneb", "throw", "dig", "mend",
+    "gunner", "loader", "spotter", "deathb", "deathf", "sidle", "srun", "sstrike",
+    "cidle_s", "cgallop_s", "cstrike", "cgstrike", "cidle_r", "cgallop_r", "caim",
+    "cgaim", "cdeath", "graze", "crawl", "walk_hurt", "cower", "hit_bullet",
+    "hit_blade", "hit_blast", "fire_hurt", "window", "reload", "reload_kneel",
+    "reload_prone", "prone_in", "prone_out", "mine", "plant", "build", "cast",
+    "death_blast", "death_burn", "death_prone", "death_run", "setup", "mg_gunner",
+    "mg_loader", "mortar_gunner", "mortar_loader", "cwalk", "cflee", "cdeath_run",
+];
 
 fn costumes_json() -> Value {
     json!([
@@ -40,6 +51,20 @@ fn costumes_json() -> Value {
     ])
 }
 
+fn glb_contract_json() -> Value {
+    json!({
+        "doc": "docs/contrat-glb.md",
+        "custom_mesh_field": "appearance.custom_mesh",
+        "custom_texture_field": "appearance.custom_texture",
+        "naming": "état.variante (minuscules sans accent ; les variantes du modèle remplacent celles du jeu pour cet état)",
+        "interpolation": ["LINEAR", "STEP"],
+        "refused": ["CUBICSPLINE", "valeurs non finies", "> 16384 images", "> 255 variantes par état"],
+        "extras": {"metres": "mètres/cycle (allure)", "respiration": "seconde de début de boucle finale (visée)", "ips": "5..30 (défaut 20)", "poids": "fréquence relative (défaut 1)"},
+        "skeletons": {"foot": 18, "horse": 34},
+        "states": ANIM_STATES,
+    })
+}
+
 fn is_valid_id(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 48
@@ -50,6 +75,13 @@ fn is_valid_id(s: &str) -> bool {
 fn is_valid_hex_color(s: &str) -> bool {
     let hex = s.strip_prefix('#').unwrap_or(s);
     hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_safe_asset_file(s: &str, exts: &[&str]) -> bool {
+    if s.is_empty() { return true; }
+    if s.contains('/') || s.contains('\\') || s.contains("..") { return false; }
+    let low = s.to_ascii_lowercase();
+    exts.iter().any(|e| low.ends_with(e) && low.len() > e.len())
 }
 
 fn builtin_powers_json() -> Vec<Value> {
@@ -159,6 +191,14 @@ impl UnitStore {
             if !tint.is_empty() && !is_valid_hex_color(tint) {
                 errs.push("appearance.tint doit être un code hexadécimal #RRGGBB ou vide".into());
             }
+            let cm = ap.get("custom_mesh").and_then(|v| v.as_str()).unwrap_or("");
+            if !is_safe_asset_file(cm, &[".glb", ".gltf"]) {
+                errs.push("appearance.custom_mesh doit être un nom de fichier .glb ou .gltf sans chemin".into());
+            }
+            let ct = ap.get("custom_texture").and_then(|v| v.as_str()).unwrap_or("");
+            if !is_safe_asset_file(ct, &[".png", ".jpg", ".jpeg", ".webp"]) {
+                errs.push("appearance.custom_texture doit être un nom de fichier image (.png/.jpg/.webp) sans chemin".into());
+            }
         }
         let at = u.get("at").and_then(|v| v.as_str()).unwrap_or("barracks");
         if !BUILDINGS.contains(&at) { errs.push(format!("at doit être parmi {:?}", BUILDINGS)); }
@@ -248,6 +288,8 @@ impl UnitStore {
                 "costume": gs(ap, "costume", "rifle"), "helmet": gs(ap, "helmet", "adrian"),
                 "tint": gs(ap, "tint", ""), "tint_strength": tint_strength, "wear": wear,
                 "scale": scale, "scale_xyz": sxyz,
+                "custom_mesh": gs(ap, "custom_mesh", ""),
+                "custom_texture": gs(ap, "custom_texture", ""),
                 "vfx": {
                     "muzzle_color": gs(vfx, "muzzle_color", "#ffd27a"),
                     "aura_color": gs(vfx, "aura_color", "#e0a94a"),
@@ -298,6 +340,23 @@ impl UnitStore {
         fs::remove_file(self.dir.join(format!("{uid}.json"))).is_ok()
     }
 
+    fn copy_unit_assets(&self, json_path: &Path, dest: &Path, copied: &mut Vec<String>) -> Result<(), String> {
+        let Ok(raw) = fs::read_to_string(json_path) else { return Ok(()); };
+        let Ok(val) = serde_json::from_str::<Value>(&raw) else { return Ok(()); };
+        let Some(ap) = val.get("appearance").and_then(|v| v.as_object()) else { return Ok(()); };
+        for (k, exts) in [("custom_mesh", &[".glb", ".gltf"][..]), ("custom_texture", &[".png", ".jpg", ".jpeg", ".webp"][..])] {
+            let fname = ap.get(k).and_then(|v| v.as_str()).unwrap_or("");
+            if !fname.is_empty() && is_safe_asset_file(fname, exts) {
+                let src = self.dir.join(fname);
+                if src.is_file() && !copied.iter().any(|c| c == fname) {
+                    fs::copy(&src, dest.join(fname)).map_err(|e| e.to_string())?;
+                    copied.push(fname.to_string());
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn export_to(&self, dest: &Path, uid: Option<&str>) -> Result<Vec<String>, String> {
         fs::create_dir_all(dest).map_err(|e| e.to_string())?;
         let mut copied = Vec::new();
@@ -307,6 +366,7 @@ impl UnitStore {
             if !src.exists() { return Err(format!("Unité introuvable : {id}")); }
             fs::copy(&src, dest.join(format!("{id}.json"))).map_err(|e| e.to_string())?;
             copied.push(format!("{id}.json"));
+            self.copy_unit_assets(&src, dest, &mut copied)?;
         } else {
             for e in fs::read_dir(&self.dir).map_err(|e| e.to_string())?.flatten() {
                 let p = e.path();
@@ -314,6 +374,7 @@ impl UnitStore {
                 if name.ends_with(".json") && !name.starts_with('_') {
                     fs::copy(&p, dest.join(&name)).map_err(|e| e.to_string())?;
                     copied.push(name);
+                    self.copy_unit_assets(&p, dest, &mut copied)?;
                 }
             }
         }
@@ -325,7 +386,7 @@ impl UnitStore {
 
 fn mcp_tools() -> Value {
     json!([
-        {"name": "get_format_spec", "description": "Retourne la spécification complète du format escarmouche-unit-v1 (costumes 3D, casques, bâtiments, catalogue d'armes).", "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "get_format_spec", "description": "Retourne la spécification complète du format escarmouche-unit-v1 (costumes 3D, casques, bâtiments, catalogue d'armes, contrat .glb et 64 états d'animation).", "inputSchema": {"type": "object", "properties": {}}},
         {"name": "list_units", "description": "Liste toutes les unités personnalisées présentes dans le dossier de travail.", "inputSchema": {"type": "object", "properties": {}}},
         {"name": "get_unit", "description": "Lit une unité personnalisée par son id.", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
         {"name": "validate_unit", "description": "Valide un objet JSON au format escarmouche-unit-v1.", "inputSchema": {"type": "object", "properties": {"unit": {"type": "object"}}, "required": ["unit"]}},
@@ -335,7 +396,7 @@ fn mcp_tools() -> Value {
         {"name": "unlock_magic", "description": "Déverrouille l'accès aux 54 pouvoirs magiques et à la création de nouveaux pouvoirs via le code secret partagé avec le jeu.", "inputSchema": {"type": "object", "properties": {"secret_code": {"type": "string"}}, "required": ["secret_code"]}},
         {"name": "list_magic_powers", "description": "Liste tous les pouvoirs magiques disponibles (nécessite unlock_magic ou secret_code).", "inputSchema": {"type": "object", "properties": {"school": {"type": "string"}, "secret_code": {"type": "string"}}}},
         {"name": "create_magic_power", "description": "Crée ou modifie un pouvoir magique personnalisé (nécessite unlock_magic ou secret_code).", "inputSchema": {"type": "object", "properties": {"power": {"type": "object"}, "secret_code": {"type": "string"}}, "required": ["power"]}},
-        {"name": "export_to_game", "description": "Copie une ou toutes les unités créées dans le sous-répertoire units/ du jeu.", "inputSchema": {"type": "object", "properties": {"game_units_dir": {"type": "string"}, "id": {"type": "string"}}, "required": ["game_units_dir"]}}
+        {"name": "export_to_game", "description": "Copie une ou toutes les unités créées (et leurs fichiers custom_mesh/custom_texture associés) dans le sous-répertoire units/ du jeu.", "inputSchema": {"type": "object", "properties": {"game_units_dir": {"type": "string"}, "id": {"type": "string"}}, "required": ["game_units_dir"]}}
     ])
 }
 
@@ -352,6 +413,7 @@ fn mcp_call(store: &mut UnitStore, name: &str, args: &Value) -> Result<Value, St
         "get_format_spec" => Ok(json!({
             "format": FORMAT_VERSION, "costumes": costumes_json(),
             "helmets": HELMETS, "buildings": BUILDINGS, "weapons": weapon_presets(),
+            "glb_contract": glb_contract_json(),
             "magic_unlocked": store.magic_unlocked,
         })),
         "list_units" => Ok(Value::Array(store.list_units())),
@@ -572,19 +634,28 @@ mod tests {
         let cp = json!({"id": "solar_lance", "fr": "Lance solaire", "en": "Solar Lance", "school": "light", "effect": "blast", "cooldown": 160, "range": 5500, "radius": 500, "power": 240, "color": "#ffd56b"});
         assert_eq!(mcp_call(&mut store, "create_magic_power", &json!({"power": cp})).unwrap()["id"], "solar_lance");
 
+        let spec = mcp_call(&mut store, "get_format_spec", &json!({})).unwrap();
+        assert_eq!(spec["glb_contract"]["states"].as_array().unwrap().len(), 64);
+
+        let bad = json!({"id": "bad_mesh", "weapon1": "rifle_std", "appearance": {"costume": "rifle", "custom_mesh": "../evil.glb"}});
+        assert_eq!(mcp_call(&mut store, "validate_unit", &json!({"unit": bad})).unwrap()["valid"], false);
+
+        fs::write(dir.join("garde_solaire.glb"), b"glTF").unwrap();
         let u = json!({
             "id": "garde_solaire", "name": {"fr": "Garde Solaire", "en": "Solar Guard"},
             "weapon1": {"preset": "sniper_rifle", "dmg": 320}, "weapon2": "revolver",
-            "appearance": {"costume": "officer", "helmet": "adrian", "tint": "#e8c454", "tint_strength": 0.8, "wear": 0.15, "scale": 1.05, "scale_xyz": [1.1, 1.05, 1.0]},
+            "appearance": {"costume": "officer", "helmet": "adrian", "tint": "#e8c454", "tint_strength": 0.8, "wear": 0.15, "scale": 1.05, "scale_xyz": [1.1, 1.05, 1.0], "custom_mesh": "garde_solaire.glb"},
             "stats": {"hp": 250, "armor": 10, "speed": 330, "sight": 65},
             "magic": {"id": "solar_lance"}
         });
         let saved = mcp_call(&mut store, "create_unit", &json!({"unit": u})).unwrap();
         assert_eq!(saved["id"], "garde_solaire");
+        assert_eq!(saved["appearance"]["custom_mesh"], "garde_solaire.glb");
         assert_eq!(saved["magic"]["effect"], "blast");
         assert_eq!(mcp_call(&mut store, "validate_unit", &json!({"unit": saved})).unwrap()["valid"], true);
-        assert_eq!(mcp_call(&mut store, "export_to_game", &json!({"game_units_dir": exp.to_string_lossy(), "id": "garde_solaire"})).unwrap()["count"], 1);
+        assert_eq!(mcp_call(&mut store, "export_to_game", &json!({"game_units_dir": exp.to_string_lossy(), "id": "garde_solaire"})).unwrap()["count"], 2);
         assert!(exp.join("garde_solaire.json").exists());
+        assert!(exp.join("garde_solaire.glb").exists());
 
         let _ = fs::remove_dir_all(&dir);
     }

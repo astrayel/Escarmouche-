@@ -40,6 +40,16 @@
           "minItems": 3,
           "maxItems": 3
         },
+        "custom_mesh": {
+          "type": "string",
+          "pattern": "^([^/\\\\]+\\.(glb|gltf))?$",
+          "description": "Fichier .glb/.gltf placé dans units/ (contrat d'animation : docs/contrat-glb.md)"
+        },
+        "custom_texture": {
+          "type": "string",
+          "pattern": "^([^/\\\\]+\\.(png|jpg|jpeg|webp))?$",
+          "description": "Texture d'albédo personnalisée placée dans units/"
+        },
         "vfx": {
           "type": "object",
           "properties": {

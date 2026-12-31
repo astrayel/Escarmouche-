@@ -1,6 +1,6 @@
 # Format ouvert d'unités Escarmouche (`escarmouche-unit-v1`)
 
-Les unités personnalisées sont stockées dans le sous-répertoire **`units/`** du jeu (un fichier `<id>.json` par unité). Elles peuvent être créées depuis **l'Atelier d'unités intégré au jeu**, depuis **l'éditeur externe** (`tools/unit_editor/unit_editor.py`), ou directement par une **IA** (en écrivant du JSON conforme à `docs/unit.schema.json` ou via le **serveur MCP** intégré).
+Les unités personnalisées sont stockées dans le sous-répertoire **`units/`** du jeu (un fichier `<id>.json` par unité, accompagné au besoin de son `.glb`/`.gltf` et de sa texture). Elles peuvent être créées depuis **le Studio d'Unités 3D** (intégré au jeu ou lancé par `EscarmoucheUnitEditor.exe`), ou directement par une **IA** (en écrivant du JSON conforme à `docs/unit.schema.json` ou via le **serveur MCP** intégré à `EscarmoucheUnitEditor.exe --mcp`).
 
 ---
 
@@ -23,7 +23,17 @@ Les unités personnalisées sont stockées dans le sous-répertoire **`units/`**
     "costume": "grenadier",
     "helmet": "adrian",
     "tint": "#3b5e4c",
-    "scale": 1.0
+    "tint_strength": 0.65,
+    "wear": 0.0,
+    "scale": 1.0,
+    "scale_xyz": [1.0, 1.0, 1.0],
+    "custom_mesh": "",
+    "custom_texture": "",
+    "vfx": {
+      "muzzle_color": "#ffd27a",
+      "aura_color": "#e0a94a",
+      "magic_color": "#a78bfa"
+    }
   },
   "stats": {
     "hp": 240,
@@ -33,7 +43,9 @@ Les unités personnalisées sont stockées dans le sous-répertoire **`units/`**
     "aura": 0,
     "heal": 0,
     "mines": 0,
-    "smoke": 1
+    "smoke": 1,
+    "aa": 0,
+    "aa_range": 0
   },
   "weapon1": "carbine",
   "weapon2": "frag_grenade",
@@ -55,10 +67,16 @@ Les unités personnalisées sont stockées dans le sous-répertoire **`units/`**
 | `squad` | `int` (1–12) | non (`6`) | Nombre d'hommes par escouade. |
 | `cost` | `[int, int]` | non (`[100, 0]`) | `[vivres, carburant]`. |
 | `time` | `int` (40–1200) | non (`180`) | Durée de formation en tics (`20` tics = `1` seconde). |
-| `appearance.costume` | `string` | non (`"rifle"`) | Modèle 3D : `rifle`, `sabre`, `smg`, `lmg`, `sniper`, `grenadier`, `sapper`, `flamer`, `officer`, `medic`, `cav_sabre`, `cav_rifle`. |
-| `appearance.helmet` | `string` | non (`"adrian"`) | `adrian` (casque bleu) ou `stahlhelm` (casque rouge). |
+| `appearance.costume` | `string` | non (`"rifle"`) | Modèle 3D de base : `rifle`, `sabre`, `smg`, `lmg`, `sniper`, `grenadier`, `sapper`, `flamer`, `officer`, `medic`, `cav_sabre`, `cav_rifle`. |
+| `appearance.helmet` | `string` | non (`"adrian"`) | `adrian` (camp bleu `_b`) ou `stahlhelm` (camp rouge `_r`). |
 | `appearance.tint` | `string` | non (`""`) | Teinte hexadécimale `#RRGGBB` mélangée à la couleur du camp, ou `""`. |
-| `appearance.scale` | `float` (0.75–1.4) | non (`1.0`) | Échelle visuelle du modèle. |
+| `appearance.tint_strength` | `float` (0.05–1.0) | non (`0.65`) | Intensité du mélange de `tint` sur la couleur du camp. |
+| `appearance.wear` | `float` (0.0–0.65) | non (`0.0`) | Usure visuelle appliquée à la texture. |
+| `appearance.scale` | `float` (0.75–1.45) | non (`1.0`) | Échelle visuelle globale du modèle. |
+| `appearance.scale_xyz` | `[float, float, float]` (0.7–1.5) | non (`[1, 1, 1]`) | Échelle par axe `[X, Y, Z]`. |
+| `appearance.custom_mesh` | `string` | non (`""`) | Nom d'un fichier `.glb` ou `.gltf` placé dans `units/` (voir section 5). Sans lui, l'unité suit le modèle et les animations de `costume` + `helmet`. |
+| `appearance.custom_texture` | `string` | non (`""`) | Nom d'une texture d'albédo (`.png`, `.jpg`, `.webp`) placée dans `units/`. |
+| `appearance.vfx` | `object` | non | Couleurs `#RRGGBB` (`muzzle_color`, `aura_color`, `magic_color`) et `trail` (`none`, `dust`, `sparks`, `embers`, `frost`, `shadow`). |
 | `stats.hp` | `int` (40–5000) | non (`220`) | Points de vie par soldat (référence : fusilier = 220). |
 | `stats.armor` | `int` (0–120) | non (`0`) | Blindage (réduit les dégâts si supérieur à la perforation). |
 | `stats.speed` | `int` (100–1200) | non (`290`) | Vitesse en cm/s (`290` = 2,9 m/s ; cavalerie ≈ 800). |
@@ -67,6 +85,8 @@ Les unités personnalisées sont stockées dans le sous-répertoire **`units/`**
 | `stats.heal` | `int` (0–30) | non (`0`) | Vitesse de soin / réparation (`7` pour médecin). |
 | `stats.mines` | `int` (0–12) | non (`0`) | Nombre de mines / charges transportées. |
 | `stats.smoke` | `int` (0–6) | non (`0`) | Nombre de grenades fumigènes. |
+| `stats.aa` | `int` (0–60) | non (`0`) | Dégâts antiaériens. |
+| `stats.aa_range` | `int` (0–12000) | non (`0`) | Portée antiaérienne en cm. |
 | `weapon1` | `string` ou `object` | **oui** | Identifiant d'arme ci-dessous (les dégâts sont définis par l'arme). |
 | `weapon2` | `string` ou `null` | non (`null`) | Seconde arme optionnelle. |
 | `magic` | `object` ou `null` | non (`null`) | `{ "id": "<pouvoir>", "cooldown": 220, "power": 190 }` (débloqué par code secret). |
@@ -98,7 +118,7 @@ Les unités personnalisées sont stockées dans le sous-répertoire **`units/`**
 
 ## 4. Pouvoirs magiques (54 pouvoirs, 6 écoles)
 
-Débloqués dans l'éditeur en jeu et dans l'éditeur externe / MCP avec le code secret **`ARCANA1914`** :
+Débloqués dans le Studio et dans le serveur MCP avec le code secret **`ARCANA1914`** :
 - **Feu (`fire`)** : `fireball`, `meteor_rain`, `flame_nova`, `fire_wall`, `dragon_breath`, `phoenix_ash`, `ember_volley`, `magma_surge`, `solar_flare`
 - **Glace (`ice`)** : `frost_bolt`, `blizzard`, `ice_wall`, `glacial_armor`, `cryo_nova`, `tidal_wave`, `arctic_mist`, `hailstorm`, `deep_freeze`
 - **Foudre (`storm`)** : `chain_lightning`, `thunderstorm`, `tailwind`, `gale_push`, `blink_step`, `emp_pulse`, `sky_lance`, `cyclone`, `static_cloak`
@@ -108,12 +128,24 @@ Débloqués dans l'éditeur en jeu et dans l'éditeur externe / MCP avec le code
 
 ---
 
-## 5. Studio d'Unités 3D natif (`EscarmoucheUnitEditor.exe`) et Serveur MCP
+## 5. Modèle 3D personnalisé (`.glb`) et animations
 
-L'éditeur externe est une **application Windows 3D native** (aucun Python, aucune application web) utilisant directement la charte graphique, les modèles 3D `.msh`, les animations `.bones` et les shaders du jeu. Il est produit à côté de `Escarmouche.exe` par `tools/build.ps1`.
+Une unité peut embarquer son propre modèle `.glb` / `.gltf` via `appearance.custom_mesh` (fichier placé dans `units/` à côté du `.json`). Il suit le contrat complet défini dans [docs/contrat-glb.md](contrat-glb.md) :
 
-### Application Windows 3D native
-Double-cliquez sur `EscarmoucheUnitEditor.exe` pour ouvrir directement la fenêtre Windows **Escarmouche — Studio d'Unités 3D** (caméra orbitale 360°, vue soldat ou escouade en formation, éclairages, animations, portées 3D, VFX tir/sort, édition complète et sauvegarde dans `units/`).
+- **Squelette** : 18 os à pied (`foot`) ou 34 os à cheval (`horse`), reconnus par nom (même hiérarchie et pose de repos à 2 cm près que le modèle de base `costume`).
+- **Actions** : nommées `état.variante` parmi les 64 états du moteur (y compris `cast` pour les pouvoirs magiques). Les variantes présentes remplacent celles du jeu pour cet état ; tout état absent retombe sur le modèle de base.
+- **Clés et propriétés** : interpolation `LINEAR` ou `STEP` uniquement (`CUBICSPLINE` refusé), valeurs finies, au plus 16 384 images par table. Propriétés `extras` facultatives : `metres`, `respiration`, `ips`, `poids`.
+- **Refus au chargement** : si une piste du `.glb` est refusée (ex. clés `CUBICSPLINE` ou valeurs non finies), le jeu journalise un avertissement (`push_warning`) et retombe sur les animations du modèle de base.
+- **Sans `custom_mesh`** : l'unité suit automatiquement la table d'animations (propre ou commune) de son modèle de base (`costume` + `helmet`).
+
+---
+
+## 6. Studio d'Unités 3D (`EscarmoucheUnitEditor.exe`) et Serveur MCP
+
+`EscarmoucheUnitEditor.exe` (produit à côté de `Escarmouche.exe` par `tools/build.ps1`, avec l'icône du jeu) remplit trois rôles sans dépendance Python ni web :
+
+### Lanceur du Studio d'Unités 3D
+Double-cliquez sur `EscarmoucheUnitEditor.exe` (placé dans le même dossier que `Escarmouche.exe`, ou depuis la racine du dépôt en développement) : il lance `Escarmouche.exe -- --unit-studio --fenetre` et ouvre directement la fenêtre **Escarmouche — Studio d'Unités 3D** (caméra orbitale 360°, vue soldat ou escouade, éclairages, liste filtrable et lecture de **tous les états et variantes** du modèle, export `.glb` complet avec toutes les animations, import `.glb`, portées 3D, VFX tir/sort, sauvegarde dans `units/`).
 
 ### Configuration du serveur MCP (JSON-RPC 2.0 sur stdio)
 ```json
@@ -126,7 +158,11 @@ Double-cliquez sur `EscarmoucheUnitEditor.exe` pour ouvrir directement la fenêt
   }
 }
 ```
-Outils MCP exposés : `get_format_spec`, `list_units`, `get_unit`, `create_unit`, `update_unit`, `delete_unit`, `validate_unit`, `unlock_magic`, `list_magic_powers`, `create_magic_power`, `export_to_game`.
+Outils MCP exposés :
+- `get_format_spec` : retourne la spécification complète (`escarmouche-unit-v1`, costumes, casques, bâtiments, catalogue d'armes, ainsi que le contrat `.glb` et la liste des 64 états d'animation).
+- `list_units`, `get_unit`, `validate_unit`, `create_unit`, `update_unit`, `delete_unit` : gestion CRUD et validation des unités (y compris `appearance.custom_mesh` et `appearance.custom_texture`).
+- `unlock_magic`, `list_magic_powers`, `create_magic_power` : accès aux pouvoirs magiques après déblocage.
+- `export_to_game` : copie les `.json` (et leurs fichiers `custom_mesh` / `custom_texture` associés s'ils existent) vers le dossier `units/` du jeu.
 
 ### Commandes CLI
 ```powershell

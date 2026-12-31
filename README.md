@@ -148,7 +148,7 @@ Mesures sur la carte la plus chargée (2 304 m, tous les réglages au maximum, 8
 
 ## Animations
 
-`assetgen/soldat.py` sculpte les fantassins (squelette `BONES` de 18 os, posture `solve`, 4 niveaux de détail dans `MEN`) ; `python3 assetgen/build.py rifle` régénère un modèle. Les allures (`gait`) tirent la pose des pieds de la vitesse au sol : pas de glissement. `assetgen/anim.py` décrit les clips (`FOOT_CLIPS`, `CAV_CLIPS`) et les jeux de variantes (`FOOT_SETS`, `CAV_SETS`). Le rendu (`bridge/src/scene.rs`) y pioche par soldat, sans effet sur la simulation. Pour ajouter une variante : écrire le clip, le citer dans son jeu, lancer `python3 assetgen/anim.py`. Contrôle sans moteur : `python3 assetgen/preview.py rifle_b rest,slope sortie.png`.
+`assetgen/soldat.py` sculpte les fantassins (squelette `BONES` de 18 os, posture `solve`, 4 niveaux de détail dans `MEN`) ; `python3 assetgen/build.py rifle` régénère un modèle. Les allures (`gait`) tirent la pose des pieds de la vitesse au sol : pas de glissement. `assetgen/anim.py` décrit les tables communes (`foot.bones`, `horse.bones`, `anims.json`). Le moteur (`bridge/src/scene.rs`) gère 64 états d'animation avec une table propre facultative par modèle (`<modèle>.propre.bones` + `<modèle>.propre.json`, déjà livrée pour les 26 modèles à pied et à cheval), en repli sur les tables communes, sans effet sur la simulation. Pour ajouter ou remplacer des variantes via `.glb`, voir [docs/contrat-glb.md](docs/contrat-glb.md) et `tools/glb.py`. Contrôle sans moteur : `python3 assetgen/preview.py rifle_b rest,slope sortie.png`.
 
 ## Cartes de lieux réels
 

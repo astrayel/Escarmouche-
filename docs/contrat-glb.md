@@ -2,7 +2,7 @@
 
 ## Fichier, maillage et textures
 
-- Un fichier par modèle et par camp : `<modèle>_b.glb` et `<modèle>_r.glb`. Modèles : `rifle sabre smg lmg sniper grenadier sapper flamer officer medic crew cav_sabre cav_rifle`, soit 26 fichiers.
+- Un fichier par modèle et par camp : `<modèle>_b.glb` et `<modèle>_r.glb`. Modèles couverts par ce contrat : `rifle sabre smg lmg sniper grenadier sapper flamer officer medic crew cav_sabre cav_rifle`, soit 26 fichiers (étape 1). Les modèles rigides sans os (`mortar`, `hmg`) et les véhicules, pièces, bateaux et avions suivent des règles distinctes (étapes 2 et 3).
 - 1 unité = 1 m. Dans le `.glb`, Y vers le haut, sol à Y = 0, regard vers +Z. Dans Blender : sol à Z = 0, regard vers -Y.
 - Un seul maillage, un seul matériau, un seul jeu d'UV. Ni clé de forme, ni objet annexe.
 - Triangles : au plus 1,5 fois l'original, qui en a environ 9 500 à pied et 10 200 à cheval. Le jeu calcule les niveaux lointains.
@@ -24,14 +24,15 @@ Mêmes noms, mêmes parents, même pose de repos (2 cm près) que le modèle exp
 - **Parents** : sans action pour `aimb`, `kneelb`, `proneb`, `idle_short`, `idle_lead` ou `run_fight`, le modèle prend ses propres `aim`, `kneel`, `prone`, `idle`, `idle` ou `run`, avant les clips du jeu.
 - **Première variante** : `état` seul ou `état.base`, sinon la première par ordre alphabétique. Le jeu commence tout repos par elle. 255 variantes au plus par état.
 - **Doublons** : `idle.fume.001`, renommé par Blender, compte comme une variante de plus, avec avertissement.
-- **Anciens noms** : un export de `glb.py` contient les clips d'origine du jeu (`run`, `trail`, `kneelb1`…), un export du Studio en contient 13 sous des noms français (`Course`, `Repos`…). Les deux restent acceptés et alimentent les états qui les utilisent aujourd'hui, donc s'ajoutent aux nouvelles actions du même état tant qu'ils sont dans le fichier. Si toutes les actions d'un état sont identiques à celles du jeu, l'état est considéré comme non fourni.
+- **Anciens noms** : un export de `glb.py` ou du Studio contient tous les clips du modèle sous leur nom (`run`, `trail`, `kneelb1`… ou `état.variante` pour une table propre). Les 13 anciens noms français du Studio (`Course`, `Repos`…) restent acceptés comme alias. Ces anciens noms alimentent les états qui les utilisent aujourd'hui, donc s'ajoutent aux nouvelles actions du même état tant qu'ils sont dans le fichier. Si toutes les actions d'un état sont identiques à celles du jeu, l'état est considéré comme non fourni.
 
-## Clés
+## Clés et refus
 
-- Translation, rotation (quaternion) et échelle des os, **interpolation linéaire uniquement**. Des clés de Bézier sortent en `CUBICSPLINE`, que le lecteur du jeu ne sait pas lire.
+- Translation, rotation (quaternion) et échelle des os, **interpolation linéaire (`LINEAR`) ou paliers (`STEP`) uniquement**. Des clés de Bézier sortent en `CUBICSPLINE`, refusées par l'outil (et ignorées avec avertissement pour une unité personnalisée dans `units/`).
 - Contraintes et IK cuites en clés avant l'export. Première clé à 0 s, 30 clés par seconde en mouvement rapide.
 - Dans un cycle, la dernière clé est identique à la première.
-- Aucune valeur non finie, aucun os qui tourne de plus de 90° entre deux images, aucun sommet à plus de 2 cm sous le sol.
+- **Refus** : interpolation `CUBICSPLINE`, valeurs non finies dans les pistes, table propre dépassant 16 384 images (avertissement au-delà de 4 000 images), plus de 255 variantes pour un état.
+- **Avertissements** : os qui tourne de plus de 90° entre deux images, sommet à plus de 2 cm sous le sol, racine qui avance au lieu de rester sur place, cycle non bouclé, doublon `.001`, action non rattachée à un état connu.
 
 ## Propriétés facultatives d'une action
 
