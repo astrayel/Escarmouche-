@@ -6,7 +6,7 @@ Usage :
   python3 tools/glb.py verifier <dossier> [filtres...]
   python3 tools/glb.py integrer <dossier> [filtres...]
 """
-import json, os, shutil, struct, subprocess, sys, tempfile
+import hashlib, json, os, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -143,7 +143,7 @@ def atomic_install(src: Path, dst: Path) -> None:
     os.replace(tmp, dst)
 
 
-def build_and_install_model(mname: str, mdir: Path, has_propre: bool) -> list[int]:
+def build_and_install_model(mname: str, mdir: Path) -> list[int]:
     """Génère les niveaux lointains à partir du niveau 0 préparé et remplace les fichiers de façon atomique."""
     import numpy as np
     from PIL import Image
@@ -210,16 +210,6 @@ def build_and_install_model(mname: str, mdir: Path, has_propre: bool) -> list[in
         atomic_install(out_stage / f"{mname}_a{sfx}.png", MODELS_DIR / f"{mname}_a{sfx}.png")
         atomic_install(out_stage / f"{mname}_n{sfx}.png", MODELS_DIR / f"{mname}_n{sfx}.png")
 
-    pb = MODELS_DIR / f"{mname}.propre.bones"
-    ps = MODELS_DIR / f"{mname}.propre.sha256"
-    if has_propre:
-        atomic_install(mdir / "propre.bones", pb)
-        atomic_install(mdir / "propre.sha256", ps)
-    else:
-        for p in (pb, ps):
-            if p.exists():
-                p.unlink()
-
     return [len(l[5]) for l in lods]
 
 
@@ -233,13 +223,76 @@ def record_replaced(names: list[str]) -> None:
     os.replace(tmp, REPLACED_FILE)
 
 
-def table_stamp(inf: dict) -> str:
-    import hashlib
-    parts = [f"{int(inf['bones'])}:{int(inf['frames'])}"]
-    for k in sorted(inf["clips"].keys()):
-        c = inf["clips"][k]
-        parts.append(f"{k}={int(c[0])},{int(c[1])},{int(c[2])},{float(c[3]):.4f}")
+def rig_stamp(inf: dict) -> str:
+    rig = inf["rig"]
+    parts = []
+    for name, parent, rest in zip(rig["names"], rig["parents"], rig["rest"], strict=True):
+        parts.append(f"{name}:{int(parent)}")
+        parts.extend(f"{float(v):.6f}" for v in rest)
     return hashlib.sha256("|".join(parts).encode()).hexdigest()
+
+
+def install_animations(mname: str, mdir: Path, custom: bool) -> None:
+    bones = MODELS_DIR / f"{mname}.propre.bones"
+    description = MODELS_DIR / f"{mname}.propre.json"
+    if custom:
+        data = mdir / "propre.bones"
+        desc = json.loads((mdir / "propre.json").read_text(encoding="utf-8"))
+        desc["bones"] = int(desc["bones"]); desc["frames"] = int(desc["frames"])
+        desc["clips"] = {name: [*map(int, clip[:3]), clip[3]] for name, clip in desc["clips"].items()}
+        desc["data_sha256"] = hashlib.sha256(data.read_bytes()).hexdigest()
+        staged = mdir / "propre.dev.json"
+        staged.write_text(json.dumps(desc, ensure_ascii=False), encoding="utf-8")
+        # La description publiée en dernier valide la paire. Durant l'échange,
+        # une empreinte différente fait revenir le lecteur aux clips communs.
+        atomic_install(data, bones)
+        atomic_install(staged, description)
+    else:
+        description.unlink(missing_ok=True)
+        bones.unlink(missing_ok=True)
+    (MODELS_DIR / f"{mname}.propre.sha256").unlink(missing_ok=True)
+
+
+def read_glb(path: Path) -> tuple[dict, bytearray]:
+    raw = path.read_bytes()
+    jlen = struct.unpack_from("<I", raw, 12)[0]
+    gl = json.loads(raw[20 : 20 + jlen].decode("utf-8"))
+    blen = struct.unpack_from("<I", raw, 20 + jlen)[0]
+    return gl, bytearray(raw[28 + jlen : 28 + jlen + blen])
+
+
+def geometry_stamp(gl: dict, data: bytearray) -> str:
+    keys = ("meshes", "materials", "textures", "images", "samplers", "nodes", "skins", "scenes")
+    sections = {key: gl.get(key) for key in keys}
+    accessors = set()
+    for mesh in gl.get("meshes", []):
+        for primitive in mesh.get("primitives", []):
+            accessors.update(primitive["attributes"].values())
+            if "indices" in primitive:
+                accessors.add(primitive["indices"])
+    accessors.update(skin["inverseBindMatrices"] for skin in gl.get("skins", []) if "inverseBindMatrices" in skin)
+    sections["geometry_accessors"] = [gl["accessors"][i] for i in sorted(accessors)]
+    views = {a["bufferView"] for a in sections["geometry_accessors"]}
+    views.update(image["bufferView"] for image in gl.get("images", []) if "bufferView" in image)
+    digest = hashlib.sha256(json.dumps(sections, sort_keys=True).encode())
+    for i in sorted(views):
+        view = gl["bufferViews"][i]
+        offset = view.get("byteOffset", 0)
+        digest.update(data[offset : offset + view["byteLength"]])
+    return digest.hexdigest()
+
+
+def model_stamp(mname: str) -> str:
+    digest = hashlib.sha256()
+    for name in (mname + ".msh", mname + "_a.png", mname + "_n.png"):
+        digest.update((MODELS_DIR / name).read_bytes())
+    return digest.hexdigest()
+
+
+def unchanged_geometry(mname: str, source: Path) -> bool:
+    gl, data = read_glb(source)
+    stamp = gl.get("extras", {}).get("escarmouche_export")
+    return isinstance(stamp, list) and stamp == [model_stamp(mname), geometry_stamp(gl, data)]
 
 
 def rig_name_for(mname: str) -> str:
@@ -264,29 +317,35 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
     if "rig" not in inf:
         return 0
 
-    nb = int(inf["bones"]); nf = int(inf["frames"])
+    nb = int(inf["bones"])
+    meta = inf
+    bones_path = MODELS_DIR / f"{rname}.bones"
     pb = MODELS_DIR / f"{mname}.propre.bones"
-    ps = MODELS_DIR / f"{mname}.propre.sha256"
-    if pb.exists() and ps.exists() and ps.read_text().strip() == table_stamp(inf) and pb.stat().st_size == nb * nf * 48:
-        bones_path = pb
-    else:
-        bones_path = MODELS_DIR / f"{rname}.bones"
-    data = np.fromfile(bones_path, "<f4").reshape(nf, nb, 3, 4)
-
+    pj = MODELS_DIR / f"{mname}.propre.json"
+    if pb.is_file() and pj.is_file():
+        try:
+            own = json.loads(pj.read_text(encoding="utf-8"))
+            frames = own["frames"]
+            if (own["rig"] == rig_stamp(inf) and own["table"] == rname and own["bones"] == nb
+                    and isinstance(frames, int) and 1 <= frames <= 16384 and pb.stat().st_size == nb * frames * 48
+                    and ("data_sha256" not in own or own["data_sha256"] == hashlib.sha256(pb.read_bytes()).hexdigest())):
+                meta = own
+                bones_path = pb
+        except (OSError, KeyError, TypeError, ValueError):
+            pass
+    data = np.fromfile(bones_path, "<f4").reshape(int(meta["frames"]), nb, 3, 4)
     names = inf["rig"]["names"]
     par = [int(p) for p in inf["rig"]["parents"]]
     rests = [np.vstack([np.array(r, dtype=np.float64).reshape(3, 4), [0, 0, 0, 1]]) for r in inf["rig"]["rest"]]
-    gait = set(inf.get("gait", []))
+    gait = set(meta.get("gait", []))
 
     def clip_rate(cname: str) -> float:
-        c = inf["clips"][cname]; m = float(c[3])
+        c = meta["clips"][cname]
+        m = float(c[3])
         return m if cname not in gait else float(c[1]) * (1.5 if m < 1.5 else (2.9 if m < 3.0 else 7.8)) / m
 
-    raw = glb_path.read_bytes()
-    jlen = struct.unpack_from("<I", raw, 12)[0]
-    gl = json.loads(raw[20 : 20 + jlen].decode("utf-8"))
-    blen = struct.unpack_from("<I", raw, 20 + jlen)[0]
-    bin_buf = bytearray(raw[28 + jlen : 28 + jlen + blen])
+    gl, bin_buf = read_glb(glb_path)
+    gl.setdefault("extras", {})["escarmouche_export"] = [model_stamp(mname), geometry_stamp(gl, bin_buf)]
 
     node_by_name = {n.get("name", ""): i for i, n in enumerate(gl.get("nodes", []))}
     bviews = gl.setdefault("bufferViews", [])
@@ -309,8 +368,8 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
         accs.append(acc)
         return acc_idx
 
-    for cname in sorted(inf["clips"].keys()):
-        f0, n, loop, _ = inf["clips"][cname]
+    for cname in sorted(meta.get("actions", meta["clips"])):
+        f0, n, loop, _ = meta["clips"][cname]
         f0, n, loop = int(f0), int(n), int(loop)
         cyc = loop == n
         fps = clip_rate(cname)
@@ -321,7 +380,7 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
         # Poses monde de chaque image et os
         poses = []
         for k in range(nk):
-            row = data[f0 + (k % n)]
+            row = data[f0 + (k if k < n else end_pose)]
             g = []
             for b in range(nb):
                 m = np.vstack([row[b].astype(np.float64), [0, 0, 0, 1]])
@@ -366,7 +425,10 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
                 s_idx = len(samplers); samplers.append({"input": t_acc, "interpolation": "LINEAR", "output": sc_acc})
                 channels.append({"sampler": s_idx, "target": {"node": nidx, "path": "scale"}})
 
-        gl["animations"].append({"name": cname, "channels": channels, "samplers": samplers})
+        action = {"name": cname.removeprefix("@commun."), "channels": channels, "samplers": samplers}
+        if props:
+            action["extras"] = props
+        gl["animations"].append(action)
 
     while len(bin_buf) % 4:
         bin_buf.append(0)
@@ -388,7 +450,7 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
 
 def run_godot(godot: str, args: list[str]) -> subprocess.CompletedProcess:
     cmd = [godot, "--headless", "--path", str(GAME), "--", "--essai", "res://scripts/glb_tool.gd"] + args
-    return subprocess.run(cmd, capture_output=True, text=True)
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
 def main() -> int:
@@ -443,7 +505,7 @@ def main() -> int:
             if proc.stderr:
                 print(proc.stderr.strip(), file=sys.stderr)
             return 1
-        report = json.loads(report_path.read_text())
+        report = json.loads(report_path.read_text(encoding="utf-8"))
 
         integrated = []
         for mname in known_models:
@@ -456,6 +518,12 @@ def main() -> int:
                     print(f"REFUS {mname} : {r}")
                 continue
 
+            st = entry.get("stats", {})
+            if "frames" in st:
+                print(f"TABLE {mname} : {st['frames']} images, {st['mib']:.2f} Mio")
+                print("  États fournis : " + ", ".join(f"{n} ({v})" for n, v in st["sets"].items()))
+                print("  États hérités : " + ", ".join(f"{n} ← {v}" for n, v in st["inherited"].items()))
+                print("  États nouveaux absents : " + ", ".join(st["absent"]))
             if action == "exporter":
                 nclips = write_exact_glb_animations(target_dir / f"{mname}.glb", mname)
                 print(f"OK {mname} : exporté ({nclips} clips)")
@@ -467,8 +535,12 @@ def main() -> int:
                 print(f"OK {mname} : {st.get('tris', 0)}/{st.get('orig_tris', 0)} tris{act_txt}{chg_txt}")
             elif action == "integrer":
                 try:
-                    lods_tris = build_and_install_model(mname, stage_dir / mname, bool(entry.get("has_propre")))
-                    integrated.append(mname)
+                    if unchanged_geometry(mname, target_dir / f"{mname}.glb"):
+                        lods_tris = [len(lod["idx"]) for lod in read_msh_lods(MODELS_DIR / f"{mname}.msh")]
+                    else:
+                        lods_tris = build_and_install_model(mname, stage_dir / mname)
+                        integrated.append(mname)
+                    install_animations(mname, stage_dir / mname, bool(entry.get("has_propre")))
                     chg = entry.get("changed", [])
                     tbl_txt = f"table propre ({len(chg)} clips)" if entry.get("has_propre") else "table commune"
                     print(f"OK {mname} : intégré {lods_tris} tris, {tbl_txt}")

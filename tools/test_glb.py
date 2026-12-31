@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Test automatisé court pour tools/glb.py : aller-retour, animation retouchée, empreinte périmée et refus."""
-import json, os, shutil, struct, subprocess, sys, tempfile
+import copy, json, os, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -55,7 +55,7 @@ def backup_model(mname: str, bdir: Path) -> list[Path]:
 def restore_model(mname: str, bdir: Path) -> None:
     for p in bdir.iterdir():
         shutil.copy2(p, MODELS / p.name)
-    for extra in (MODELS / f"{mname}.propre.bones", MODELS / f"{mname}.propre.sha256"):
+    for extra in (MODELS / f"{mname}.propre.bones", MODELS / f"{mname}.propre.json"):
         if extra.exists() and not (bdir / extra.name).exists():
             extra.unlink()
     rep = MODELS / "remplaces.txt"
@@ -66,6 +66,7 @@ def restore_model(mname: str, bdir: Path) -> None:
 def main() -> int:
     mname = "rifle_b"
     foot_orig = (MODELS / "foot.bones").read_bytes()
+    other = {p: p.read_bytes() for p in MODELS.glob("rifle_r*") if p.is_file()}
     with tempfile.TemporaryDirectory(prefix="esc_test_glb_") as tmp:
         tdir = Path(tmp)
         bdir = tdir / "backup"; bdir.mkdir()
@@ -76,6 +77,9 @@ def main() -> int:
             orig_a = np.asarray(Image.open(MODELS / f"{mname}_a.png").convert("RGBA"))
             orig_n = np.asarray(Image.open(MODELS / f"{mname}_n.png").convert("RGBA"))
 
+            own_json = MODELS / f"{mname}.propre.json"
+            own_bones = MODELS / f"{mname}.propre.bones"
+            model_before = {p: p.read_bytes() for p in MODELS.glob(f"{mname}*") if p.is_file()}
             # 1. Aller-retour sans retouche
             p = run_glb("exporter", str(wdir), mname)
             assert p.returncode == 0, f"exporter échoué: {p.stdout}\n{p.stderr}"
@@ -106,6 +110,8 @@ def main() -> int:
                 assert abs(nt - ot) / max(ot, 1) <= 0.25, f"LOD{l} tris {nt} loin de {ot}"
                 with Image.open(MODELS / f"{mname}_a{l}.png") as im:
                     assert im.width == (256 >> (l - 1)), f"taille texture LOD{l} invalide: {im.width}"
+            assert all(p.read_bytes() == data for p, data in model_before.items()), "fichiers du modèle réécrits"
+            pristine, pristine_bytes = load_glb(wdir / f"{mname}.glb")
             print("ok aller-retour sans retouche")
 
             # 2. Animation retouchée (`run` seulement)
@@ -123,20 +129,28 @@ def main() -> int:
             p = run_glb("integrer", str(wdir), mname, "--no-import")
             assert p.returncode == 0, f"integrer anim retouchée échoué: {p.stdout}\n{p.stderr}"
             assert (MODELS / f"{mname}.propre.bones").exists(), "table propre absente après retouche de run"
-            assert (MODELS / f"{mname}.propre.sha256").exists(), "empreinte absente"
+            assert (MODELS / f"{mname}.propre.json").exists(), "empreinte absente"
             assert (MODELS / "foot.bones").read_bytes() == foot_orig, "foot.bones modifié"
             inf = json.loads((MODELS / "anims.json").read_text())["foot"]
             nb_b = inf["bones"]; nf = inf["frames"]
             d_com = np.frombuffer(foot_orig, "<f4").reshape(nf, nb_b, 12)
-            d_own = np.fromfile(MODELS / f"{mname}.propre.bones", "<f4").reshape(nf, nb_b, 12)
-            f0, fn = inf["clips"]["run"][0], inf["clips"]["run"][1]
-            assert not np.array_equal(d_com[f0 : f0 + fn], d_own[f0 : f0 + fn]), "clip run inchangé dans table propre"
-            mask = np.ones(nf, bool); mask[f0 : f0 + fn] = False
-            assert np.array_equal(d_com[mask], d_own[mask]), "autres clips modifiés dans table propre"
+            desc = json.loads(own_json.read_text(encoding="utf-8"))
+            d_own = np.fromfile(own_bones, "<f4").reshape(desc["frames"], nb_b, 12)
+            assert len(desc["sets"]["run"]) == 5 and len(desc["sets"]["run_fight"]) == 4
+            assert "reload" not in desc["sets"], "le clip commun reload a activé un état absent"
+            assert all(p.read_bytes() == data for p, data in other.items()), "camp opposé modifié"
+            for name, (start, count, *_settings) in desc["clips"].items():
+                name = name.removeprefix("@commun.")
+                if name == "run":
+                    continue
+                old_start, old_count, *_ = inf["clips"][name]
+                assert count == old_count and np.array_equal(d_own[start:start+count], d_com[old_start:old_start+old_count]), name
+            assert "run" in desc["clips"] and own_bones.stat().st_size == desc["frames"] * nb_b * 48
             print("ok animation retouchée (run seul)")
 
             # 2b. Empreinte périmée -> Godot refuse la table propre et retombe sur la commune
-            (MODELS / f"{mname}.propre.sha256").write_text("0" * 64)
+            desc["rig"] = "0" * 64
+            own_json.write_text(json.dumps(desc), encoding="utf-8")
             chk_gd = tdir / "chk_stamp.gd"
             chk_gd.write_text(
                 "extends Node\nvar main: Node\nfunc _ready() -> void:\n"
@@ -151,13 +165,75 @@ def main() -> int:
             assert "STAMP_FALLBACK=true" in gp.stdout, f"repli empreinte périmée échoué: {gp.stdout}\n{gp.stderr}"
             print("ok empreinte périmée refusée (repli table commune)")
 
+            # Noms libres, durée et propriétés indépendantes.
+            custom = copy.deepcopy(pristine)
+            base_run = next(a for a in custom["animations"] if a["name"] == "run")
+            base_run["name"] = "run.a"
+            base_run["extras"] = {"metres": 2.2, "poids": 3.0}
+            custom["animations"] = [base_run]
+            save_glb(wdir / f"{mname}.glb", custom, bytearray(pristine_bytes))
+            proc = run_glb("integrer", str(wdir), mname, "--no-import")
+            assert proc.returncode == 0, proc.stdout + proc.stderr
+            desc = json.loads(own_json.read_text(encoding="utf-8"))
+            assert desc["sets"]["run"] == desc["sets"]["run_fight"] == ["run.a"]
+            assert desc["clips"]["run.a"][3] == 2.2 and desc["poids"]["run.a"] == 3.0
+            assert len(desc["sets"]["walk"]) == len(inf["sets"]["walk"])
+
+            custom, data = copy.deepcopy(pristine), bytearray(pristine_bytes)
+            idle = next(a for a in custom["animations"] if a["name"] == "idle")
+            idle["name"] = "idle.long"
+            for n in {sample["input"] for sample in idle["samplers"]}:
+                acc = custom["accessors"][n]; bv = custom["bufferViews"][acc["bufferView"]]
+                offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+                ts = np.frombuffer(data, "<f4", acc["count"], offset)
+                ts *= 12.0 / ts[-1]
+                acc["max"] = [12.0]
+                del ts
+            custom["animations"] = [idle]
+            save_glb(wdir / f"{mname}.glb", custom, data)
+            proc = run_glb("integrer", str(wdir), mname, "--no-import")
+            assert proc.returncode == 0, proc.stdout + proc.stderr
+            desc = json.loads(own_json.read_text(encoding="utf-8"))
+            assert desc["clips"]["idle.long"][1:3] == [240, 240]
+            print("ok variantes libres et durée d’un cycle")
+
+            # Le nombre de lignes est vérifié avant l'installation.
+            for n in {sample["input"] for sample in idle["samplers"]}:
+                acc = custom["accessors"][n]; bv = custom["bufferViews"][acc["bufferView"]]
+                offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+                ts = np.frombuffer(data, "<f4", acc["count"], offset)
+                ts *= 100.0
+                acc["max"] = [1200.0]
+                del ts
+            save_glb(wdir / f"{mname}.glb", custom, data)
+            proc = run_glb("verifier", str(wdir), mname)
+            assert proc.returncode and "16 384" in proc.stdout, proc.stdout + proc.stderr
+
+            custom, data = copy.deepcopy(pristine), bytearray(pristine_bytes)
+            ca = next(a for a in custom["animations"] if a["name"] == "run")
+            sampler = ca["samplers"][0]
+            acc = custom["accessors"][sampler["output"]]
+            bv = custom["bufferViews"][acc["bufferView"]]
+            offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+            vals = np.frombuffer(data, "<f4", acc["count"] * 3, offset).copy().reshape(-1, 3)
+            cubic = np.zeros((len(vals), 3, 3), dtype="<f4")
+            cubic[:, 1, :] = vals
+            vid = len(custom["bufferViews"]); custom["bufferViews"].append({"buffer": 0, "byteOffset": len(data), "byteLength": cubic.nbytes})
+            data.extend(cubic.tobytes())
+            sampler["output"] = len(custom["accessors"]); sampler["interpolation"] = "CUBICSPLINE"
+            custom["accessors"].append({"bufferView": vid, "componentType": 5126, "type": "VEC3", "count": len(vals) * 3})
+            custom["animations"] = [ca]
+            save_glb(wdir / f"{mname}.glb", custom, data)
+            proc = run_glb("verifier", str(wdir), mname)
+            assert proc.returncode and "run : interpolation CUBICSPLINE" in proc.stdout, proc.stdout + proc.stderr
+
             # 3. .glb sans aucune action -> supprime la table propre
             gl2, buf2 = load_glb(wdir / f"{mname}.glb")
             gl2["animations"] = []
             save_glb(wdir / f"{mname}.glb", gl2, buf2)
             p = run_glb("integrer", str(wdir), mname, "--no-import")
             assert p.returncode == 0, f"integrer sans action échoué: {p.stdout}"
-            assert not (MODELS / f"{mname}.propre.bones").exists(), "table propre non supprimée"
+            assert not own_bones.exists() and not own_json.exists(), "table propre non supprimée"
             print("ok glb sans action (repli table commune)")
 
             # 4. Refus sur squelette modifié (dépôt intact)

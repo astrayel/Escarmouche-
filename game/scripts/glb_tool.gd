@@ -70,7 +70,11 @@ func _do_verify(mname: String, dir: String, stage: String) -> Dictionary:
 	if doc.append_from_file(glb_path, st) != OK:
 		res.refusals.append("fichier .glb illisible")
 		return res
-	var sc := doc.generate_scene(st, 120.)
+	var anim_result := {}; var model_rig := Assets.rig(mname)
+	if model_rig and model_rig[0] in ["foot", "horse"] and not st.get_json().get("animations", []).is_empty():
+		anim_result = Assets.read_gltf_table(st, model_rig[0], mname)
+		if not anim_result.refusals.is_empty(): res.refusals.append_array(anim_result.refusals); return res
+	var sc := doc.generate_scene(st, 30.)
 	if sc == null:
 		res.refusals.append("scène .glb invalide")
 		return res
@@ -229,7 +233,7 @@ func _do_verify(mname: String, dir: String, stage: String) -> Dictionary:
 		res.warnings.append("couleur sans alpha (plus aucune teinte d'équipe)")
 
 	# 5. Animations (lecture directe du glTF sans sur-échantillonnage destructif)
-	var anim_data := PackedFloat32Array()
+	var anim_data := PackedFloat32Array(); var description := {}
 	var gl_anims: Array = st.get_json().get("animations", [])
 	if expect_rig:
 		var expected_clips: int = inf.clips.size()
@@ -237,21 +241,25 @@ func _do_verify(mname: String, dir: String, stage: String) -> Dictionary:
 			res.stats["actions_received"] = 0
 			res.stats["actions_expected"] = expected_clips
 		else:
-			var tres := Assets.read_gltf_table(st, rname)
+			var tres := anim_result if anim_result else Assets.read_gltf_table(st, rname, mname)
 			res.stats["actions_received"] = tres.matched
 			res.stats["actions_expected"] = tres.expected
 			res.changed = tres.changed
-			if tres.non_finite:
-				res.refusals.append("valeurs non finies dans les pistes d'animation")
+			res.refusals.append_array(tres.refusals)
+			res.stats["sets"] = tres.states
+			res.stats["inherited"] = tres.inherited
+			res.stats["absent"] = tres.absent
+			res.stats["frames"] = int(tres.desc.get("frames", inf.frames))
+			res.stats["mib"] = res.stats.frames * int(inf.bones) * 48.0 / 1048576.0
 			for u in tres.unknown:
 				res.warnings.append("action inconnue ignorée : " + str(u))
 			for w in tres.warnings:
 				res.warnings.append(str(w))
 			if not res.refusals.is_empty():
 				sc.free(); return res
-			_check_anims(rname, inf, tres, verts, c0, res.warnings)
-			if not tres.changed.is_empty():
-				anim_data = tres.data
+			if not tres.desc.is_empty():
+				_check_anims(rname, inf, tres, verts, c0, res.warnings)
+				anim_data = tres.data; description = tres.desc
 				res.has_propre = true
 	else:
 		if not gl_anims.is_empty():
@@ -281,8 +289,8 @@ func _do_verify(mname: String, dir: String, stage: String) -> Dictionary:
 		if res.has_propre:
 			var bf := FileAccess.open(mdir.path_join("propre.bones"), FileAccess.WRITE)
 			bf.store_buffer(anim_data.to_byte_array()); bf.close()
-			var sf := FileAccess.open(mdir.path_join("propre.sha256"), FileAccess.WRITE)
-			sf.store_string(Assets.table_stamp(rname)); sf.close()
+			var sf := FileAccess.open(mdir.path_join("propre.json"), FileAccess.WRITE)
+			sf.store_string(JSON.stringify(description)); sf.close()
 
 	res.ok = true
 	sc.free()
@@ -292,67 +300,30 @@ func _check_anims(rname: String, inf: Dictionary, tres: Dictionary, verts: Packe
 	var names: Array = inf.rig.names
 	var nb := names.size()
 	var rests := range(nb).map(func(b): return Assets.rest(inf, b))
-	var base_img := Assets.bones(rname).get_image()
-	var new_img := (tres.texture as ImageTexture).get_image()
-	var root_bone := names.find("corps") if rname == "horse" else names.find("bassin")
-	if root_bone < 0: root_bone = 0
-
-	# Contrôles chiffrés comparés au commun pour chaque clip retouché
-	var nv := verts.size()
-	var stride := maxi(1, nv / 600)
+	var image := (tres.texture as ImageTexture).get_image()
+	var root_bone := names.find("corps" if rname == "horse" else "bassin")
+	var stride := maxi(1, verts.size() / 600)
 	for clip: String in tres.changed:
-		var c: Array = inf.clips[clip]
-		var f0 := int(c[0]); var n := int(c[1])
-		var p0_new: Vector3 = (Assets.bone_xform(new_img, root_bone, f0) * (rests[root_bone] as Transform3D)).origin
-		var p1_new: Vector3 = (Assets.bone_xform(new_img, root_bone, f0 + n - 1) * (rests[root_bone] as Transform3D)).origin
-		var p0_old: Vector3 = (Assets.bone_xform(base_img, root_bone, f0) * (rests[root_bone] as Transform3D)).origin
-		var p1_old: Vector3 = (Assets.bone_xform(base_img, root_bone, f0 + n - 1) * (rests[root_bone] as Transform3D)).origin
-		var drift_new := Vector2(p1_new.x - p0_new.x, p1_new.z - p0_new.z).length()
-		var drift_old := Vector2(p1_old.x - p0_old.x, p1_old.z - p0_old.z).length()
-		if drift_new > 0.05:
-			warnings.append("%s : dérive bassin %.1f cm (commun %.1f cm)" % [clip, drift_new * 100.0, drift_old * 100.0])
-
-		var max_jump_new := 0.0; var max_jump_old := 0.0; var jump_bone := ""
-		var min_y_new := 1e9; var min_y_old := 1e9
-		var prev_new := []; var prev_old := []
+		var c: Array = tres.desc.clips[clip]; var f0 := int(c[0]); var n := int(c[1])
+		var p0: Vector3 = (Assets.bone_xform(image, root_bone, f0) * (rests[root_bone] as Transform3D)).origin
+		var p1: Vector3 = (Assets.bone_xform(image, root_bone, f0 + n - 1) * (rests[root_bone] as Transform3D)).origin
+		var drift := Vector2(p1.x - p0.x, p1.z - p0.z).length()
+		if drift > 0.02: warnings.append("%s : dérive de la racine %.1f cm" % [clip, drift * 100.0])
+		var max_jump := 0.0; var jump_bone := ""; var min_y := INF; var last := []
 		for k in n:
-			var cur_new := []; var cur_old := []
-			cur_new.resize(nb); cur_old.resize(nb)
+			var current := range(nb).map(func(b): return Assets.bone_xform(image, b, f0 + k))
 			for b in nb:
-				var mn := Assets.bone_xform(new_img, b, f0 + k)
-				var mo := Assets.bone_xform(base_img, b, f0 + k)
-				cur_new[b] = mn; cur_old[b] = mo
-				if k > 0:
-					var qn0: Quaternion = (prev_new[b] as Transform3D).basis.orthonormalized().get_rotation_quaternion()
-					var qn1: Quaternion = mn.basis.orthonormalized().get_rotation_quaternion()
-					var jn := rad_to_deg(qn0.angle_to(qn1))
-					if jn > max_jump_new: max_jump_new = jn; jump_bone = str(names[b])
-					var qo0: Quaternion = (prev_old[b] as Transform3D).basis.orthonormalized().get_rotation_quaternion()
-					var qo1: Quaternion = mo.basis.orthonormalized().get_rotation_quaternion()
-					max_jump_old = maxf(max_jump_old, rad_to_deg(qo0.angle_to(qo1)))
-			for vi in range(0, nv, stride):
-				var v := verts[vi]
-				var b0 := c0[vi * 4]; var b1 := c0[vi * 4 + 1]; var w0 := float(c0[vi * 4 + 2]) / 255.0
-				var yn := ((cur_new[b0] as Transform3D) * v).y * w0 + ((cur_new[b1] as Transform3D) * v).y * (1.0 - w0)
-				var yo := ((cur_old[b0] as Transform3D) * v).y * w0 + ((cur_old[b1] as Transform3D) * v).y * (1.0 - w0)
-				if yn < min_y_new: min_y_new = yn
-				if yo < min_y_old: min_y_old = yo
-			prev_new = cur_new; prev_old = cur_old
-		if max_jump_new > 90.0:
-			warnings.append("%s : saut d'os %.1f° sur %s (commun %.1f°)" % [clip, max_jump_new, jump_bone, max_jump_old])
-		if min_y_new < -0.02:
-			warnings.append("%s : sous le sol de %.1f cm (commun %.1f cm)" % [clip, -min_y_new * 100.0, maxf(0.0, -min_y_old * 100.0)])
-
-		var sets: Dictionary = inf.get("sets", {})
-		for gname: String in sets:
-			var grp: Array = sets[gname]
-			if clip in grp:
-				var sibs := []
-				for s in grp:
-					if str(s) != clip and str(s) not in tres.changed:
-						sibs.append(str(s))
-				if not sibs.is_empty():
-					warnings.append("%s : variantes du groupe '%s' restées communes : %s" % [clip, gname, ", ".join(sibs)])
+				if k == 0: continue
+				var q0 := (last[b] as Transform3D).basis.orthonormalized().get_rotation_quaternion()
+				var q1 := (current[b] as Transform3D).basis.orthonormalized().get_rotation_quaternion()
+				var degrees := rad_to_deg(q0.angle_to(q1))
+				if degrees > max_jump: max_jump = degrees; jump_bone = names[b]
+			for v in range(0, verts.size(), stride):
+				var a := c0[v * 4]; var b := c0[v * 4 + 1]; var w := float(c0[v * 4 + 2]) / 255.0
+				min_y = minf(min_y, ((current[a] as Transform3D) * verts[v]).y * w + ((current[b] as Transform3D) * verts[v]).y * (1.0 - w))
+			last = current
+		if max_jump > 90.0: warnings.append("%s : saut d'os %.1f° sur %s" % [clip, max_jump, jump_bone])
+		if min_y < -0.02: warnings.append("%s : sous le sol de %.1f cm" % [clip, -min_y * 100.0])
 
 func _write_lod0_msh(path: String, verts: PackedVector3Array, norms: PackedVector3Array, uvs: PackedVector2Array, c0: PackedByteArray, idx: PackedInt32Array) -> void:
 	var nv := verts.size(); var ni := idx.size()

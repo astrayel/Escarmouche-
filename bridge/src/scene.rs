@@ -172,6 +172,31 @@ fn death_state(horse: bool, above: bool, blast: bool, flame: bool, prone: bool, 
     [(DeathBlast, blast), (DeathBurn, flame), (DeathProne, prone), (DeathRun, moving)].into_iter().find(|&(s, yes)| yes && has(s)).map_or(base, |(s, _)| s)
 }
 
+/// États atteignables par une unité du jeu, avec toutes ses variantes installées.
+pub fn played_states(model: &str) -> Vec<&'static str> {
+    use Set::*;
+    if model.starts_with("custom_") { return vec![]; }
+    let stem = model.trim_end_matches("_b").trim_end_matches("_r");
+    let states = match stem {
+        "crew" => vec![Run, Walk, Haul, Dig, Gunner, Loader, Spotter, DeathB, DeathF, DeathBlast, Setup, MgGunner, MgLoader, MortarGunner, MortarLoader],
+        "cav_sabre" => vec![CIdleS, CGallopS, CStrike, CGStrike, CDeath, CWalk, CFlee, CDeathRun],
+        "cav_rifle" => vec![CIdleR, CGallopR, CAim, CGAim, CDeath, CWalk, CFlee, CDeathRun],
+        "sabre" => vec![SIdle, SRun, SStrike, Crawl, WalkHurt, Cower, HitBullet, HitBlade, HitBlast, DeathB, DeathF, DeathBlast, DeathBurn, DeathProne, DeathRun],
+        "rifle" | "smg" | "lmg" | "sniper" | "grenadier" | "sapper" | "flamer" | "officer" | "medic" => {
+            let bolt = matches!(stem, "rifle" | "sniper" | "grenadier" | "sapper"); let short = matches!(stem, "smg" | "flamer" | "medic" | "grenadier" | "officer");
+            let mut l = vec![if stem == "officer" { IdleLead } else if short { IdleShort } else { Idle }, Walk, RunFight, Flee, Crawl, WalkHurt, Cower, if bolt { AimBolt } else { Aim }, if bolt { ProneBolt } else { Prone }, Window, FireHurt, ProneIn, ProneOut, Dig, HitBullet, HitBlade, HitBlast, DeathB, DeathF, DeathBlast, DeathBurn, DeathProne, DeathRun];
+            if !short { l.push(Run); }
+            if stem != "flamer" { l.push(if bolt { KneelBolt } else { Kneel }); }
+            if matches!(stem, "smg" | "flamer" | "lmg") { l.extend([Reload, ReloadProne]); if stem != "flamer" { l.push(ReloadKneel); } }
+            if stem == "grenadier" { l.push(Throw); }
+            if matches!(stem, "medic" | "sapper") { l.push(Mend); }
+            if stem == "sapper" { l.extend([Mine, Plant, Build]); }
+            l
+        }
+        _ => vec![],
+    };
+    states.into_iter().map(|s| SETS[s as usize]).collect()
+}
 fn impact(unit: &Us, previous: &Us, events: &[Ev]) -> Option<Set> {
     let near = |x: i32, y: i32, radius: f32| [unit, previous].iter().any(|u| (x as f32 * F - u.x).hypot(y as f32 * F - u.z) <= radius);
     if events.iter().any(|e| matches!(e, Ev::Boom { x, y, z, r, k } if *k != 5 && [unit, previous].iter().any(|u| (*x as f32 * F - u.x).hypot(*y as f32 * F - u.z).hypot(*z as f32 * 0.01 - u.y - 0.8) <= *r as f32 * F))) { return Some(Set::HitBlast); }

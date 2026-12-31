@@ -22,7 +22,7 @@ static var info := {}
 static var custom_meta := {} # custom_<id> -> textures tirées du .glb
 
 static func drop_custom_cache(cname: String) -> void:
-	meshes.erase(cname); custom_meta.erase(cname); tables.erase(cname)
+	meshes.erase(cname); custom_meta.erase(cname); tables.erase(cname); descriptions.erase(cname)
 	for k in mats.keys().filter(func(x): return str(x).begins_with(cname + ":")): mats.erase(k)
 
 ## Vide le cache mémoire d'un modèle du jeu (utilisé par les outils sans interface).
@@ -107,7 +107,7 @@ static func _bake(sc: Node, rname: String, st: GLTFState = null) -> Dictionary:
 		nrm.resize(side, side); rgh.resize(side, side); o.normal = mipped(Image.create_from_data(side, side, false, Image.FORMAT_RGBA8, ClassDB.class_call_static("Core", "convert_normals", src[Mesh.ARRAY_NORMAL], src[Mesh.ARRAY_TANGENT], src[Mesh.ARRAY_TEX_UV], src[Mesh.ARRAY_INDEX], nrm.get_data(), rgh.get_data(), side)[0]))
 	if st != null and map:
 		var tres := read_gltf_table(st, rname)
-		if tres.matched > 0: o.table = tres.texture
+		if tres.texture != null: o.table = tres.texture; o.description = tres.desc
 	else:
 		var ap := sc.find_children("*", "AnimationPlayer", true, false)
 		if ap and map: o.table = _table(ap[0], rname)
@@ -219,7 +219,7 @@ static func _gltf_floats(gl: Dictionary, bufs: Array, acc_idx: int) -> PackedFlo
 		for j in comp: out[i * comp + j] = s[j]
 	return out
 
-static func _sample_v3(ts: PackedFloat32Array, vs: PackedFloat32Array, at: float) -> Vector3:
+static func _sample_v3(ts: PackedFloat32Array, vs: PackedFloat32Array, at: float, step := false) -> Vector3:
 	var m := ts.size(); if m == 0: return Vector3.ZERO
 	if m == 1 or at <= ts[0]: return Vector3(vs[0], vs[1], vs[2])
 	if at >= ts[m - 1]: var j := (m - 1) * 3; return Vector3(vs[j], vs[j + 1], vs[j + 2])
@@ -228,11 +228,11 @@ static func _sample_v3(ts: PackedFloat32Array, vs: PackedFloat32Array, at: float
 		var mid := (lo + hi) >> 1
 		if ts[mid] <= at: lo = mid
 		else: hi = mid
-	var dt := ts[hi] - ts[lo]; var u := (at - ts[lo]) / dt if dt > 1e-7 else 0.0
+	var dt := ts[hi] - ts[lo]; var u := (at - ts[lo]) / dt if not step and dt > 1e-7 else 0.0
 	var a := lo * 3; var b := hi * 3
 	return Vector3(vs[a], vs[a + 1], vs[a + 2]).lerp(Vector3(vs[b], vs[b + 1], vs[b + 2]), u)
 
-static func _sample_q(ts: PackedFloat32Array, vs: PackedFloat32Array, at: float) -> Quaternion:
+static func _sample_q(ts: PackedFloat32Array, vs: PackedFloat32Array, at: float, step := false) -> Quaternion:
 	var m := ts.size(); if m == 0: return Quaternion.IDENTITY
 	if m == 1 or at <= ts[0]: return Quaternion(vs[0], vs[1], vs[2], vs[3]).normalized()
 	if at >= ts[m - 1]: var j := (m - 1) * 4; return Quaternion(vs[j], vs[j + 1], vs[j + 2], vs[j + 3]).normalized()
@@ -241,100 +241,226 @@ static func _sample_q(ts: PackedFloat32Array, vs: PackedFloat32Array, at: float)
 		var mid := (lo + hi) >> 1
 		if ts[mid] <= at: lo = mid
 		else: hi = mid
-	var dt := ts[hi] - ts[lo]; var u := (at - ts[lo]) / dt if dt > 1e-7 else 0.0
+	var dt := ts[hi] - ts[lo]; var u := (at - ts[lo]) / dt if not step and dt > 1e-7 else 0.0
 	var a := lo * 4; var b := hi * 4
 	return Quaternion(vs[a], vs[a + 1], vs[a + 2], vs[a + 3]).normalized().slerp(Quaternion(vs[b], vs[b + 1], vs[b + 2], vs[b + 3]).normalized(), u)
 
-## Lit directement les animations d'un GLTFState (sans sur-échantillonnage destructif) sur la table `rname`.
-## Rend {data, texture, changed, matched, expected, unknown, warnings, matched_map, non_finite, cycle_breaks}.
-static func read_gltf_table(st: GLTFState, rname: String) -> Dictionary:
-	var base_img := bones(rname).get_image()
-	var inf: Dictionary = info[rname]; var par: Array = inf.rig.parents; var names: Array = inf.rig.names; var nb := names.size()
+## Échantillonne les pistes glTF et construit une texture autonome pour ce modèle.
+static func read_gltf_table(st: GLTFState, rname: String, model := "") -> Dictionary:
+	var base := bones(rname).get_image(); var inf: Dictionary = info[rname]
+	var names: Array = inf.rig.names; var parents: Array = inf.rig.parents; var nb := names.size()
 	var rests := range(nb).map(func(b): return rest(inf, b))
-	var base_data := base_img.get_data().to_float32_array(); var data := base_data.duplicate()
+	var inverse := rests.map(func(x: Transform3D): return x.affine_inverse())
+	var locals := range(nb).map(func(b): return local(rests, parents, b))
 	var order := []
-	while order.size() < nb: order.append_array(range(nb).filter(func(b): return b not in order and (par[b] < 0 or int(par[b]) in order)))
-	var gl: Dictionary = st.get_json(); var bufs: Array = st.get_buffers()
-	var nodes: Array = gl.get("nodes", []); var anims_raw: Array = gl.get("animations", [])
-	var by_name := {}
-	for i in anims_raw.size():
-		var aname := str(anims_raw[i].get("name", "anim_%d" % i))
-		if aname not in by_name: by_name[aname] = anims_raw[i]
-	var matched_map := {}; var used_acts := {}; var warnings := []; var unknown := []
-	for aname: String in by_name:
-		if inf.clips.has(aname): matched_map[aname] = aname; used_acts[aname] = true
-	var studio_done := {}
+	while order.size() < nb: order.append_array(range(nb).filter(func(b): return b not in order and (parents[b] < 0 or int(parents[b]) in order)))
+	var gl: Dictionary = st.get_json(); var buffers: Array = st.get_buffers(); var nodes: Array = gl.get("nodes", [])
+	var all: PackedStringArray = ClassDB.class_call_static("Core", "animation_states")
+	var played: PackedStringArray = ClassDB.class_call_static("Core", "animation_played", model) if model else PackedStringArray()
+	var aliases := {}
 	for e in UnitEditor.ANIMS:
-		var clip: String = e[3] if rname == "horse" else e[2]; var act := UnitEditor._anim_name(e)
-		if not inf.clips.has(clip) or act not in by_name: continue
-		used_acts[act] = true
-		if clip in matched_map:
-			if matched_map[clip] != act: warnings.append("doublon %s / %s : %s retenu" % [clip, act, clip])
-			continue
-		if clip in studio_done: continue
-		studio_done[clip] = true; matched_map[clip] = act
-	for aname: String in by_name:
-		if aname not in used_acts: unknown.append(aname)
-	var changed := []; var non_finite := false; var cycle_breaks := []
-	for clip: String in matched_map:
-		var act: String = matched_map[clip]; var ga: Dictionary = by_name[act]; var c: Array = inf.clips[clip]
-		var n := int(c[1]); var cyc := int(c[2]) == n; var span := n if cyc else n - 1
-		var samplers: Array = ga.get("samplers", []); var channels: Array = ga.get("channels", [])
-		var tr := {}; var length := 0.0
-		for ch in channels:
-			var tgt: Dictionary = ch.get("target", {})
-			if not tgt.has("node"): continue
-			var bname := str(nodes[int(tgt.node)].get("name", ""))
-			var path := str(tgt.get("path", ""))
-			var smp: Dictionary = samplers[int(ch.sampler)]
-			var ts := _gltf_floats(gl, bufs, int(smp.input))
-			var vs := _gltf_floats(gl, bufs, int(smp.output))
-			if ts.size() > 0: length = maxf(length, ts[ts.size() - 1])
-			tr[bname + ":" + path] = [ts, vs]
-		var exp_len := maxf(1, span) / rate(rname, clip)
-		if exp_len > 0.0 and length > 0.0 and absf(length - exp_len) / exp_len > 0.05:
-			warnings.append("%s : durée %.2fs vs %.2fs attendue" % [clip, length, exp_len])
-		var eval_at := func(at: float) -> Array:
-			var g := []; g.resize(nb)
-			for b in order:
-				var l := local(rests, par, b); var bn := str(names[b])
-				if (bn + ":rotation") in tr: var rq: Array = tr[bn + ":rotation"]; l.basis = Basis(_sample_q(rq[0], rq[1], at))
-				if (bn + ":scale") in tr: var sq: Array = tr[bn + ":scale"]; l.basis = l.basis.scaled_local(_sample_v3(sq[0], sq[1], at))
-				if (bn + ":translation") in tr: var pq: Array = tr[bn + ":translation"]; l.origin = _sample_v3(pq[0], pq[1], at)
-				g[b] = l if par[b] < 0 else (g[int(par[b])] as Transform3D) * l
-			return g
-		if cyc and length > 0.0:
-			var g0: Array = eval_at.call(0.0); var g1: Array = eval_at.call(length)
-			var mdp := 0.0; var mdq := 0.0
-			for b in nb:
-				var t0: Transform3D = g0[b]; var t1: Transform3D = g1[b]
-				mdp = maxf(mdp, t0.origin.distance_to(t1.origin))
-				mdq = maxf(mdq, rad_to_deg(t0.basis.orthonormalized().get_rotation_quaternion().angle_to(t1.basis.orthonormalized().get_rotation_quaternion())))
-			if mdp > 0.005 or mdq > 2.0:
-				cycle_breaks.append("%s : cycle non bouclé (écart %.1f mm, %.1f°)" % [clip, mdp * 1000.0, mdq])
-		var clip_buf := PackedFloat32Array(); clip_buf.resize(n * nb * 12); var clip_changed := false
-		for k in n:
-			var at := length * k / maxf(1, span)
-			var g: Array = eval_at.call(at)
-			for b in nb:
-				var gb: Transform3D = g[b]; var m: Transform3D = gb * (rests[b] as Transform3D).affine_inverse()
-				if not m.is_finite(): non_finite = true
-				var ci: int = (k * nb + b) * 12
-				for r in 3:
-					clip_buf[ci + r * 4] = m.basis.x[r]; clip_buf[ci + r * 4 + 1] = m.basis.y[r]
-					clip_buf[ci + r * 4 + 2] = m.basis.z[r]; clip_buf[ci + r * 4 + 3] = m.origin[r]
-				if not clip_changed:
-					var old_g: Transform3D = bone_xform(base_img, b, int(c[0]) + k) * (rests[b] as Transform3D)
-					var dp: float = gb.origin.distance_to(old_g.origin)
-					var dq: float = rad_to_deg(gb.basis.orthonormalized().get_rotation_quaternion().angle_to(old_g.basis.orthonormalized().get_rotation_quaternion()))
-					var ds: float = (gb.basis.get_scale() - old_g.basis.get_scale()).length()
-					if dp > 0.001 or dq > 0.2 or ds > 0.005: clip_changed = true
-		if clip_changed:
-			changed.append(clip)
-			var base_off := int(c[0]) * nb * 12
-			for j in clip_buf.size(): data[base_off + j] = clip_buf[j]
-	var tex := ImageTexture.create_from_image(Image.create_from_data(nb * 3, int(inf.frames), false, Image.FORMAT_RGBAF, data.to_byte_array()))
-	return {"data": data, "texture": tex, "changed": changed, "matched": matched_map.size(), "expected": inf.clips.size(), "unknown": unknown, "warnings": warnings + cycle_breaks, "matched_map": matched_map, "non_finite": non_finite}
+		var old: String = e[3] if rname == "horse" else e[2]
+		if old in inf.clips: aliases[UnitEditor._anim_name(e)] = old
+	var alternate := {"aimb":"aim", "kneelb":"kneel", "proneb":"prone", "idle_short":"idle", "idle_lead":"idle", "run_fight":"run"}
+	var stride := nb * 12; var candidates := {}; var records := {}; var warnings := []; var unknown := []; var refusals := []
+	var received := 0
+	var pattern := RegEx.create_from_string("^[a-z0-9_]+(\\.[a-z0-9_]+)*$")
+	var duplication := RegEx.create_from_string("\\.[0-9]{3}$")
+	for ga: Dictionary in gl.get("animations", []):
+		var action := str(ga.get("name", ""))
+		if action in records: warnings.append("nom répété : " + action); continue
+		var common := str(aliases.get(action, action))
+		var legacy: bool = common in inf.clips
+		var state := action.get_slice(".", 0); var states := []
+		if legacy:
+			for s: String in inf.sets:
+				if common in inf.sets[s]: states.append(s)
+		if state in all and pattern.search(action) and state not in states: states.append(state)
+		if states.is_empty(): unknown.append(action); continue
+		received += 1
+		if duplication.search(action): warnings.append("doublon Blender : " + action)
+		var tracks := {}; var duration := 0.0; var invalid := false
+		for ch: Dictionary in ga.get("channels", []):
+			var target: Dictionary = ch.get("target", {}); var property := str(target.get("path", ""))
+			if not target.has("node") or property not in ["translation", "rotation", "scale"]: continue
+			var b := names.find(str(nodes[int(target.node)].get("name", "")))
+			if b < 0: continue
+			var sampler: Dictionary = ga.samplers[int(ch.sampler)]; var kind := str(sampler.get("interpolation", "LINEAR"))
+			if kind not in ["LINEAR", "STEP"]:
+				refusals.append("%s : interpolation %s non prise en charge" % [action, kind]); invalid = true; break
+			var times := _gltf_floats(gl, buffers, int(sampler.input)); var values := _gltf_floats(gl, buffers, int(sampler.output))
+			var components := 4 if property == "rotation" else 3
+			if times.is_empty() or values.size() != times.size() * components or _non_finite(times) or _non_finite(values):
+				refusals.append("%s : clés invalides ou valeurs non finies" % action); invalid = true; break
+			if absf(times[0]) > 1e-5 or not _increasing(times):
+				refusals.append("%s : les temps doivent croître et commencer à 0 s" % action); invalid = true; break
+			duration = maxf(duration, times[-1]); tracks[[b, property]] = [times, values, kind == "STEP"]
+		if invalid: continue
+		if tracks.is_empty(): unknown.append(action); continue
+		var extras: Dictionary = ga.extras if ga.get("extras") is Dictionary else {}
+		var props := {}
+		for key in ["ips", "metres", "respiration", "poids"]:
+			if key not in extras: continue
+			var value: Variant = extras[key]
+			if (value is not float and value is not int) or not is_finite(value):
+				refusals.append("%s : propriété %s non finie ou non numérique" % [action, key]); invalid = true; break
+			props[key] = float(value)
+		if invalid: continue
+		if float(props.get("ips", 20)) < 5 or float(props.get("ips", 20)) > 30 or float(props.get("poids", 1)) <= 0 or float(props.get("poids", 1)) > 1e30 or float(props.get("metres", 1)) <= 0 or float(props.get("metres", 1)) > 1e6 or ("respiration" in props and (props.respiration < 0.0 or props.respiration >= duration)):
+			refusals.append("%s : propriété d'action hors limites" % action); continue
+		var old: Array = inf.clips[common] if legacy else []
+		var same := legacy and props.is_empty() and _matches_common(base, inf, common, duration, nb, rests, locals, parents, order, tracks)
+		var mode := _anim_mode(states[0]); var gait: bool = (common in inf.gait) if legacy else mode == "gait"
+		var cycle: bool = (old[2] == old[1]) if legacy else mode in ["gait", "cycle"]
+		var samples := PackedFloat32Array(); var n := 0; var loop := 0; var pace := 0.0
+		if not same:
+			var ips := float(props.get("ips", 20))
+			var breath := float(props.get("respiration", -1.0))
+			if breath < 0 and legacy and not cycle and int(old[2]) > 0: breath = minf(duration, (old[1] - old[2]) / float(old[3]))
+			if duration > 16384.0 / ips and not gait:
+				refusals.append("%s : plus de 16 384 images" % action); continue
+			if gait:
+				n = 14 if rname == "horse" else 20; loop = n
+				pace = float(props.get("metres", old[3] if legacy else _gait_metres(state, rname)))
+			elif cycle:
+				n = maxi(1, roundi(duration * ips)); loop = n; pace = n / maxf(duration, 1.0 / ips)
+			elif breath >= 0.0 and breath < duration:
+				var prefix := maxi(0, roundi(breath * ips)); loop = 8; n = prefix + loop
+				pace = prefix / breath if prefix > 0 else ips
+			else:
+				n = maxi(1, roundi(duration * ips) + 1); pace = maxi(1, n - 1) / maxf(duration, 1.0 / ips)
+			if n > 16384:
+				refusals.append("%s : plus de 16 384 images" % action); continue
+			if cycle or loop == 8:
+				var first := _evaluate(locals, parents, order, tracks, 0.0 if cycle else breath)
+				var last := _evaluate(locals, parents, order, tracks, duration)
+				if not _near_poses(first, last, 0.001, 0.2): warnings.append("%s : cycle non bouclé" % action)
+			samples.resize(n * stride)
+			for k in n:
+				var at := duration * k / maxi(1, n if cycle else n - 1)
+				if not cycle and loop == 8: at = k / pace if k < n - loop else breath + (duration - breath) * (k - (n - loop)) / loop
+				var transforms := _evaluate(locals, parents, order, tracks, at)
+				for b in nb:
+					var m: Transform3D = (transforms[b] as Transform3D) * (inverse[b] as Transform3D); var i := (k * nb + b) * 12
+					if not m.is_finite(): invalid = true
+					for j in 3: samples[i + j * 4] = m.basis.x[j]; samples[i + j * 4 + 1] = m.basis.y[j]; samples[i + j * 4 + 2] = m.basis.z[j]; samples[i + j * 4 + 3] = m.origin[j]
+			if invalid: refusals.append("%s : valeurs non finies" % action); continue
+		records[action] = {"same": same, "common": common, "samples": samples, "clip": [0, n, loop, pace], "gait": gait, "extras": props, "duration": duration}
+		for s: String in states:
+			if not candidates.has(s): candidates[s] = []
+			candidates[s].append(action)
+			if model and not played.is_empty() and s not in played and not same: warnings.append("%s : état %s jamais joué par %s" % [action, s, model])
+	var result := {"matched": received, "expected": inf.clips.size(), "changed": [], "unknown": unknown, "warnings": warnings, "refusals": refusals, "texture": null, "data": PackedFloat32Array(), "desc": {}, "states": {}, "inherited": {}, "absent": []}
+	if not refusals.is_empty(): return result
+	var supplied := {}
+	for s: String in candidates:
+		var variants: Array = candidates[s]
+		if variants.all(func(a): return records[a].same): continue
+		variants.sort()
+		for preferred in [s + ".base", s]:
+			if preferred in variants: variants.erase(preferred); variants.push_front(preferred)
+		if variants.size() > 255: refusals.append("%s : plus de 255 variantes" % s)
+		supplied[s] = variants
+		result.states[s] = variants.size()
+	var sets := {}
+	for s: String in all:
+		if s in supplied: sets[s] = supplied[s]
+		elif alternate.has(s) and supplied.has(alternate[s]):
+			sets[s] = supplied[alternate[s]]; result.inherited[s] = alternate[s]
+		elif s in inf.sets:
+			sets[s] = inf.sets[s]
+		elif all.find(s) >= 35 and (played.is_empty() or s in played): result.absent.append(s)
+	if supplied.is_empty() or not refusals.is_empty(): return result
+	var data := PackedFloat32Array(); var common_data := base.get_data().to_float32_array()
+	var desc := {"table": rname, "rig": rig_stamp(rname), "bones": nb, "frames": 0, "clips": {}, "sets": sets, "gait": [], "poids": {}, "fournis": supplied.keys() + result.inherited.keys(), "extras": {}, "durees": {}, "actions": []}
+	var copied := {}
+	for s: String in sets:
+		var is_own: bool = s in desc.fournis
+		var keys: Array = sets[s].duplicate()
+		for i in keys.size():
+			var a: String = keys[i]
+			var rec: Dictionary = records[a] if is_own else {}
+			if rec.is_empty() or rec.same:
+				var old_name := str(rec.get("common", a))
+				var dest := old_name
+				if records.has(dest) and not records[dest].same: dest = "@commun." + old_name
+				keys[i] = dest
+				if dest not in copied:
+					var c: Array = inf.clips[old_name].duplicate()
+					var f := int(c[0]); c[0] = data.size() / stride
+					data.append_array(common_data.slice(f * stride, (f + int(c[1])) * stride))
+					desc.clips[dest] = c
+					if old_name in inf.gait: desc.gait.append(dest)
+					copied[dest] = true
+				if is_own and dest not in desc.actions: desc.actions.append(dest)
+				continue
+			if a in copied: continue
+			var c: Array = rec.clip.duplicate()
+			c[0] = data.size() / stride
+			data.append_array(rec.samples); desc.clips[a] = c
+			if rec.gait: desc.gait.append(a)
+			if not rec.extras.is_empty(): desc.extras[a] = rec.extras
+			if rec.extras.has("poids"): desc.poids[a] = rec.extras.poids
+			desc.actions.append(a); desc.durees[a] = rec.duration; result.changed.append(a); copied[a] = true
+		sets[s] = keys
+		if data.size() / stride > 16384:
+			refusals.append("table du modèle : plus de 16 384 images"); return result
+	desc.frames = data.size() / stride
+	if desc.frames > 4000: warnings.append("table propre : %d images (%.2f Mio)" % [desc.frames, data.size() * 4.0 / 1048576.0])
+	result.data = data; result.desc = desc
+	result.texture = ImageTexture.create_from_image(Image.create_from_data(nb * 3, int(desc.frames), false, Image.FORMAT_RGBAF, data.to_byte_array()))
+	return result
+
+static func _non_finite(values: PackedFloat32Array) -> bool:
+	for v in values:
+		if not is_finite(v): return true
+	return false
+
+static func _increasing(times: PackedFloat32Array) -> bool:
+	for i in range(1, times.size()):
+		if times[i] <= times[i - 1]: return false
+	return true
+
+static func _evaluate(locals: Array, parents: Array, order: Array, tracks: Dictionary, at: float) -> Array:
+	var result := []; result.resize(locals.size())
+	for b in order:
+		var t: Transform3D = locals[b]
+		var q: Array = tracks.get([b, "rotation"], [])
+		var p: Array = tracks.get([b, "translation"], [])
+		var z: Array = tracks.get([b, "scale"], [])
+		if q: t.basis = Basis(_sample_q(q[0], q[1], at, q[2]))
+		if z: t.basis = t.basis.scaled_local(_sample_v3(z[0], z[1], at, z[2]))
+		if p: t.origin = _sample_v3(p[0], p[1], at, p[2])
+		result[b] = t if parents[b] < 0 else (result[int(parents[b])] as Transform3D) * t
+	return result
+
+static func _near_poses(first: Array, second: Array, dp: float, dq: float) -> bool:
+	for b in first.size():
+		var a: Transform3D = first[b]; var z: Transform3D = second[b]
+		if not a.is_finite() or not z.is_finite() or a.origin.distance_to(z.origin) > dp or (a.basis.get_scale() - z.basis.get_scale()).length() > 0.005: return false
+		if rad_to_deg(a.basis.orthonormalized().get_rotation_quaternion().angle_to(z.basis.orthonormalized().get_rotation_quaternion())) > dq: return false
+	return true
+
+static func _matches_common(base: Image, inf: Dictionary, clip: String, duration: float, nb: int, rests: Array, locals: Array, parents: Array, order: Array, tracks: Dictionary) -> bool:
+	var c: Array = inf.clips[clip]; var n := int(c[1]); var span := n if int(c[2]) == n else n - 1
+	var pace := float(c[3])
+	if clip in inf.gait: pace = n * (1.5 if pace < 1.5 else (2.9 if pace < 3.0 else 7.8)) / pace
+	if absf(duration - span / pace) > .0002: return false
+	for k in n:
+		var actual := _evaluate(locals, parents, order, tracks, duration * k / maxi(1, span)); var expected := []
+		for b in nb: expected.append(bone_xform(base, b, int(c[0]) + k) * (rests[b] as Transform3D))
+		if not _near_poses(actual, expected, .001, .2): return false
+	return true
+
+static func _anim_mode(state: String) -> String:
+	if state in ["run", "run_fight", "walk", "srun", "flee", "haul", "crawl", "walk_hurt", "cgallop_s", "cgallop_r", "cgstrike", "cgaim", "cwalk", "cflee"]: return "gait"
+	if state in ["idle", "idle_short", "idle_lead", "sidle", "cower", "dig", "mend", "mine", "plant", "build", "setup", "gunner", "spotter", "mg_gunner", "mortar_gunner", "cidle_s", "cidle_r", "graze"]: return "cycle"
+	return "once"
+
+static func _gait_metres(state: String, rname: String) -> float:
+	if state == "cwalk": return 1.9
+	if rname == "horse": return 5.2
+	return float({"crawl": .8, "walk_hurt": 1.1, "walk": 1.35, "flee": 2.05}.get(state, 1.95))
 
 ## Table d'os du jeu où les actions du .glb remplacent les clips de même nom ; les autres restent communs à toutes les unités.
 static func _table(ap: AnimationPlayer, rname: String) -> ImageTexture:
@@ -379,7 +505,9 @@ static func mesh(n: String) -> Array:
 		var glb := _find_unit_file(str(_custom_unit_def(n).get("custom_mesh", ""))); var got := bake_glb_to_game_mesh(glb, base(n)) if glb else {}; var l: Array[ArrayMesh] = [got.mesh if got else mesh(base(n))[0][0]]
 		if glb and not got: push_warning("%s : squelette différent de celui du jeu, modèle d'origine affiché" % glb.get_file())
 		for i in 3: l.append(far(l[-1]))
-		custom_meta[n] = got; if "table" in got: tables[n] = got.table
+		custom_meta[n] = got
+		if "table" in got: tables[n] = got.table
+		if "description" in got: descriptions[n] = JSON.stringify(got.description)
 		meshes[n] = [l, true]; return meshes[n]
 	var b := FileAccess.get_file_as_bytes(DIR + n + ".msh"); var out: Array[ArrayMesh] = []; var o := 12
 	for l in b.decode_u32(4):
@@ -404,15 +532,6 @@ static func rig(n: String) -> Array:
 	n = base(n); var kind := n.trim_suffix("_b").trim_suffix("_r")
 	if kind in RIG: return RIG[kind]
 	var b := n.get_slice("_", 0); return RIG.get(b, ["foot", Vector3.ZERO, -1] if b in FOOT else [])
-
-## Empreinte SHA-256 du découpage d'une table dans anims.json (os, images, clips).
-static func table_stamp(t: String) -> String:
-	if info.is_empty(): info = JSON.parse_string(FileAccess.get_file_as_string(DIR + "anims.json"))
-	var inf: Dictionary = info[t]; var keys: Array = inf.clips.keys(); keys.sort()
-	var parts := ["%d:%d" % [int(inf.bones), int(inf.frames)]]
-	for k in keys:
-		var c: Array = inf.clips[k]; parts.append("%s=%d,%d,%d,%.4f" % [k, int(c[0]), int(c[1]), int(c[2]), float(c[3])])
-	return "|".join(parts).sha256_text()
 
 static func bones(t: String) -> ImageTexture:
 	if t not in tables:
@@ -463,7 +582,7 @@ static func bones_for(mname: String, rname: String) -> ImageTexture:
 		var desc: Variant = JSON.parse_string(text) if text else null
 		if FileAccess.file_exists(p) and valid_table(desc, rname):
 			var raw := FileAccess.get_file_as_bytes(p)
-			if raw.size() == int(desc.bones) * int(desc.frames) * 48:
+			if raw.size() == int(desc.bones) * int(desc.frames) * 48 and (not desc.has("data_sha256") or FileAccess.get_sha256(p) == desc.data_sha256):
 				tables[key] = ImageTexture.create_from_image(Image.create_from_data(int(desc.bones) * 3, int(desc.frames), false, Image.FORMAT_RGBAF, raw))
 				descriptions[mname] = text
 				return tables[key]
@@ -547,4 +666,4 @@ static func _add(core: Object, root: Node, n: String, ms: Array, d: Array, mat: 
 		mms[l].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms[by]
 		var shade := MultiMeshInstance3D.new(); shades.append(shade); shade.multimesh = mm; shade.custom_aabb = mms[0].custom_aabb; shade.material_override = mat.call(by); shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; root.add_child(shade)
 	var r := rig(n); var table: String = r[0] if r else ""
-	core.add_batch(n, mms, PackedFloat32Array(d.slice(0, ms.size())), radius, shades, table, descriptions.get(base(n), ""))
+	core.add_batch(n, mms, PackedFloat32Array(d.slice(0, ms.size())), radius, shades, table, descriptions.get(n, descriptions.get(base(n), "")))

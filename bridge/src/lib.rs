@@ -90,6 +90,8 @@ impl Core {
     /// À appeler avant de recréer les lots : ceux de l'écran précédent sont libérés avec lui.
     #[func] fn drop_batches(&mut self) { self.scene.drop_batches(); }
     #[func] fn set_tables(&mut self, j: GString) { match serde_json::from_str(&j.to_string()) { Ok(t) => self.scene.set_tables(t), Err(e) => godot_error!("tables d'animation : {e}") } }
+    #[func] fn animation_states() -> PackedStringArray { SETS.iter().map(|n| GString::from(*n)).collect() }
+    #[func] fn animation_played(model: GString) -> PackedStringArray { played_states(&model.to_string()).into_iter().map(GString::from).collect() }
     /// Normales et rugosité entre le jeu (repère objet, rugosité en alpha) et glTF (tangentes, puis rugosité en vert). `t` : tangentes de Godot, images RGBA8 de côté `side`. `rgh` vide : jeu -> glTF, sinon glTF -> jeu.
     #[func] fn convert_normals(p: PackedVector3Array, t: PackedFloat32Array, uv: PackedVector2Array, idx: PackedInt32Array, n: PackedByteArray, rgh: PackedByteArray, side: i32) -> Array<PackedByteArray> { let back = !rgh.is_empty(); let src = if back { rough(n.as_slice(), Some(rgh.as_slice())) } else { n.to_vec() }; let o = tangent(p.as_slice(), t.as_slice(), uv.as_slice(), idx.as_slice(), &src, side as usize, back); [Some(o), (!back).then(|| rough(&src, None))].into_iter().flatten().map(|v| PackedByteArray::from(v.as_slice())).collect() }
     /// Image RGBA8 du jeu (masque d'équipe en alpha) teintée comme par le nuanceur, opaque.
