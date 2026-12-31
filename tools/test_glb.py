@@ -43,7 +43,7 @@ def read_msh(path: Path):
 
 def backup_model(mname: str, bdir: Path) -> list[Path]:
     saved = []
-    for p in list(MODELS.glob(f"{mname}.msh")) + list(MODELS.glob(f"{mname}_a*.png")) + list(MODELS.glob(f"{mname}_n*.png")):
+    for p in list(MODELS.glob(f"{mname}.msh")) + list(MODELS.glob(f"{mname}_a*.png")) + list(MODELS.glob(f"{mname}_n*.png")) + list(MODELS.glob(f"{mname}.propre.*")):
         shutil.copy2(p, bdir / p.name)
         saved.append(p)
     rep = MODELS / "remplaces.txt"
@@ -55,7 +55,7 @@ def backup_model(mname: str, bdir: Path) -> list[Path]:
 def restore_model(mname: str, bdir: Path) -> None:
     for p in bdir.iterdir():
         shutil.copy2(p, MODELS / p.name)
-    for extra in (MODELS / f"{mname}.propre.bones", MODELS / f"{mname}.propre.json"):
+    for extra in MODELS.glob(f"{mname}.propre.*"):
         if extra.exists() and not (bdir / extra.name).exists():
             extra.unlink()
     rep = MODELS / "remplaces.txt"
@@ -116,8 +116,11 @@ def main() -> int:
         tdir = Path(tmp)
         bdir = tdir / "backup"; bdir.mkdir()
         wdir = tdir / "work"; wdir.mkdir()
-        backup_model(mname, bdir)
+        saved = backup_model(mname, bdir)
         try:
+            for path in saved:
+                if ".propre." in path.name:
+                    path.unlink()
             orig_lods = read_msh(MODELS / f"{mname}.msh")
             orig_a = np.asarray(Image.open(MODELS / f"{mname}_a.png").convert("RGBA"))
             orig_n = np.asarray(Image.open(MODELS / f"{mname}_n.png").convert("RGBA"))
