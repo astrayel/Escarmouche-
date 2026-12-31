@@ -201,6 +201,87 @@ pub fn choose_crew(kind: u8, class: Class, moving: bool, sp: f32, dig: bool, j: 
         _ => [Gunner, Loader, Spotter][j],
     }
 }
+/// États effectivement joués par un modèle d'origine, déduits directement de la cascade.
+pub fn played_sets(model: &str) -> Vec<&'static str> {
+    let base = model.strip_suffix("_b").or_else(|| model.strip_suffix("_r")).unwrap_or(model);
+    let mut seen = [false; 64];
+    let all = |_: Set| true;
+    if base == "crew" {
+        for &(wk, cls) in &[(k::GUN, Class::Gun), (k::ATGUN, Class::Gun), (k::FLAK, Class::Gun), (k::HMG, Class::Foot), (k::MORTAR, Class::Foot)] {
+            let n = posts(wk).len();
+            for mv in [false, true] {
+                for sp in [1.0, 2.5] {
+                    for dig in [false, true] {
+                        for j in 0..n { seen[choose_crew(wk, cls, mv, sp, dig, j, &all) as usize] = true; }
+                    }
+                }
+            }
+        }
+        for push in [false, true] { for back in [false, true] { seen[choose_death(false, false, push, false, false, false, back, &all) as usize] = true; } }
+        return SETS.iter().enumerate().filter(|(i, _)| seen[*i]).map(|(_, &s)| s).collect();
+    }
+    let Some(ki) = rules().units.iter().position(|u| u.id == base && !u.custom) else { return vec![]; };
+    let kind = ki as u8; let d = unit(kind);
+    if !matches!(d.class, Class::Foot | Class::Horse) || d.crew > 0 { return vec![]; }
+    let horse = d.class == Class::Horse;
+    let sab = kind == k::SABRE || kind == k::CAV_SABRE;
+    let bolt = matches!(kind, k::RIFLE | k::SNIPER | k::GRENADIER | k::SAPPER);
+    let short = matches!(kind, k::SMG | k::FLAMER | k::MEDIC | k::GRENADIER | k::OFFICER);
+    let gren = kind == k::GRENADIER;
+    let has_mag = d.w.iter().any(|w| w.mag > 0);
+    let has_heal = d.heal > 0;
+    let ords: &[Ok_] = if horse || sab { &[Ok_::Idle] } else if kind == k::SAPPER { &[Ok_::Idle, Ok_::Dig, Ok_::Mine, Ok_::Charge, Ok_::Bridge] } else { &[Ok_::Idle, Ok_::Dig] };
+    let fks: &[u8] = if has_heal { &[0, 9] } else { &[0] };
+    let reloads: &[f32] = if has_mag { &[-1.0, 0.5] } else { &[-1.0] };
+    let hits: &[Option<Set>] = if horse { &[None] } else { &[None, Some(Set::HitBullet), Some(Set::HitBlade), Some(Set::HitBlast)] };
+    let prevs: &[Set] = if horse { &[Set::CIdleR] } else { &[Set::Idle, Set::Crawl, Set::Prone, Set::ProneBolt] };
+    for &mv in &[false, true] {
+        for &sp in if mv { &[1.0_f32, 2.5, 6.0][..] } else { &[0.0_f32][..] } {
+            for &rout in &[false, true] {
+                for &engaged in &[false, true] {
+                    for &(firing, fire, since) in &[(false, 0u32, 99.0_f32), (false, 1, 2.0), (false, 1, 0.8), (true, 1, 0.2)] {
+                        for &ord in ords {
+                            for &fk in fks {
+                                for &post in if horse { &[false][..] } else { &[false, true][..] } {
+                                    for &still in if mv { &[0u16][..] } else { &[0u16, 20, 40, 220][..] } {
+                                        for &id_hash in &[0.1_f32, 0.8] {
+                                            for &hp in &[0.2_f32, 1.0] {
+                                                for &supp in &[0.0_f32, 60.0, 80.0] {
+                                                    for &reload in reloads {
+                                                        for &prev in prevs {
+                                                            for &was_crawl in &[false, true] {
+                                                                for &hit in hits {
+                                                                    let u = UnitAnim { kind, horse, sab, bolt, short, gren, mv, sp, rout, engaged, firing, since, fire, fk, ord, post, still, id_hash, hp, supp, reload, prev, was_crawl, hit, casting: false, trans: None };
+                                                                    seen[choose_set(&u, &all) as usize] = true;
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for push in [false, true] {
+        for burn in [false, true] {
+            for was_prone in [false, true] {
+                for was_mv in [false, true] {
+                    for back in [false, true] {
+                        seen[choose_death(horse, false, push, burn, was_prone, was_mv, back, &all) as usize] = true;
+                    }
+                }
+            }
+        }
+    }
+    SETS.iter().enumerate().filter(|(i, _)| seen[*i]).map(|(_, &s)| s).collect()
+}
 fn pick(l: &[(Clip, f32)], h: f32) -> usize {
     if l.len() <= 1 { return 0; }
     let tot: f32 = l.iter().map(|c| c.1).sum();
@@ -846,4 +927,12 @@ fn variant_dur_uses_played_variant() {
         assert!((variant_dur(&cs, id1, s, 42) - 2.0).abs() < 1e-4);
     }
 }
+#[test]
+fn played_sets_grenadier() {
+    let s = played_sets("grenadier_b");
+    for expected in ["throw", "aimb", "kneelb", "fire_hurt", "window", "idle_short", "cower"] {
+        assert!(s.contains(&expected), "grenadier_b devrait jouer {expected}, obtenu: {s:?}");
+    }
+}
+
 
