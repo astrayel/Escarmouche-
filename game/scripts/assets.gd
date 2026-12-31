@@ -18,6 +18,7 @@ static var meshes := {}      # nom -> [Array[ArrayMesh], texturé]
 static var mats := {}
 static var tables := {}
 static var info := {}
+static var propre_meta := {} # nom -> {"raw": String, "info": Dictionary} ou {}
 static var custom_meta := {} # custom_<id> -> textures tirées du .glb
 
 static func drop_custom_cache(cname: String) -> void:
@@ -26,7 +27,7 @@ static func drop_custom_cache(cname: String) -> void:
 
 ## Vide le cache mémoire d'un modèle du jeu (utilisé par les outils sans interface).
 static func drop_model_cache(mname: String) -> void:
-	meshes.erase(mname); tables.erase(mname + ".propre")
+	meshes.erase(mname); tables.erase(mname + ".propre"); propre_meta.erase(mname)
 	for k in mats.keys().filter(func(x): return str(x).begins_with(mname + ":")): mats.erase(k)
 
 static func _find_unit_file(fname: String) -> String:
@@ -404,6 +405,17 @@ static func rig(n: String) -> Array:
 	if kind in RIG: return RIG[kind]
 	var b := n.get_slice("_", 0); return RIG.get(b, ["foot", Vector3.ZERO, -1] if b in FOOT else [])
 
+## Empreinte SHA-256 du squelette `rig` d'une table dans anims.json.
+static func rig_stamp(t: String) -> String:
+	if info.is_empty(): info = JSON.parse_string(FileAccess.get_file_as_string(DIR + "anims.json"))
+	var inf: Dictionary = info[t]
+	if "rig" not in inf: return ("%d" % int(inf.bones)).sha256_text()
+	var r: Dictionary = inf.rig; var parts := []
+	for i in r.names.size():
+		var p: Array = r.rest[i]
+		parts.append("%s:%d:%.4f,%.4f,%.4f" % [str(r.names[i]), int(r.parents[i]), float(p[0]), float(p[1]), float(p[2])])
+	return "|".join(parts).sha256_text()
+
 ## Empreinte SHA-256 du découpage d'une table dans anims.json (os, images, clips).
 static func table_stamp(t: String) -> String:
 	if info.is_empty(): info = JSON.parse_string(FileAccess.get_file_as_string(DIR + "anims.json"))
@@ -419,14 +431,36 @@ static func bones(t: String) -> ImageTexture:
 		tables[t] = ImageTexture.create_from_image(Image.create_from_data(int(info[t].bones) * 3, int(info[t].frames), false, Image.FORMAT_RGBAF, FileAccess.get_file_as_bytes(DIR + t + ".bones")))
 	return tables[t]
 
+## Description d'une table propre (`<mname>.propre.json`) si présente et à l'empreinte `rig` valide.
+static func propre_info(mname: String, rname: String) -> Dictionary:
+	if mname in propre_meta: return propre_meta[mname]
+	var bp := DIR + mname + ".propre.bones"; var jp := DIR + mname + ".propre.json"
+	if not FileAccess.file_exists(bp): propre_meta[mname] = {}; return {}
+	if not FileAccess.file_exists(jp):
+		if not FileAccess.file_exists(DIR + mname + ".propre.sha256"):
+			push_warning("%s : table propre sans .json (à réintégrer), repli sur %s" % [mname, rname])
+		propre_meta[mname] = {}; return {}
+	bones(rname); var inf: Dictionary = info[rname]; var raw := FileAccess.get_file_as_string(jp); var d: Variant = JSON.parse_string(raw)
+	if d is Dictionary and str(d.get("table", "")) == rname and str(d.get("rig", "")) == rig_stamp(rname) and int(d.get("bones", 0)) == int(inf.bones) and int(d.get("frames", 0)) > 0 and int(d.get("frames", 0)) <= 16384:
+		var blen := FileAccess.get_file_as_bytes(bp).size()
+		if blen == int(d.bones) * int(d.frames) * 48:
+			propre_meta[mname] = {"raw": raw, "info": d}; return propre_meta[mname]
+	push_warning("%s : empreinte propre périmée ou invalide, repli sur %s" % [mname, rname])
+	propre_meta[mname] = {}; return {}
+
 ## Table propre du modèle (`<mname>.propre.bones`) si présente et à l'empreinte valide, sinon table commune `rname`.
 static func bones_for(mname: String, rname: String) -> ImageTexture:
 	var key := mname + ".propre"
 	if key in tables: return tables[key]
-	var p := DIR + mname + ".propre.bones"
-	if FileAccess.file_exists(p):
-		bones(rname); var inf: Dictionary = info[rname]; var sp := DIR + mname + ".propre.sha256"
-		var ok_stamp := FileAccess.file_exists(sp) and FileAccess.get_file_as_string(sp).strip_edges() == table_stamp(rname)
+	var pm := propre_info(mname, rname)
+	if not pm.is_empty():
+		var raw := FileAccess.get_file_as_bytes(DIR + mname + ".propre.bones")
+		tables[key] = ImageTexture.create_from_image(Image.create_from_data(int(pm.info.bones) * 3, int(pm.info.frames), false, Image.FORMAT_RGBAF, raw))
+		return tables[key]
+	var p := DIR + mname + ".propre.bones"; var sp := DIR + mname + ".propre.sha256"
+	if FileAccess.file_exists(p) and FileAccess.file_exists(sp):
+		bones(rname); var inf: Dictionary = info[rname]
+		var ok_stamp := FileAccess.get_file_as_string(sp).strip_edges() == table_stamp(rname)
 		var raw := FileAccess.get_file_as_bytes(p)
 		if ok_stamp and raw.size() == int(inf.bones) * int(inf.frames) * 48:
 			tables[key] = ImageTexture.create_from_image(Image.create_from_data(int(inf.bones) * 3, int(inf.frames), false, Image.FORMAT_RGBAF, raw))
@@ -474,15 +508,18 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 	bones("foot"); core.drop_batches(); core.set_tables(FileAccess.get_file_as_string(DIR + "anims.json"))  # texte brut : JSON.stringify changerait les entiers en flottants
 	for n: String in names():
 		if n.begins_with("grass"): continue
-		var ms: Array = mesh(n)[0]; var unit := not rig(n).is_empty() or n.begins_with("mortar") or n.begins_with("hmg"); var d := []
+		var ms: Array = mesh(n)[0]; var r := rig(n); var unit := not r.is_empty() or n.begins_with("mortar") or n.begins_with("hmg"); var d := []
 		if n.begins_with("tree"): d = [85., 190., World3.END]
 		elif n in ["mine", "grenade", "bomb"]: d = [140., 140.]
-		elif unit: d = [30., 90., 200., World3.END] if ms.size() > 3 else [90., 200., World3.END] if rig(n).is_empty() or rig(n)[0] in ["foot", "horse"] else [130., 260., World3.END]
+		elif unit: d = [30., 90., 200., World3.END] if ms.size() > 3 else [90., 200., World3.END] if r.is_empty() or r[0] in ["foot", "horse"] else [130., 260., World3.END]
 		elif n.begins_with("sign"): d = [260.]
 		else:
 			d = [95., 240., World3.END] if ms.size() > 2 else [95., 170., World3.END]
 			if ms.size() == 2: ms = ms + [far(ms[1])]
 		_add(core, root, n, ms, d.map(func(v): return v * detail if v < 500. else v), func(l): return material(n, mini(l, mesh(n)[0].size() - 1)), ms[0].get_aabb().size.length())
+		if r:
+			var pm := propre_info(base(n), r[0])
+			core.set_model_table(n, pm.raw if not pm.is_empty() else r[0])
 	var q := QuadMesh.new(); q.size = Vector2(2, 2)
 	var fl := PlaneMesh.new(); fl.size = Vector2(1.5, .95); fl.subdivide_width = 10; fl.orientation = PlaneMesh.FACE_Z; fl.center_offset = Vector3(.78, 2.95, 0)
 	var ch := BoxMesh.new(); ch.size = Vector3(.24, .16, .2); var dc := SphereMesh.new(); dc.radius = .11; dc.height = .19; dc.radial_segments = 6; dc.rings = 3
