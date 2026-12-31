@@ -263,7 +263,7 @@ static func read_gltf_table(st: GLTFState, rname: String, model := "") -> Dictio
 		if old in inf.clips: aliases[UnitEditor._anim_name(e)] = old
 	var alternate := {"aimb":"aim", "kneelb":"kneel", "proneb":"prone", "idle_short":"idle", "idle_lead":"idle", "run_fight":"run"}
 	var stride := nb * 12; var candidates := {}; var records := {}; var warnings := []; var unknown := []; var refusals := []
-	var received := 0
+	var received := 0; var crafted_frames := 0
 	var pattern := RegEx.create_from_string("^[a-z0-9_]+(\\.[a-z0-9_]+)*$")
 	var duplication := RegEx.create_from_string("\\.[0-9]{3}$")
 	for ga: Dictionary in gl.get("animations", []):
@@ -331,6 +331,9 @@ static func read_gltf_table(st: GLTFState, rname: String, model := "") -> Dictio
 				n = maxi(1, roundi(duration * ips) + 1); pace = maxi(1, n - 1) / maxf(duration, 1.0 / ips)
 			if n > 16384:
 				refusals.append("%s : plus de 16 384 images" % action); continue
+			crafted_frames += n
+			if crafted_frames > 16384:
+				refusals.append("table du modèle : plus de 16 384 images"); break
 			if cycle or loop == 8:
 				var first := _evaluate(locals, parents, order, tracks, 0.0 if cycle else breath)
 				var last := _evaluate(locals, parents, order, tracks, duration)

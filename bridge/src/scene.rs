@@ -106,6 +106,53 @@ impl Set {
     fn timed(self) -> bool { self.reaction() || matches!(self, Set::Cast | Set::ProneIn | Set::ProneOut) }
     fn reload(self) -> bool { matches!(self, Set::Reload | Set::ReloadKneel | Set::ReloadProne) }
 }
+/// Données du rendu qui déterminaient l'état avant l'ajout des gardes.
+struct LegacyFacts { kind: u8, id: u32, horse: bool, sabre: bool, bolt: bool, short: bool, moving: bool, engaged: bool, firing: bool, still: u16, post: bool, fire: u32, weapon: u8, grenade: bool, since: f32, order: Ok_, rout: bool, speed: f32, previous: Set }
+impl LegacyFacts {
+    fn arm(&self, auto: Set, bolt: Set) -> Set { if self.bolt { bolt } else { auto } }
+    fn posture(&self) -> Set {
+        use Set::*;
+        if self.post { self.arm(Aim, AimBolt) }
+        else if matches!(self.kind, k::LMG | k::SNIPER) && self.still > 12 { self.arm(Prone, ProneBolt) }
+        else if self.still > 30 && self.kind != k::FLAMER && hash(self.id) > 0.35 { self.arm(Kneel, KneelBolt) }
+        else { self.arm(Aim, AimBolt) }
+    }
+    fn state(&self) -> Set {
+        use Set::*;
+        if self.horse {
+            return match (self.sabre, self.moving) {
+                (true, true) => if self.firing { CGStrike } else { CGallopS },
+                (true, false) => if self.firing { CStrike } else { CIdleS },
+                (false, true) => if self.engaged && self.since < 0.6 { CGAim } else { CGallopR },
+                _ => if self.engaged { CAim } else { CIdleR },
+            };
+        }
+        if self.moving {
+            return if self.rout && !self.sabre { Flee } else if self.sabre { SRun } else if self.engaged { RunFight }
+                else if self.speed < AMBLE + if self.previous == Walk { 0.3 } else { 0.0 } { Walk }
+                else if self.short { RunFight } else { Run };
+        }
+        if self.sabre { return if self.firing { SStrike } else { SIdle }; }
+        if matches!(self.order, Ok_::Mine | Ok_::Charge | Ok_::Dig) { return Dig; }
+        if self.weapon == 9 && self.fire > 0 && self.since < 1.2 { return Mend; }
+        if self.grenade && self.weapon == 0 && self.since < 0.95 && self.fire > 0 { return Throw; }
+        if self.engaged && self.weapon != 9 { return self.posture(); }
+        if !self.post && self.still > 200 && matches!(self.kind, k::LMG | k::SNIPER) { return self.arm(Prone, ProneBolt); }
+        match self.kind { k::OFFICER => IdleLead, _ if self.short => IdleShort, _ => Idle }
+    }
+}
+
+fn model_guard(kind: u8, custom: bool, state: Set) -> bool {
+    use Set::*;
+    custom || match state {
+        ProneIn | ProneOut => matches!(kind, k::LMG | k::SNIPER),
+        ReloadProne => kind == k::LMG,
+        ReloadKneel => matches!(kind, k::SMG | k::LMG),
+        Cast => false,
+        _ => true,
+    }
+}
+
 /// La cascade historique fournit le repli. Les gardes ne peuvent choisir qu'un état fourni.
 #[derive(Default)]
 struct AnimFacts { base: Set, previous: Set, posture: Set, horse: bool, sabre: bool, moving: bool, speed: f32, rout: bool, suppression: i32, hp: f32, bolt: bool, post: bool, firing: bool, aiming: bool, cast: bool, impact: Option<Set>, order: Ok_, sapper: bool, reload: bool, running_once: bool, crawl_prone: bool }
@@ -195,7 +242,10 @@ pub fn played_states(model: &str) -> Vec<&'static str> {
         }
         _ => vec![],
     };
-    states.into_iter().map(|s| SETS[s as usize]).collect()
+    let kind = match stem {
+        "smg" => k::SMG, "lmg" => k::LMG, "sniper" => k::SNIPER, _ => k::RIFLE,
+    };
+    states.into_iter().filter(|&s| model_guard(kind, false, s)).map(|s| SETS[s as usize]).collect()
 }
 fn impact(unit: &Us, previous: &Us, events: &[Ev]) -> Option<Set> {
     let near = |x: i32, y: i32, radius: f32| [unit, previous].iter().any(|u| (x as f32 * F - u.x).hypot(y as f32 * F - u.z) <= radius);
@@ -541,14 +591,15 @@ impl Scene {
             } else if d.class.rolls() || team { let r = match c.kind { k::SIDECAR => 0.33, k::GUN => 0.62, k::ATGUN => 0.42, k::FLAK => 0.36, _ if d.class == Class::Track => 0.27, _ => 0.5 }; a.wheel = (a.wheel + sp * dt / r / 6.2832 * if d.class == Class::Track { 0.5 } else { 1.0 }).fract(); let f = a.wheel * 16.0; row = if d.class.rolls() { (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract()) } else { (0.0, 0.0, 0.0) }; if team { let foot = cb.map(|b| bs[b as usize].clips.as_ref()).or_else(|| self.common.get("foot").map(Arc::as_ref)); if let Some(foot) = foot { a.phase = (a.phase + sp * dt / foot[if sp < AMBLE { Set::Walk } else { Set::Run } as usize][0].3).fract(); } } }
             else {
                 let horse = d.class == Class::Horse; let sab = c.kind == k::SABRE || c.kind == k::CAV_SABRE || (d.custom && d.w.first().is_some_and(|w| w.k == Wk::Sabre)); let mv = c.moving && sp > 0.3; let engaged = c.tgt || c.fire > 0 && since < 3.0;
-                use Set::*; let bolt = matches!(c.kind, k::RIFLE | k::SNIPER | k::GRENADIER | k::SAPPER) || (d.custom && d.w.first().is_some_and(|w| matches!(w.k, Wk::Rifle | Wk::Sniper))); let short = matches!(c.kind, k::SMG | k::FLAMER | k::MEDIC | k::GRENADIER | k::OFFICER) || (d.custom && d.w.first().is_some_and(|w| matches!(w.k, Wk::Smg | Wk::Flame | Wk::Grenade))); let arm = |auto: Set, b: Set| if bolt { b } else { auto };
-                let base = if horse { match (sab, mv) { (true, true) => if firing { CGStrike } else { CGallopS }, (true, false) => if firing { CStrike } else { CIdleS }, (false, true) => if engaged && since < 0.6 { CGAim } else { CGallopR }, _ => if engaged { CAim } else { CIdleR } } }
-                    else if mv { if c.rout && !sab { Flee } else if sab { SRun } else if engaged { RunFight } else if sp < if a.clip == Walk { AMBLE + 0.3 } else { AMBLE } { Walk } else if short { RunFight } else { Run } } else if sab { if firing { SStrike } else { SIdle } } else if matches!(c.ord, Ok_::Mine | Ok_::Charge | Ok_::Dig) { Dig } else if c.fk == 9 && c.fire > 0 && since < 1.2 { Mend } else if (c.kind == k::GRENADIER || d.custom && d.w.first().is_some_and(|w| w.k == Wk::Grenade)) && c.fk == 0 && since < 0.95 && c.fire > 0 { Throw }
-                    else if engaged && c.fk != 9 { if c.post { arm(Aim, AimBolt) } else if matches!(c.kind, k::LMG | k::SNIPER) && c.still > 12 { arm(Prone, ProneBolt) } else if c.still > 30 && c.kind != k::FLAMER && hash(c.id) > 0.35 { arm(Kneel, KneelBolt) } else { arm(Aim, AimBolt) } }
-                    else if !c.post && c.still > 200 && matches!(c.kind, k::LMG | k::SNIPER) { arm(Prone, ProneBolt) } else { match c.kind { k::OFFICER => IdleLead, _ if short => IdleShort, _ => Idle } };
-                let clips = &bs[b as usize].clips; let has = |s: Set| clips[s as usize].supplied;
+                use Set::*;
+                let bolt = matches!(c.kind, k::RIFLE | k::SNIPER | k::GRENADIER | k::SAPPER) || (d.custom && d.w.first().is_some_and(|w| matches!(w.k, Wk::Rifle | Wk::Sniper)));
+                let short = matches!(c.kind, k::SMG | k::FLAMER | k::MEDIC | k::GRENADIER | k::OFFICER) || (d.custom && d.w.first().is_some_and(|w| matches!(w.k, Wk::Smg | Wk::Flame | Wk::Grenade)));
+                let grenade = c.kind == k::GRENADIER || d.custom && d.w.first().is_some_and(|w| w.k == Wk::Grenade);
+                let legacy = LegacyFacts { kind: c.kind, id: c.id, horse, sabre: sab, bolt, short, moving: mv, engaged, firing, still: c.still, post: c.post, fire: c.fire, weapon: c.fk, grenade, since, order: c.ord, rout: c.rout, speed: sp, previous: a.clip };
+                let base = legacy.state();
+                let clips = &bs[b as usize].clips; let has = |s: Set| clips[s as usize].supplied && model_guard(c.kind, d.custom, s);
                 let active = &clips[a.clip as usize]; let running_once = a.clip.timed() && a.elapsed < active[(a.alt as usize).min(active.len() - 1)].1 / active[(a.alt as usize).min(active.len() - 1)].3;
-                let posture = if c.post { arm(Aim, AimBolt) } else if matches!(c.kind, k::LMG | k::SNIPER) && c.still > 12 { arm(Prone, ProneBolt) } else if c.still > 30 && c.kind != k::FLAMER && hash(c.id) > 0.35 { arm(Kneel, KneelBolt) } else { arm(Aim, AimBolt) };
+                let posture = legacy.posture();
                 let recent = |event: u32| event != 0 && tick.wrapping_sub(event) <= 1;
                 let impact = a.impact.take().filter(|(_, when)| recent(*when)).map(|(s, _)| s);
                 let clip = animation(&AnimFacts { base, previous: a.clip, posture, horse, sabre: sab, moving: mv, speed: sp, rout: c.rout, suppression: c.suppression, hp: c.hp, bolt, post: c.post, firing, aiming: base.aim(), cast: recent(a.cast), impact, order: c.ord, sapper: c.kind == k::SAPPER, reload: c.reload.is_some(), running_once, crawl_prone: a.crawl_prone }, has);
