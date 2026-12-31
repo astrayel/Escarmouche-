@@ -107,7 +107,7 @@ impl Set {
     fn works(self) -> bool { use Set::*; matches!(self, Dig | Mend | Mine | Plant | Build | Setup | Cower) }
     /// Rechargement à durée imposée.
     fn reloads(self) -> bool { use Set::*; matches!(self, Reload | ReloadKneel | ReloadProne) }
-    fn prone(self) -> bool { use Set::*; matches!(self, Prone | ProneBolt | ReloadProne | Crawl) }
+    fn prone(self) -> bool { use Set::*; matches!(self, Prone | ProneBolt | ReloadProne | Crawl | ProneIn) }
     fn standing(self) -> bool { use Set::*; !matches!(self, Prone | ProneBolt | ReloadProne | Crawl | Kneel | KneelBolt | ReloadKneel | ProneIn) }
 }
 /// Faits d'une unité à pied ou à cheval pour la cascade pure de choix d'état.
@@ -208,6 +208,14 @@ fn pick(l: &[(Clip, f32)], h: f32) -> usize {
     let mut t = h.clamp(0.0, 0.999999) * tot;
     for (i, &(_, w)) in l.iter().enumerate() { t -= w; if t < 0.0 { return i; } }
     l.len() - 1
+}
+fn pick_alt(l: &[(Clip, f32)], id: u32, s: Set, event_tick: u32) -> usize {
+    pick(l, if s.blow() { hash(id ^ event_tick.wrapping_mul(97)) } else { hash(id ^ 0x5A17) })
+}
+fn variant_dur(cs: &ClipSet, id: u32, s: Set, event_tick: u32) -> f32 {
+    let l = cs.get(s);
+    if l.is_empty() { return 0.0; }
+    l[pick_alt(l, id, s, event_tick)].0.dur()
 }
 pub const TREES: usize = 0; pub const PROPS: usize = 1; pub const BUILDS: usize = 2; pub const SPANS: usize = 3; const RAILS: usize = 4; const CHIMNEY: u32 = 1 << 20; pub const TRIM: u32 = 1 << 21; /* à la suite de TRIM */ const SIGN: usize = 1 << 21; const CORNER: u32 = 1 << 23; const CELL: f32 = 32.0;
 /// Places des servants autour de leur pièce : (x, z) en mètres.
@@ -594,12 +602,12 @@ impl Scene {
                 if let Some(ct) = self.pending_casts.remove(&c.id) { a.cast_tick = ct; }
                 if let Some((hs, ht)) = self.pending_hits.remove(&c.id) { if a.hit == 0 { a.hit = hs as u8; a.hit_tick = ht; } }
                 let cast_el = if a.cast_tick > 0 { (tick.wrapping_sub(a.cast_tick) as f32 + alpha - 1.0).max(0.0) / TPS as f32 } else { 1e9 };
-                if a.cast_tick > 0 && (mv || !cs.has(Set::Cast) || cast_el >= cs.get(Set::Cast)[0].0.dur()) { a.cast_tick = 0; }
+                if a.cast_tick > 0 && (mv || !cs.has(Set::Cast) || cast_el >= variant_dur(cs, c.id, Set::Cast, a.cast_tick)) { a.cast_tick = 0; }
                 let hit_set = Set::from_u8(a.hit).filter(|_| a.hit != 0);
                 let hit_el = if a.hit != 0 { (tick.wrapping_sub(a.hit_tick) as f32 + alpha - 1.0).max(0.0) / TPS as f32 } else { 1e9 };
-                if let Some(hs) = hit_set { if mv || !cs.has(hs) || hit_el >= cs.get(hs)[0].0.dur() { a.hit = 0; } }
+                if let Some(hs) = hit_set { if mv || !cs.has(hs) || hit_el >= variant_dur(cs, c.id, hs, a.hit_tick) { a.hit = 0; } }
                 let trans_set = Set::from_u8(a.trans).filter(|_| a.trans != 0);
-                if let Some(tr) = trans_set { a.trans_t += dt; if mv || !cs.has(tr) || a.trans_t >= cs.get(tr)[0].0.dur() { a.trans = 0; a.trans_t = 0.0; } }
+                if let Some(tr) = trans_set { a.trans_t += dt; if mv || !cs.has(tr) || a.trans_t >= variant_dur(cs, c.id, tr, 0) { a.trans = 0; a.trans_t = 0.0; } }
                 let inp = UnitAnim { kind: c.kind, horse, sab, bolt, short, gren, mv, sp, rout: c.rout, engaged, firing, since, fire: c.fire, fk: c.fk, ord: c.ord, post: c.post, still: c.still, id_hash: hash(c.id), hp: c.hp, supp: c.supp, reload: c.reload, prev: a.clip, was_crawl: a.was_crawl, hit: Set::from_u8(a.hit).filter(|_| a.hit != 0), casting: a.cast_tick > 0, trans: Set::from_u8(a.trans).filter(|_| a.trans != 0) };
                 let clip = choose_set(&inp, &|s| cs.has(s));
                 if matches!(clip, Set::ProneIn | Set::ProneOut) && a.trans != clip as u8 { a.trans = clip as u8; a.trans_t = 0.0; }
@@ -608,7 +616,7 @@ impl Scene {
                 // chaque homme garde son allure et sa tenue au tir ; les coups et les gestes d'attente sont tirés à mesure
                 let l = cs.get(clip); let own = hash(c.id ^ 0x5A17); let pace = 0.85 + 0.3 * own; let fresh = clip != a.clip;
                 let seed_blow = match clip { Set::Cast => a.cast_tick, Set::HitBullet | Set::HitBlade | Set::HitBlast => a.hit_tick, _ => c.fire };
-                let mut alt = if clip.rests() { if fresh { 0 } else { (a.alt as usize).min(l.len() - 1) } } else { pick(l, if clip.blow() { hash(c.id ^ seed_blow.wrapping_mul(97)) } else { own }) };
+                let mut alt = if clip.rests() { if fresh { 0 } else { (a.alt as usize).min(l.len() - 1) } } else { pick_alt(l, c.id, clip, seed_blow) };
                 if mv { a.phase = (a.phase + sp * dt / l[alt].0.3).fract(); } else if clip.rests() || clip.works() { a.phase += dt * pace * l[alt].0.3 / l[alt].0.1; if a.phase >= 1.0 || a.turn == 0 { a.phase = a.phase.fract(); if clip.rests() { a.turn += 1; let h = hash(c.id.wrapping_mul(31).wrapping_add(a.turn)); alt = if c.post { 0 } else { pick(l, h) }; } } }
                 let off = if clip.rests() && !c.post { (hash(c.id ^ 0x3C5) - 0.5) * if horse { 0.6 } else { 1.0 } } else { 0.0 }; a.off += (off - a.off) * (dt * if off == 0.0 { 12.0 } else { 3.0 }).min(1.0);
                 if !clip.rests() { a.turn = a.turn.max(1); }
@@ -794,3 +802,48 @@ fn etats_29_cascade() {
     assert_eq!(choose_death(true, false, false, false, false, true, true, &all), CDeathRun);
     assert_eq!(choose_death(true, false, false, false, false, true, true, &none), CDeath);
 }
+#[test]
+fn prone_in_sequence() {
+    use Set::*;
+    let all = |_: Set| true;
+    let mut prev = Idle;
+    let mut trans: Option<Set> = None;
+    let mut trans_t = 0.0f32;
+    let dur = 0.5f32;
+    let mut seq = Vec::new();
+    for _ in 0..4 {
+        if trans.is_some() { trans_t += 0.3; if trans_t >= dur { trans = None; trans_t = 0.0; } }
+        let inp = UnitAnim { kind: k::SNIPER, bolt: true, engaged: true, still: 20, prev, trans, hp: 1.0, reload: -1.0, ..Default::default() };
+        let clip = choose_set(&inp, &all);
+        if matches!(clip, ProneIn | ProneOut) && trans != Some(clip) { trans = Some(clip); trans_t = 0.0; }
+        prev = clip;
+        seq.push(clip);
+    }
+    assert_eq!(seq, vec![ProneIn, ProneIn, ProneBolt, ProneBolt]);
+    // Puis se relève sans boucler sur ProneOut
+    let mut up = Vec::new();
+    for _ in 0..4 {
+        if trans.is_some() { trans_t += 0.3; if trans_t >= dur { trans = None; trans_t = 0.0; } }
+        let inp = UnitAnim { kind: k::SNIPER, bolt: true, engaged: false, still: 5, prev, trans, hp: 1.0, reload: -1.0, ..Default::default() };
+        let clip = choose_set(&inp, &all);
+        if matches!(clip, ProneIn | ProneOut) && trans != Some(clip) { trans = Some(clip); trans_t = 0.0; }
+        prev = clip;
+        up.push(clip);
+    }
+    assert_eq!(up, vec![ProneOut, ProneOut, Idle, Idle]);
+}
+#[test]
+fn variant_dur_uses_played_variant() {
+    let mut cs = ClipSet { sets: vec![Vec::new(); SETS.len()] };
+    let short = Clip(0.0, 4.0, 0.0, 20.0);  // 4 / 20 = 0.2 s
+    let long = Clip(4.0, 40.0, 0.0, 20.0);  // 40 / 20 = 2.0 s
+    for s in [Set::Cast, Set::HitBullet, Set::ProneIn] {
+        cs.sets[s as usize] = vec![(short, 1.0), (long, 1.0)];
+        let l = cs.get(s);
+        let id0 = (1u32..500).find(|&id| pick_alt(l, id, s, 42) == 0).expect("variante 0");
+        let id1 = (1u32..500).find(|&id| pick_alt(l, id, s, 42) == 1).expect("variante 1");
+        assert!((variant_dur(&cs, id0, s, 42) - 0.2).abs() < 1e-4);
+        assert!((variant_dur(&cs, id1, s, 42) - 2.0).abs() < 1e-4);
+    }
+}
+
