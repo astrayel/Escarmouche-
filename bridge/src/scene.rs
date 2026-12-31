@@ -239,7 +239,7 @@ pub fn played_sets(model: &str) -> Vec<&'static str> {
         for &sp in if mv { &[1.0_f32, 2.5, 6.0][..] } else { &[0.0_f32][..] } {
             for &rout in &[false, true] {
                 for &engaged in &[false, true] {
-                    for &firing in &[false, true] {
+                    for &(firing, fire, since) in &[(false, 0u32, 99.0_f32), (false, 1, 2.0), (false, 1, 0.8), (true, 1, 0.2)] {
                         for &ord in ords {
                             for &fk in fks {
                                 for &post in if horse { &[false][..] } else { &[false, true][..] } {
@@ -251,7 +251,7 @@ pub fn played_sets(model: &str) -> Vec<&'static str> {
                                                         for &prev in prevs {
                                                             for &was_crawl in &[false, true] {
                                                                 for &hit in hits {
-                                                                    let u = UnitAnim { kind, horse, sab, bolt, short, gren, mv, sp, rout, engaged, firing, since: if firing { 0.2 } else { 0.8 }, fire: if firing || fk == 9 || gren { 1 } else { 0 }, fk, ord, post, still, id_hash, hp, supp, reload, prev, was_crawl, hit, casting: false, trans: None };
+                                                                    let u = UnitAnim { kind, horse, sab, bolt, short, gren, mv, sp, rout, engaged, firing, since, fire, fk, ord, post, still, id_hash, hp, supp, reload, prev, was_crawl, hit, casting: false, trans: None };
                                                                     seen[choose_set(&u, &all) as usize] = true;
                                                                 }
                                                             }
@@ -927,4 +927,12 @@ fn variant_dur_uses_played_variant() {
         assert!((variant_dur(&cs, id1, s, 42) - 2.0).abs() < 1e-4);
     }
 }
+#[test]
+fn played_sets_grenadier() {
+    let s = played_sets("grenadier_b");
+    for expected in ["throw", "aimb", "kneelb", "fire_hurt", "window", "idle_short", "cower"] {
+        assert!(s.contains(&expected), "grenadier_b devrait jouer {expected}, obtenu: {s:?}");
+    }
+}
+
 
