@@ -83,10 +83,12 @@ fn mi(x: f32) -> i32 { (x * M as f32) as i32 }
 #[godot_api]
 impl Core {
     // ------------------------------------------------------------ rendu
-    #[func] fn add_batch(&mut self, name: GString, mms: Array<Gd<MultiMeshInstance3D>>, dist: PackedFloat32Array, radius: f32, shades: Array<Gd<MultiMeshInstance3D>>) { self.scene.add_batch(name.to_string(), mms.iter_shared().zip(dist.as_slice().iter().copied()).enumerate().map(|(i, (m, d))| (std::iter::once(m).chain(shades.get(i)).collect(), d)), radius); }
+    #[func] fn add_batch(&mut self, name: GString, mms: Array<Gd<MultiMeshInstance3D>>, dist: PackedFloat32Array, radius: f32, shades: Array<Gd<MultiMeshInstance3D>>, table: GString, own: GString) {
+        let own = if own.is_empty() { None } else { match serde_json::from_str(&own.to_string()) { Ok(t) => Some(t), Err(e) => { godot_error!("table d'animation de {name} : {e}"); None } } };
+        self.scene.add_batch(name.to_string(), &table.to_string(), own, mms.iter_shared().zip(dist.as_slice().iter().copied()).enumerate().map(|(i, (m, d))| (std::iter::once(m).chain(shades.get(i)).collect(), d)), radius); }
     /// À appeler avant de recréer les lots : ceux de l'écran précédent sont libérés avec lui.
     #[func] fn drop_batches(&mut self) { self.scene.drop_batches(); }
-    #[func] fn set_tables(&mut self, j: GString) { match serde_json::from_str(&j.to_string()) { Ok(t) => self.scene.tabs = t, Err(e) => godot_error!("tables d'animation : {e}") } }
+    #[func] fn set_tables(&mut self, j: GString) { match serde_json::from_str(&j.to_string()) { Ok(t) => self.scene.set_tables(t), Err(e) => godot_error!("tables d'animation : {e}") } }
     /// Normales et rugosité entre le jeu (repère objet, rugosité en alpha) et glTF (tangentes, puis rugosité en vert). `t` : tangentes de Godot, images RGBA8 de côté `side`. `rgh` vide : jeu -> glTF, sinon glTF -> jeu.
     #[func] fn convert_normals(p: PackedVector3Array, t: PackedFloat32Array, uv: PackedVector2Array, idx: PackedInt32Array, n: PackedByteArray, rgh: PackedByteArray, side: i32) -> Array<PackedByteArray> { let back = !rgh.is_empty(); let src = if back { rough(n.as_slice(), Some(rgh.as_slice())) } else { n.to_vec() }; let o = tangent(p.as_slice(), t.as_slice(), uv.as_slice(), idx.as_slice(), &src, side as usize, back); [Some(o), (!back).then(|| rough(&src, None))].into_iter().flatten().map(|v| PackedByteArray::from(v.as_slice())).collect() }
     /// Image RGBA8 du jeu (masque d'équipe en alpha) teintée comme par le nuanceur, opaque.

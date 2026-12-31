@@ -17,6 +17,7 @@ const FMT := (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) 
 static var meshes := {}      # nom -> [Array[ArrayMesh], texturé]
 static var mats := {}
 static var tables := {}
+static var descriptions := {} # modèle -> JSON brut de sa table propre
 static var info := {}
 static var custom_meta := {} # custom_<id> -> textures tirées du .glb
 
@@ -26,7 +27,7 @@ static func drop_custom_cache(cname: String) -> void:
 
 ## Vide le cache mémoire d'un modèle du jeu (utilisé par les outils sans interface).
 static func drop_model_cache(mname: String) -> void:
-	meshes.erase(mname); tables.erase(mname + ".propre")
+	meshes.erase(mname); tables.erase(mname + ".propre"); descriptions.erase(mname)
 	for k in mats.keys().filter(func(x): return str(x).begins_with(mname + ":")): mats.erase(k)
 
 static func _find_unit_file(fname: String) -> String:
@@ -419,20 +420,56 @@ static func bones(t: String) -> ImageTexture:
 		tables[t] = ImageTexture.create_from_image(Image.create_from_data(int(info[t].bones) * 3, int(info[t].frames), false, Image.FORMAT_RGBAF, FileAccess.get_file_as_bytes(DIR + t + ".bones")))
 	return tables[t]
 
-## Table propre du modèle (`<mname>.propre.bones`) si présente et à l'empreinte valide, sinon table commune `rname`.
+## Empreinte du squelette dans l'ordre des lignes du jeu.
+static func rig_stamp(t: String) -> String:
+	if info.is_empty(): info = JSON.parse_string(FileAccess.get_file_as_string(DIR + "anims.json"))
+	var data: Dictionary = info[t].rig
+	var parts := PackedStringArray()
+	for i in data.names.size():
+		parts.append("%s:%d" % [data.names[i], int(data.parents[i])])
+		for v in data.rest[i]: parts.append("%.6f" % float(v))
+	return "|".join(parts).sha256_text()
+
+## Les plages et références doivent toutes tomber dans la texture du modèle.
+static func valid_table(desc: Variant, rname: String) -> bool:
+	if desc is not Dictionary or desc.get("table") != rname or desc.get("rig") != rig_stamp(rname): return false
+	var nb: int = info[rname].bones; var nf: Variant = desc.get("frames")
+	if desc.get("bones") != nb or (nf is not int and nf is not float) or nf != floorf(nf) or nf < 1 or nf > 16384: return false
+	var clips: Variant = desc.get("clips"); var sets: Variant = desc.get("sets"); var weights: Variant = desc.get("poids", {})
+	if clips is not Dictionary or clips.is_empty() or sets is not Dictionary or weights is not Dictionary: return false
+	for c in clips.values():
+		if c is not Array or c.size() != 4: return false
+		for v in c:
+			if (v is not float and v is not int) or not is_finite(v): return false
+		if c[0] != floorf(c[0]) or c[1] != floorf(c[1]) or c[2] != floorf(c[2]) or c[0] < 0 or c[1] < 1 or c[0] + c[1] > nf or c[2] < 0 or c[2] > c[1] or c[3] <= 0 or c[3] > 1e6: return false
+	for l in sets.values():
+		if l is not Array or l.is_empty() or l.size() > 255: return false
+		for name in l:
+			if name is not String or name not in clips: return false
+	for name in weights:
+		var w: Variant = weights[name]
+		if name not in clips or (w is not float and w is not int) or not is_finite(w) or w <= 0 or w > 1e30: return false
+	return true
+
+## Image commune ou table propre dont la description et le binaire sont appariés.
 static func bones_for(mname: String, rname: String) -> ImageTexture:
 	var key := mname + ".propre"
 	if key in tables: return tables[key]
-	var p := DIR + mname + ".propre.bones"
-	if FileAccess.file_exists(p):
-		bones(rname); var inf: Dictionary = info[rname]; var sp := DIR + mname + ".propre.sha256"
-		var ok_stamp := FileAccess.file_exists(sp) and FileAccess.get_file_as_string(sp).strip_edges() == table_stamp(rname)
-		var raw := FileAccess.get_file_as_bytes(p)
-		if ok_stamp and raw.size() == int(inf.bones) * int(inf.frames) * 48:
-			tables[key] = ImageTexture.create_from_image(Image.create_from_data(int(inf.bones) * 3, int(inf.frames), false, Image.FORMAT_RGBAF, raw))
-			return tables[key]
-		push_warning("%s : empreinte propre périmée ou invalide, repli sur %s" % [mname, rname])
-	return bones(rname)
+	var common := bones(rname)
+	if not info[rname].has("rig"): return common
+	var p := DIR + key + ".bones"; var jp := DIR + key + ".json"
+	if FileAccess.file_exists(p) or FileAccess.file_exists(jp):
+		var text := FileAccess.get_file_as_string(jp) if FileAccess.file_exists(jp) else ""
+		var desc: Variant = JSON.parse_string(text) if text else null
+		if FileAccess.file_exists(p) and valid_table(desc, rname):
+			var raw := FileAccess.get_file_as_bytes(p)
+			if raw.size() == int(desc.bones) * int(desc.frames) * 48:
+				tables[key] = ImageTexture.create_from_image(Image.create_from_data(int(desc.bones) * 3, int(desc.frames), false, Image.FORMAT_RGBAF, raw))
+				descriptions[mname] = text
+				return tables[key]
+		push_warning("%s : table propre invalide ou périmée, à réintégrer" % mname)
+	tables[key] = common
+	return common
 
 ## Images par seconde d'un clip ; une allure, réglée en mètres par cycle, est montrée à sa vitesse usuelle.
 static func rate(t: String, clip: String) -> float:
@@ -509,4 +546,5 @@ static func _add(core: Object, root: Node, n: String, ms: Array, d: Array, mat: 
 	for l in (by if ms.size() > 1 and not overlay else 0):
 		mms[l].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms[by]
 		var shade := MultiMeshInstance3D.new(); shades.append(shade); shade.multimesh = mm; shade.custom_aabb = mms[0].custom_aabb; shade.material_override = mat.call(by); shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY; root.add_child(shade)
-	core.add_batch(n, mms, PackedFloat32Array(d.slice(0, ms.size())), radius, shades)
+	var r := rig(n); var table: String = r[0] if r else ""
+	core.add_batch(n, mms, PackedFloat32Array(d.slice(0, ms.size())), radius, shades, table, descriptions.get(base(n), ""))

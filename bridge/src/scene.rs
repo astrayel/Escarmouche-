@@ -2,7 +2,7 @@
 use crate::{body::*, eglise::Church};
 use godot::{classes::{MultiMesh, MultiMeshInstance3D, RenderingServer}, prelude::*};
 use sim::{build::*, catalog::{family, material, shade, works, HEADS}, fx::*, plan::{self, Plan}, look::{BARE, KEEP}, map::{g, o, Obj, WATER}, nav::BLOCK, rules::*, world::*};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 pub const F: f32 = 1.0 / M as f32;
 pub const ANG: f32 = std::f32::consts::TAU / 65536.0;
 const STRIDE: usize = 20;
@@ -28,7 +28,7 @@ impl Lod {
         for (node, mm) in &mut self.mms { if turn { node.set_visible(show); } if let Some(b) = &buf { if mm.get_instance_count() != self.cap as i32 { mm.set_instance_count(self.cap as i32); } rs.multimesh_set_buffer(mm.get_rid(), b); } mm.set_visible_instance_count(n as i32); }
     }
 }
-pub struct Batch { lods: Vec<Lod>, pub radius: f32 }
+pub struct Batch { lods: Vec<Lod>, pub radius: f32, clips: Arc<ClipSets> }
 impl Batch { fn put(&mut self, v: &View, key: u32, at: &mut u32, m: &[f32; 12], col: &[f32; 4], cus: [f32; 4]) { let d2 = (m[3] - v.cam.x).powi(2) + (m[7] - v.cam.y).powi(2) + (m[11] - v.cam.z).powi(2); if let Some(l) = self.lods.iter_mut().find(|l| d2 < l.dist * l.dist) { fill(l.slot(key, at, v.now), m, col, &cus); } } }
 fn fill(d: &mut [f32], m: &[f32; 12], col: &[f32; 4], cus: &[f32; 4]) { d[..12].copy_from_slice(m); d[12..16].copy_from_slice(col); d[16..].copy_from_slice(cus); }
 /// Point de vue de l'image courante.
@@ -44,13 +44,13 @@ pub fn hash(i: u32) -> f32 { ((i.wrapping_mul(2654435761) >> 12) & 1023) as f32 
 #[derive(Clone, Copy, Default)]
 pub struct Us { pub id: u32, pub kind: u8, pub owner: u8, pub x: f32, pub y: f32, pub z: f32, pub dir: u16, pub tdir: u16, pub hp: f32, pub show: bool, pub inside: bool, pub moving: bool, pub still: u16, pub fire: u32, pub fk: u8, pub ord: Ok_, pub mines: u8, pub tgt: bool, pub rout: bool, pub slope: [f32; 2], /* tireur visible à sa fenêtre */ pub post: bool }
 #[derive(Clone, Copy, Default)]
-struct An { at: [u32; 4], id: u32, clip: Set, alt: u8, /* tirages d'attente */ turn: u32, /* écart de cap au repos */ off: f32, t: f32, phase: f32, row: f32, blend: f32, old: f32, wheel: f32, trail: f32, y: f32, slope: [f32; 2], tur: f32, /* suspension : tangage et roulis, leurs vitesses, allure et cap précédents */ sus: [f32; 2], sv: [f32; 2], sp: f32, yaw: f32 }
+struct An { at: [u32; 4], id: u32, batch: Option<u16>, clip: Set, alt: u8, /* tirages d'attente */ turn: u32, /* écart de cap au repos */ off: f32, t: f32, phase: f32, row: f32, blend: f32, old: f32, wheel: f32, trail: f32, y: f32, slope: [f32; 2], tur: f32, /* suspension : tangage et roulis, leurs vitesses, allure et cap précédents */ sus: [f32; 2], sv: [f32; 2], sp: f32, yaw: f32 }
 /// Corps (`clip`) ou épave.
 struct Corpse { b: u16, m: [f32; 12], col: [f32; 4], t: f32, clip: Option<Clip>, tdir: f32, key: u32, at: u32, arc: Arc_, down: bool }
 /// Animal du décor, sans effet sur la partie. `h` > 0 : oiseau.
 struct Beast { b: u16, p: [f32; 3], yaw: f32, v: f32, t: f32, phase: f32, clip: Set, s: f32, home: [f32; 2], h: f32, at: u32 }
 /// Première image, nombre d'images, images bouclées en fin de clip, puis images par seconde ou mètres par cycle.
-#[derive(serde::Deserialize, Clone, Copy)]
+#[derive(serde::Deserialize, Clone, Copy, PartialEq, Debug)]
 pub struct Clip(f32, f32, f32, f32);
 impl Clip {
     /// Images à mélanger et part de la seconde, pour une position en images. La fin tourne en boucle ou reste figée.
@@ -61,12 +61,26 @@ impl Clip {
 }
 const BREATH: f32 = 3.2;
 #[derive(serde::Deserialize, Clone)]
-pub struct Table { clips: HashMap<String, Clip>, #[serde(default)] sets: HashMap<String, Vec<String>> }
+pub struct Table { clips: HashMap<String, Clip>, #[serde(default)] sets: HashMap<String, Vec<String>>, #[serde(default, rename = "poids")] weights: HashMap<String, f32> }
+type ClipSets = [Choices; SETS.len()];
+struct Choices { clips: Vec<Clip>, weights: Vec<f64> }
+impl std::ops::Deref for Choices { type Target = [Clip]; fn deref(&self) -> &[Clip] { &self.clips } }
+impl Choices {
+    fn from_tables(name: &str, tables: &[&Table]) -> Self {
+        let entries = tables.iter().filter_map(|t| Some((*t, t.sets.get(name)?))).flat_map(|(t, l)| l.iter().filter_map(|c| Some((*t.clips.get(c)?, f64::from(t.weights.get(c).copied().unwrap_or(1.0))))));
+        let (mut clips, weights): (Vec<_>, Vec<_>) = entries.unzip();
+        let weights = if weights.windows(2).all(|p| p[0] == p[1]) { vec![] } else { let mut acc = 0.0; weights.into_iter().map(|w| { acc += w; acc }).collect() };
+        if clips.is_empty() { clips.push(Clip(0.0, 1.0, 0.0, 1.0)); }
+        Self { clips, weights }
+    }
+}
+fn compile_tables(tables: &[&Table]) -> Arc<ClipSets> { Arc::new(std::array::from_fn(|i| Choices::from_tables(SETS[i], tables))) }
+
 /// Écriteau libre saisi par le joueur : matrice 3×4, texte, couleur de fond.
 #[derive(Clone)]
 pub struct SignText { pub m: [f32; 12], pub text: String, pub col: [f32; 3] }
 #[derive(Default)]
-pub struct Scene { pub batches: Vec<Batch>, pub names: HashMap<String, u16>, /* nombre de variantes d'un modèle : nom, nom-1, nom-2… */ alts: HashMap<String, u32>, pub tabs: HashMap<String, Table>, /* TREES, PROPS, BUILDS, SPANS, RAILS */ pub fixed: [Vec<Vec<Inst>>; 5], /* écriteaux libres par bâtiment */ pub sign_texts: Vec<Vec<SignText>>, /* porteurs de drapeaux CTF : (couleur, id unité) */ pub ctf_carriers: Vec<(u8, u32)>, /* mailles de CELL m */ grid: Vec<Vec<(u8, u32)>>, gw: usize, nk: u32, frame: u32, beasts: Vec<Beast>, rng: Option<Rng>, pub extra: Vec<Inst>, falling: Vec<(usize, f32)>, bodies: Vec<Body>, /* solides en chute admis à la fois */ pub debris: usize, pub thuds: Vec<Thud>, /* souffles et tirs (cible, cap) du tic */ pub blasts: Vec<Blast>, pub shots: Vec<(f32, f32, f32)>, pub trails: Vec<f32>, corpses: Vec<Corpse>, an: Vec<An>, clips: Vec<Vec<Clip>>, pub drawn: usize, pub time: f32 }
+pub struct Scene { pub batches: Vec<Batch>, pub names: HashMap<String, u16>, /* nombre de variantes d'un modèle : nom, nom-1, nom-2… */ alts: HashMap<String, u32>, common: HashMap<String, Arc<ClipSets>>, /* TREES, PROPS, BUILDS, SPANS, RAILS */ pub fixed: [Vec<Vec<Inst>>; 5], /* écriteaux libres par bâtiment */ pub sign_texts: Vec<Vec<SignText>>, /* porteurs de drapeaux CTF : (couleur, id unité) */ pub ctf_carriers: Vec<(u8, u32)>, /* mailles de CELL m */ grid: Vec<Vec<(u8, u32)>>, gw: usize, nk: u32, frame: u32, beasts: Vec<Beast>, rng: Option<Rng>, pub extra: Vec<Inst>, falling: Vec<(usize, f32)>, bodies: Vec<Body>, /* solides en chute admis à la fois */ pub debris: usize, pub thuds: Vec<Thud>, /* souffles et tirs (cible, cap) du tic */ pub blasts: Vec<Blast>, pub shots: Vec<(f32, f32, f32)>, pub trails: Vec<f32>, corpses: Vec<Corpse>, an: Vec<An>, fallback: Option<Arc<ClipSets>>, pub drawn: usize, pub time: f32 }
 /// Jeux de variantes, dans l'ordre de `SETS` (voir FOOT_SETS et CAV_SETS dans anim.py).
 #[derive(Clone, Copy, PartialEq, Default)]
 enum Set { #[default] Idle, IdleShort, IdleLead, Run, RunFight, Walk, Flee, Haul, Aim, AimBolt, Kneel, KneelBolt, Prone, ProneBolt, Throw, Dig, Mend, Gunner, Loader, Spotter, DeathB, DeathF, SIdle, SRun, SStrike, CIdleS, CGallopS, CStrike, CGStrike, CIdleR, CGallopR, CAim, CGAim, CDeath, Graze }
@@ -80,7 +94,10 @@ impl Set {
     fn blow(self) -> bool { use Set::*; matches!(self, Throw | SStrike | CStrike | CGStrike) }
     fn works(self) -> bool { matches!(self, Set::Dig | Set::Mend) }
 }
-fn pick(l: &[Clip], h: f32) -> usize { ((h * l.len() as f32) as usize).min(l.len() - 1) }
+fn pick(l: &Choices, h: f32) -> usize {
+    if let Some(total) = l.weights.last() { l.weights.partition_point(|&w| w <= f64::from(h) * total).min(l.len() - 1) }
+    else { ((h * l.len() as f32) as usize).min(l.len() - 1) }
+}
 pub const TREES: usize = 0; pub const PROPS: usize = 1; pub const BUILDS: usize = 2; pub const SPANS: usize = 3; const RAILS: usize = 4; const CHIMNEY: u32 = 1 << 20; pub const TRIM: u32 = 1 << 21; /* à la suite de TRIM */ const SIGN: usize = 1 << 21; const CORNER: u32 = 1 << 23; const CELL: f32 = 32.0;
 /// Places des servants autour de leur pièce : (x, z) en mètres.
 fn posts(kind: u8) -> &'static [(f32, f32)] { match kind { k::GUN => &[(-0.95, -0.7), (0.95, -0.9), (0.55, -2.3)], k::ATGUN => &[(-0.75, -0.6), (0.8, -0.8), (0.1, -2.0)], k::MORTAR => &[(-0.75, -0.25), (0.75, -0.2), (0.2, -1.1)], k::HMG => &[(0.0, -0.85), (0.72, -0.55)], k::FLAK => &[(-0.36, -0.85), (0.75, -0.3), (0.3, -1.4)], _ => &[] } }
@@ -99,15 +116,25 @@ const SHOP: [[f32; 3]; 8] = [[0.13, 0.25, 0.18], [0.36, 0.09, 0.08], [0.12, 0.18
 fn turret(kind: u8) -> Option<f32> { match kind { k::TANK => Some(1.52), k::LTANK => Some(1.27), k::HTANK => Some(1.95), k::ACAR => Some(1.7), k::GUNBOAT => Some(1.35), k::MONITOR => Some(1.75), _ => None } }
 const LIE: f32 = std::f32::consts::FRAC_PI_2;
 impl Scene {
-    pub fn reset(&mut self) { self.fixed.iter_mut().for_each(|f| f.clear()); self.sign_texts.clear(); self.ctf_carriers.clear(); self.grid.clear(); self.beasts.clear(); self.extra.clear(); self.falling.clear(); self.bodies.clear(); self.thuds.clear(); self.corpses.clear(); self.an.clear(); self.clips = SETS.iter().map(|n| { let l: Vec<Clip> = self.tabs.values().filter_map(|t| Some((t, t.sets.get(*n)?))).flat_map(|(t, l)| l.iter().filter_map(|c| t.clips.get(c).copied())).collect(); if l.is_empty() { vec![Clip(0.0, 1.0, 0.0, 1.0)] } else { l } }).collect(); }
+    pub fn reset(&mut self) { self.fixed.iter_mut().for_each(|f| f.clear()); self.sign_texts.clear(); self.ctf_carriers.clear(); self.grid.clear(); self.beasts.clear(); self.extra.clear(); self.falling.clear(); self.bodies.clear(); self.thuds.clear(); self.corpses.clear(); self.an.clear(); }
+    pub fn set_tables(&mut self, tabs: HashMap<String, Table>) {
+        self.fallback = Some(compile_tables(&tabs.values().collect::<Vec<_>>()));
+        self.common = tabs.iter().map(|(name, tab)| (name.clone(), compile_tables(&[tab]))).collect();
+    }
+    fn batch_clips(&self, batch: Option<u16>, table: &str) -> Option<&ClipSets> {
+        batch.and_then(|b| self.batches.get(b as usize)).map(|b| b.clips.as_ref()).or_else(|| self.common.get(table).map(Arc::as_ref))
+    }
+    fn model_clips(&self, table: &str, own: Option<Table>) -> Arc<ClipSets> {
+        own.map(|t| compile_tables(&[&t])).or_else(|| self.common.get(table).cloned()).or_else(|| self.fallback.clone()).unwrap_or_else(|| compile_tables(&[]))
+    }
     pub fn drop_batches(&mut self) { self.batches.clear(); self.names.clear(); self.alts.clear(); }
-    pub fn add_batch(&mut self, name: String, lods: impl Iterator<Item = (Vec<Gd<MultiMeshInstance3D>>, f32)>, radius: f32) { if let Some((n, k)) = name.rsplit_once('-').and_then(|(n, k)| Some((n, k.parse::<u32>().ok()?))) { let a = self.alts.entry(n.into()).or_default(); *a = (*a).max(k); } self.names.insert(name, self.batches.len() as u16); self.batches.push(Batch { lods: lods.map(|(l, dist)| Lod { mms: l.into_iter().filter_map(|mut i| { i.set_visible(false); let m = i.get_multimesh()?; Some((i, m)) }).collect(), dist, data: vec![], key: vec![], stamp: vec![], used: 0, free: 0, cap: 0, loose: false, shown: false }).collect(), radius }); }
+    pub fn add_batch(&mut self, name: String, table: &str, own: Option<Table>, lods: impl Iterator<Item = (Vec<Gd<MultiMeshInstance3D>>, f32)>, radius: f32) { if let Some((n, k)) = name.rsplit_once('-').and_then(|(n, k)| Some((n, k.parse::<u32>().ok()?))) { let a = self.alts.entry(n.into()).or_default(); *a = (*a).max(k); } let clips = self.model_clips(table, own); self.names.insert(name, self.batches.len() as u16); self.batches.push(Batch { clips, lods: lods.map(|(l, dist)| Lod { mms: l.into_iter().filter_map(|mut i| { i.set_visible(false); let m = i.get_multimesh()?; Some((i, m)) }).collect(), dist, data: vec![], key: vec![], stamp: vec![], used: 0, free: 0, cap: 0, loose: false, shown: false }).collect(), radius }); }
     fn inst(&self, n: &str, m: [f32; 12], col: [f32; 4]) -> Option<Inst> { self.names.get(n).map(|&b| Inst { b, m, col, cus: [0.0, 0.0, 0.0, 0.5], spin: 0.0, key: 0, at: 0, src: 0 }) }
     /// Variante tirée par `seed`, stable d'une reconstruction à l'autre.
     pub fn vary(&self, n: &str, seed: u32, m: [f32; 12], col: [f32; 4]) -> Option<Inst> { let k = (hash(seed ^ 0x5bd1) * 1023.0) as u32 % (self.alts.get(n).copied().unwrap_or(0) + 1); let q = if k > 0 { self.inst(&format!("{n}-{k}"), m, col) } else { self.inst(n, m, col) }; q.map(|q| Inst { cus: [0.0, 0.0, (seed % 251) as f32, hash(seed ^ 0x2f)], ..q }) }
     /// Modèles de tout le décor d'une carte et leurs repères, relatifs à `at`.
     pub fn model_parts(&self, w: &World, at: [f32; 3]) -> std::collections::BTreeMap<String, Vec<f32>> {
-        let mut s = Scene { names: self.names.clone(), alts: self.alts.clone(), tabs: self.tabs.clone(), ..Default::default() }; s.build_all(w); let names: HashMap<u16, &String> = self.names.iter().map(|(n, b)| (*b, n)).collect(); let mut out = std::collections::BTreeMap::<String, Vec<f32>>::new();
+        let mut s = Scene { names: self.names.clone(), alts: self.alts.clone(), ..Default::default() }; s.build_all(w); let names: HashMap<u16, &String> = self.names.iter().map(|(n, b)| (*b, n)).collect(); let mut out = std::collections::BTreeMap::<String, Vec<f32>>::new();
         for q in s.fixed.iter().flatten().flatten().chain(&s.extra) { let mut m = q.m; for i in 0..3 { m[i * 4 + 3] -= at[i]; } out.entry(names[&q.b].clone()).or_default().extend(m); } out
     }
     fn key(&mut self) -> u32 { self.nk += 1; self.nk }
@@ -331,10 +358,10 @@ impl Scene {
         let d = unit(kind); if d.class.air() { return; } let (yaw, h, t) = (dir as f32 * ANG, hash(x as u32 ^ y as u32), cloth(col)); let g = if d.class.boat() { WATER as f32 / 100.0 } else { w.foot_z(x, y) as f32 / 100.0 }; let p = [x as f32 * F, from.unwrap_or(g).max(g), y as f32 * F]; let body = [t[0], t[1], t[2], 0.12]; let b = self.names.get(&Self::model(kind, col)).copied(); let push = Blast::at(&self.blasts, [p[0], p[1] + 0.8, p[2]]); let shot = self.shots.iter().find(|s| (s.0 - p[0]).hypot(s.1 - p[2]) < 0.6).map(|s| s.2);
         let still = Arc_::new(yaw, 0.0, 0.0, 0.0);
         // dos ou face contre terre selon l'origine du coup
-        let die = |s: Set, h: f32| { let l = &self.clips[s as usize]; Some(l[pick(l, (h * 7.0).fract())]) }; let fall = |h: f32| die(if shot.map_or(h > 0.5, |s| (s - yaw).cos() < 0.0) { Set::DeathB } else { Set::DeathF }, h);
+        let die = |b: Option<u16>, t: &str, s: Set, h: f32| { let l = &self.batch_clips(b, t)?[s as usize]; Some(l[pick(l, (h * 7.0).fract())]) }; let fall = |b, h: f32| die(b, "foot", if shot.map_or(h > 0.5, |s| (s - yaw).cos() < 0.0) { Set::DeathB } else { Set::DeathF }, h);
         let hurl = |h: f32| match push { Some((a, k)) => { let mut q = Arc_::new(a + h - 0.5, k * (3.0 + 5.0 * h), k * (3.5 + 4.0 * h), p[1] - g); q.turns = if k > 0.5 && h > 0.45 { 1.0 } else { 0.0 }; q } None if from.is_some() => { let mut q = Arc_::new(yaw, 1.1 + 0.8 * h, 0.6, p[1] - g); q.turns = if p[1] - g > 4.0 { 1.0 } else { 0.0 }; q } None => still };
-        let end = if d.class == Class::Horse { die(Set::CDeath, h) } else { fall(h) }; let men: Vec<_> = posts(kind).iter().enumerate().map(|(i, o)| { let r = hash(i as u32 * 97 + x as u32); (o, r, fall(r)) }).collect();
-        for (o, r, c) in men { let m = mul(xf(p, yaw, [1.0; 3]), xf([o.0 * 1.3, 0.0, o.1 * 1.2], r * 3.0 - 1.5, [1.0; 3])); self.lay(self.named("crew", col), m, body, c, 0.0, hurl(r)); }
+        let end = if d.class == Class::Horse { die(b, "horse", Set::CDeath, h) } else { fall(b, h) }; let crew = self.named("crew", col); let men: Vec<_> = posts(kind).iter().enumerate().map(|(i, o)| { let r = hash(i as u32 * 97 + x as u32); (o, r, fall(crew, r)) }).collect();
+        for (o, r, c) in men { let m = mul(xf(p, yaw, [1.0; 3]), xf([o.0 * 1.3, 0.0, o.1 * 1.2], r * 3.0 - 1.5, [1.0; 3])); self.lay(crew, m, body, c, 0.0, hurl(r)); }
         if d.class.rolls() || d.class.boat() || d.crew > 0 {
             let mut m = mul(xf(p, yaw, [1.0; 3]), tilt(p[0], if d.class.boat() { 0.28 } else if d.crew > 0 { 0.22 } else { 0.06 })); m[7] -= if d.class.boat() { 0.38 } else { 0.08 }; let paint = [t[0], t[1], t[2], BURN]; let mut td = self.an.get(slot).map_or(0.0, |a| a.tur); let [r, u, q] = [1, 2, 3].map(|k| hash(x as u32 * 5 + y as u32 * 3 + k)); let mut arc = still;
             // les plus légers sautent et finissent parfois sur le flanc, les autres tressautent
@@ -363,7 +390,7 @@ impl Scene {
     /// Bruit ou explosion : les bêtes proches meurent (`kill`) ou s'enfuient (`far`).
     pub fn scare(&mut self, x: f32, z: f32, kill: f32, far: f32) {
         let mut dead = vec![]; self.beasts.retain_mut(|q| { let (dx, dz) = (q.p[0] - x, q.p[2] - z); let d = dx.hypot(dz); if q.h > 0.0 { if d < far { q.v = 2.0; } return true; } if d < kill { dead.push((q.b, q.p, q.yaw, q.s)); return false; } if d < far { q.yaw = dx.atan2(dz) + (q.phase - 0.5) * 0.8; q.v = 6.0 + q.phase; q.t = 5.0; q.home = [q.p[0] + dx / d.max(0.1) * 30.0, q.p[2] + dz / d.max(0.1) * 30.0]; } true });
-        let l = &self.clips[Set::CDeath as usize]; let l = l.clone(); for (b, p, yaw, s) in dead { let c = l[pick(&l, (yaw * 3.0).fract().abs())]; self.lay(Some(b), xf(p, yaw, [s; 3]), [1.0, 1.0, 1.0, 0.1], Some(c), 0.0, Arc_::new(yaw, 0.0, 0.0, 0.0)); }
+        for (b, p, yaw, s) in dead { let Some(clips) = self.batch_clips(Some(b), "horse") else { continue }; let l = &clips[Set::CDeath as usize]; let c = l[pick(l, (yaw * 3.0).fract().abs())]; self.lay(Some(b), xf(p, yaw, [s; 3]), [1.0, 1.0, 1.0, 0.1], Some(c), 0.0, Arc_::new(yaw, 0.0, 0.0, 0.0)); }
     }
     #[allow(clippy::too_many_arguments)]
     pub fn render(&mut self, w_colors: &[u8], prev: &[Us], cur: &[Us], alpha: f32, dt: f32, tick: u32, cam: Vector3, planes: &[Plane], ground: &impl Fn(f32, f32) -> f32, out: &mut Vec<(u32, f32, f32, f32, f32)>) {
@@ -374,17 +401,18 @@ impl Scene {
         self.corpses.retain(|c| c.clip.is_none() || c.t < 100.0);
         for c in &mut self.corpses { if !v.sees(c.m[3], c.m[7], c.m[11], 4.0) { continue; } let mut m = if c.down { c.m } else { c.arc.at(&c.m, c.t, ground) }; let r = c.clip.map_or((0.0, 0.0, 0.0), |k| { m[7] -= ((c.t - 85.0) / 15.0).max(0.0) * 0.5; k.since(c.t) }); bs[c.b as usize].put(&v, c.key, &mut c.at, &m, &c.col, [r.0, r.1, r.2, c.tdir]); }
         for q in &mut self.bodies { let m = q.matrix(); let f = &mut bs[q.b as usize]; if v.sees(m[3], m[7], m[11], f.radius) { f.put(&v, q.key, &mut q.at, &m, &q.col, q.cus); drawn += 1; } }
-        for (i, q) in self.beasts.iter_mut().enumerate() { if !v.sees(q.p[0], q.p[1], q.p[2], 4.0) { continue; } let m; let mut cus = [0.0; 4]; if q.h > 0.0 { let glide = (q.phase * 0.6).sin() > 0.35 && q.v <= 0.0; m = mul(xf(q.p, q.yaw, [1.0, if glide { 0.5 } else { (q.phase * 13.0).sin() * 1.3 }, 1.0]), tilt(std::f32::consts::FRAC_PI_2, 0.18)); } else { m = xf(q.p, q.yaw, [q.s; 3]); let r = self.clips[q.clip as usize][0].cycle(q.phase); cus = [r.0, r.1, r.2, 0.0]; } bs[q.b as usize].put(&v, i as u32 | 1 << 30, &mut q.at, &m, &[1.0, 1.0, 1.0, 0.0], cus); }
+        for (i, q) in self.beasts.iter_mut().enumerate() { if !v.sees(q.p[0], q.p[1], q.p[2], 4.0) { continue; } let m; let mut cus = [0.0; 4]; if q.h > 0.0 { let glide = (q.phase * 0.6).sin() > 0.35 && q.v <= 0.0; m = mul(xf(q.p, q.yaw, [1.0, if glide { 0.5 } else { (q.phase * 13.0).sin() * 1.3 }, 1.0]), tilt(std::f32::consts::FRAC_PI_2, 0.18)); } else { m = xf(q.p, q.yaw, [q.s; 3]); let r = bs[q.b as usize].clips[q.clip as usize][0].cycle(q.phase); cus = [r.0, r.1, r.2, 0.0]; } bs[q.b as usize].put(&v, i as u32 | 1 << 30, &mut q.at, &m, &[1.0, 1.0, 1.0, 0.0], cus); }
         let crew = [self.names.get("crew_b").copied(), self.names.get("crew_r").copied()]; let models: Vec<Option<u16>> = (0..rules().units.len() * 2).map(|i| self.names.get(&Self::model((i / 2) as u8, (i % 2) as u8)).copied()).collect();
         for i in 0..cur.len() {
             let c = &cur[i]; if c.id == 0 || !c.show || c.inside { continue; } let p = prev.get(i).filter(|p| p.id == c.id && !p.inside && p.post == c.post && (p.x - c.x).abs() < 3.0 && (p.z - c.z).abs() < 3.0).unwrap_or(c); let l = |a: f32, b: f32| a + (b - a) * alpha; let (x, y, z) = (l(p.x, c.x), l(p.y, c.y), l(p.z, c.z)); let d = unit(c.kind); let aa = |a: u16, b: u16| (a as f32 + (b.wrapping_sub(a) as i16) as f32 * alpha) * ANG; let yaw = aa(p.dir, c.dir); let oc = w_colors[c.owner as usize];
-            let sp = ((c.x - p.x).powi(2) + (c.z - p.z).powi(2)).sqrt() * TPS as f32; let mut a = self.an[i]; if a.id != c.id { a = An { id: c.id, phase: hash(c.id), y, slope: c.slope, sp, yaw, ..Default::default() }; } let since = (tick.wrapping_sub(c.fire) as f32 + alpha - 1.0) / TPS as f32; let firing = c.fire > 0 && since < 0.45; let mut row; a.t += dt; let team = d.crew > 0;
+            let Some(b) = models[c.kind as usize * 2 + oc as usize % 2] else { continue }; let cb = crew[oc as usize % 2];
+            let sp = ((c.x - p.x).powi(2) + (c.z - p.z).powi(2)).sqrt() * TPS as f32; let mut a = self.an[i]; if a.id != c.id || a.batch != Some(b) { a = An { id: c.id, batch: Some(b), phase: hash(c.id), y, slope: c.slope, sp, yaw, ..Default::default() }; } let since = (tick.wrapping_sub(c.fire) as f32 + alpha - 1.0) / TPS as f32; let firing = c.fire > 0 && since < 0.45; let mut row; a.t += dt; let team = d.crew > 0;
             if d.class.air() {
                 a.wheel = (a.wheel + dt * 6.5).fract(); let f = a.wheel * 16.0;
                 row = (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract());
             } else if d.class.boat() {
                 row = (0.0, 0.0, 0.0);
-            } else if d.class.rolls() || team { let r = match c.kind { k::SIDECAR => 0.33, k::GUN => 0.62, k::ATGUN => 0.42, k::FLAK => 0.36, _ if d.class == Class::Track => 0.27, _ => 0.5 }; a.wheel = (a.wheel + sp * dt / r / 6.2832 * if d.class == Class::Track { 0.5 } else { 1.0 }).fract(); let f = a.wheel * 16.0; row = if d.class.rolls() { (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract()) } else { (0.0, 0.0, 0.0) }; if team { a.phase = (a.phase + sp * dt / self.clips[if sp < AMBLE { Set::Walk } else { Set::Run } as usize][0].3).fract(); } }
+            } else if d.class.rolls() || team { let r = match c.kind { k::SIDECAR => 0.33, k::GUN => 0.62, k::ATGUN => 0.42, k::FLAK => 0.36, _ if d.class == Class::Track => 0.27, _ => 0.5 }; a.wheel = (a.wheel + sp * dt / r / 6.2832 * if d.class == Class::Track { 0.5 } else { 1.0 }).fract(); let f = a.wheel * 16.0; row = if d.class.rolls() { (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract()) } else { (0.0, 0.0, 0.0) }; if team { let foot = cb.map(|b| bs[b as usize].clips.as_ref()).or_else(|| self.common.get("foot").map(Arc::as_ref)); if let Some(foot) = foot { a.phase = (a.phase + sp * dt / foot[if sp < AMBLE { Set::Walk } else { Set::Run } as usize][0].3).fract(); } } }
             else {
                 let horse = d.class == Class::Horse; let sab = c.kind == k::SABRE || c.kind == k::CAV_SABRE || (d.custom && d.w.first().is_some_and(|w| w.k == Wk::Sabre)); let mv = c.moving && sp > 0.3; let engaged = c.tgt || c.fire > 0 && since < 3.0;
                 use Set::*; let bolt = matches!(c.kind, k::RIFLE | k::SNIPER | k::GRENADIER | k::SAPPER) || (d.custom && d.w.first().is_some_and(|w| matches!(w.k, Wk::Rifle | Wk::Sniper))); let short = matches!(c.kind, k::SMG | k::FLAMER | k::MEDIC | k::GRENADIER | k::OFFICER) || (d.custom && d.w.first().is_some_and(|w| matches!(w.k, Wk::Smg | Wk::Flame | Wk::Grenade))); let arm = |auto: Set, b: Set| if bolt { b } else { auto };
@@ -393,7 +421,7 @@ impl Scene {
                     else if engaged && c.fk != 9 { if c.post { arm(Aim, AimBolt) } else if matches!(c.kind, k::LMG | k::SNIPER) && c.still > 12 { arm(Prone, ProneBolt) } else if c.still > 30 && c.kind != k::FLAMER && hash(c.id) > 0.35 { arm(Kneel, KneelBolt) } else { arm(Aim, AimBolt) } }
                     else if !c.post && c.still > 200 && matches!(c.kind, k::LMG | k::SNIPER) { arm(Prone, ProneBolt) } else { match c.kind { k::OFFICER => IdleLead, _ if short => IdleShort, _ => Idle } };
                 // chaque homme garde son allure et sa tenue au tir ; les coups et les gestes d'attente sont tirés à mesure
-                let l = &self.clips[clip as usize]; let own = hash(c.id ^ 0x5A17); let pace = 0.85 + 0.3 * own; let fresh = clip != a.clip; let mut alt = if clip.rests() { if fresh { 0 } else { a.alt as usize } } else { pick(l, if clip.blow() { hash(c.id ^ c.fire.wrapping_mul(97)) } else { own }) };
+                let l = &bs[b as usize].clips[clip as usize]; let own = hash(c.id ^ 0x5A17); let pace = 0.85 + 0.3 * own; let fresh = clip != a.clip; let mut alt = if clip.rests() { if fresh { 0 } else { a.alt as usize } } else { pick(l, if clip.blow() { hash(c.id ^ c.fire.wrapping_mul(97)) } else { own }) };
                 if mv { a.phase = (a.phase + sp * dt / l[alt].3).fract(); } else if clip.rests() || clip.works() { a.phase += dt * pace * l[alt].3 / l[alt].1; if a.phase >= 1.0 || a.turn == 0 { a.phase = a.phase.fract(); if clip.rests() { a.turn += 1; let h = hash(c.id.wrapping_mul(31).wrapping_add(a.turn)); alt = if c.post { 0 } else { pick(l, h) }; } } }
                 let off = if clip.rests() && !c.post { (hash(c.id ^ 0x3C5) - 0.5) * if horse { 0.6 } else { 1.0 } } else { 0.0 }; a.off += (off - a.off) * (dt * if off == 0.0 { 12.0 } else { 3.0 }).min(1.0);
                 if !clip.rests() { a.turn = a.turn.max(1); }
@@ -429,10 +457,10 @@ impl Scene {
                 sc * if d.scale_xyz[1] > 0.1 { d.scale_xyz[1].clamp(0.7, 1.5) } else { 1.0 },
                 sc * if d.scale_xyz[2] > 0.1 { d.scale_xyz[2].clamp(0.7, 1.5) } else { 1.0 },
             ];
-            let col = [k[0], k[1], k[2], d.wear.clamp(0.0, 0.65)]; let mut m = xf([x, gy, z], yaw + a.off, sxyz); let Some(b) = models[c.kind as usize * 2 + oc as usize % 2] else { continue }; if !d.class.foot() { m = mul(m, mul(tilt(0.0, a.sus[0] - a.slope[0]), tilt(LIE, a.sus[1] - a.slope[1]))); }
-            if let Some(cb) = crew[oc as usize % 2].filter(|_| team && !c.post) { let men = (c.hp * d.crew as f32).ceil() as usize; let dig = c.still < d.setup && d.setup > 0;
+            let col = [k[0], k[1], k[2], d.wear.clamp(0.0, 0.65)]; let mut m = xf([x, gy, z], yaw + a.off, sxyz); if !d.class.foot() { m = mul(m, mul(tilt(0.0, a.sus[0] - a.slope[0]), tilt(LIE, a.sus[1] - a.slope[1]))); }
+            if let Some(cb) = cb.filter(|_| team && !c.post) { let men = (c.hp * d.crew as f32).ceil() as usize; let dig = c.still < d.setup && d.setup > 0;
                 for (j, o) in posts(c.kind).iter().enumerate().take(men) { let q = mul(m, xf([o.0, 0.0, o.1], if c.moving { 0.0 } else { -o.0 * 0.5 }, [1.0; 3])); let h = hash(c.id * 5 + j as u32); let set = if c.moving { if d.class == Class::Gun { Set::Haul } else if sp < AMBLE { Set::Walk } else { Set::Run } } else if dig { Set::Dig } else { [Set::Gunner, Set::Loader, Set::Spotter][j] };
-                    let l = &self.clips[set as usize]; let k = l[if matches!(set, Set::Run | Set::Walk) { 0 } else { pick(l, h) }]; let r = if c.moving { k.cycle((a.phase + j as f32 * 0.31).fract()) } else if j == 1 && !dig { k.since(if c.fire > 0 { since } else { 100.0 + time + h * BREATH }) } else { k.cycle((time * k.3 / k.1 * (0.85 + 0.3 * h) + h).fract()) };
+                    let l = &bs[cb as usize].clips[set as usize]; let k = l[if matches!(set, Set::Run | Set::Walk) { 0 } else { pick(l, h) }]; let r = if c.moving { k.cycle((a.phase + j as f32 * 0.31).fract()) } else if j == 1 && !dig { k.since(if c.fire > 0 { since } else { 100.0 + time + h * BREATH }) } else { k.cycle((time * k.3 / k.1 * (0.85 + 0.3 * h) + h).fract()) };
                     bs[cb as usize].put(&v, c.id ^ (j as u32 + 1) << 28, &mut a.at[j + 1], &q, &col, [r.0, r.1, r.2, 0.0]); } if c.moving && d.class.foot() { m = mul(m, xf([0.0, 0.62, 0.0], 0.0, [1.0; 3])); } }
             let tur = if c.kind == k::BRIDGER { if c.mines == 99 { 100.0 } else { 0.0 } } else if c.kind == k::FLAK { let t = c.tdir as f32 * ANG - yaw - a.tur; a.tur + t.sin().atan2(t.cos()) * (dt * 5.0).min(1.0) } else if d.turret { let t = aa(p.tdir, c.tdir) - yaw; t.sin().atan2(t.cos()) } else { 0.0 }; if firing && c.fk == 0 { let q = (1.0 - since / 0.45).max(0.0).powi(2); if d.class == Class::Track { m = mul(m, tilt(0.0, -q * 0.035)); } else if d.class == Class::Gun { m = mul(m, xf([0.0, 0.0, -q * 0.3], 0.0, [1.0; 3])); } }
             drawn += 1; a.tur = tur; bs[b as usize].put(&v, c.id, &mut a.at[0], &m, &col, [row.0, row.1, row.2, tur]); self.an[i] = a;
@@ -451,4 +479,36 @@ fn clips() {
     for (t, rows) in &sizes { for (n, c) in &t.clips { assert!(c.0 + c.1 <= *rows && c.2 <= c.1 && c.3 > 0.0, "{n}"); for f in 0..200 { for r in [c.since(f as f32 * 0.07), c.cycle(f as f32 / 200.0)] { assert!(r.0 >= c.0 && r.0 < c.0 + c.1 && r.1 >= c.0 && r.1 < c.0 + c.1 && (0.0..=1.0).contains(&r.2), "{n} {r:?}"); } } } }
     for n in SETS { let l = sizes.iter().find_map(|(t, _)| t.sets.get(n).map(|l| (t, l))); let (t, l) = l.expect(n); assert!(!l.is_empty() && l.iter().all(|c| t.clips.contains_key(c)), "{n}"); }
     assert_eq!(SETS.len(), Set::Graze as usize + 1); assert_eq!(SETS[Set::SIdle as usize], "sidle"); assert_eq!(SETS[Set::CDeath as usize], "cdeath");
+}
+
+#[test]
+fn clips_par_modele() {
+    let source: HashMap<String, Table> = serde_json::from_str(include_str!("../../game/assets/models/anims.json")).unwrap();
+    let mut scene = Scene::default();
+    scene.set_tables(source.clone());
+    for model in ["rifle", "sabre", "smg", "lmg", "sniper", "grenadier", "sapper", "flamer", "officer", "medic", "crew", "cav_sabre", "cav_rifle"] {
+        let table = if model.starts_with("cav_") { "horse" } else { "foot" };
+        for camp in ["b", "r"] {
+            let name = format!("{model}_{camp}"); scene.add_batch(name.clone(), table, None, std::iter::empty(), 1.0);
+            let clips = &scene.batches[scene.names[&name] as usize].clips;
+            for (i, state) in SETS.iter().enumerate() {
+                if !source[table].sets.contains_key(*state) { continue; }
+                let old: Vec<_> = source.values().filter_map(|t| Some((t, t.sets.get(*state)?))).flat_map(|(t, l)| l.iter().filter_map(|n| t.clips.get(n).copied())).collect();
+                assert_eq!(&*clips[i], old.as_slice(), "{name} {state}");
+            }
+            assert!(Arc::ptr_eq(clips, &scene.common[table]));
+        }
+    }
+    let mut own = source["foot"].clone();
+    let names: Vec<_> = (0..7).map(|i| format!("run.{i}")).collect();
+    for (i, n) in names.iter().enumerate() { own.clips.insert(n.clone(), Clip(i as f32 * 30.0, (i + 15) as f32, (i + 15) as f32, 1.95)); }
+    own.weights.insert(names[0].clone(), 5.0); own.sets.insert("run".into(), names);
+    scene.add_batch("essai".into(), "foot", Some(own), std::iter::empty(), 1.0);
+    scene.reset();
+    let l = &scene.batches[scene.names["essai"] as usize].clips[Set::Run as usize];
+    assert_eq!(l.len(), 7); assert_ne!(l[0].1, l[6].1); assert_eq!(pick(l, 0.41), 0);
+    assert_eq!(pick(l, 1.0), 6);
+    let common = &scene.batches[scene.names["rifle_r"] as usize].clips[Set::Run as usize];
+    assert_eq!(common.len(), source["foot"].sets["run"].len());
+    assert_eq!(pick(common, 0.41), (0.41 * common.len() as f32) as usize);
 }
