@@ -1189,20 +1189,17 @@ impl World {
         for p in 0..self.players.len() as u8 {
             if !self.players[p as usize].alive { continue; }
             if mode == MODE_WAVES && self.players[p as usize].team != 0 { continue; } // l'IA des vagues ne peut perdre que vague 10 achevée
-            let has_units = self.units.iter().any(|u| u.alive && u.owner == p && !unit(u.kind).w.is_empty());
+            // Les survivants comptent aussi en transport, en garnison ou sans arme.
+            let has_units = self.units.iter().any(|u| u.alive && u.owner == p);
             let has_prod = self.buildings.iter().any(|b| b.owner == p && !b.down && rules().buildings.get(b.def as usize).is_some_and(|d| d.pop > 0));
             let has_hq = self.buildings.iter().any(|b| b.owner == p && !b.down && b.def == 0);
             let ok = match mode {
                 MODE_FIXED | MODE_CTF => has_units,
                 MODE_SIEGE => if self.players[p as usize].team == 0 { has_hq } else { has_units },
                 MODE_ASSAULT => if self.players[p as usize].team == 0 { has_units } else { has_units || self.assault_tickets > 0 },
-                MODE_WAVES => has_prod || has_units,
-                _ => has_prod,
+                _ => has_prod || has_units,
             };
-            let me = &self.players[p as usize]; let foe: i32 = self.players.iter().filter(|q| q.alive && q.team != me.team).map(|q| q.pop).sum(); let mates: i32 = self.players.iter().filter(|q| q.alive && q.team == me.team).map(|q| q.pop).sum();
-            /* déroute : moins de 8 % de l'armée face à un ennemi moitié plus nombreux, ou moins de 4 % sans supériorité */
-            let left = me.pop * 100 / (me.made as i32).max(1);
-            if !ok || mode == MODE_FIXED && me.made > 20 && (left < 8 && foe * 2 > mates * 3 || left < 4 && foe >= mates) { self.defeat(p); }
+            if !ok { self.defeat(p); }
         }
         let mut t: Vec<u8> = self.players.iter().filter(|p| p.alive).map(|p| p.team).collect(); t.sort_unstable(); t.dedup(); let teams = { let mut a: Vec<u8> = self.players.iter().map(|p| p.team).collect(); a.sort_unstable(); a.dedup(); a.len() };
         if t.len() == 1 && teams > 1 { self.winner = t[0]; return; } if t.is_empty() { self.winner = 254; return; }
