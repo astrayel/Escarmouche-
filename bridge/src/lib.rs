@@ -37,7 +37,7 @@ fn snap(w: &World, team: u8) -> Vec<Us> {
             air.map_or(u.dir, |p| heading(p.0 - u.x, p.1 - u.y))
         } else { u.tdir };
         let reload = d.w.iter().enumerate().find_map(|(i, w)| (w.mag > 0 && w.magreload > 0 && u.mag[i] == w.mag && u.cool[i] > 0).then(|| (1.0 - u.cool[i] as f32 / w.magreload as f32).clamp(0.0, 1.0))).unwrap_or(-1.0);
-        Us { id: u.id, kind: u.kind, owner: u.owner, x: (u.x + ox) as f32 * F, y: z, z: (u.y + oy) as f32 * F, post: q.is_some(), dir: u.dir, tdir, hp: u.hp as f32 / d.hp as f32, show: team == NONE || w.spots(team, u), inside: u.in_b != 0 && q.is_none() || u.in_u != 0, moving: u.moving, still: u.still, fire: u.fire, fk: u.fk, ord: u.q.first().map_or(Ok_::Idle, |o| if matches!(o.k, Ok_::Mine | Ok_::Charge | Ok_::Dig | Ok_::Bridge) && u.moving { Ok_::Move } else { o.k }), mines: u.mines, tgt: u.tgt != 0, rout: u.rout, slope, supp: u.supp as f32, reload, magic_cd: u.magic_cd } }).collect()
+        Us { supported: w.supported(u), id: u.id, kind: u.kind, owner: u.owner, x: (u.x + ox) as f32 * F, y: z, z: (u.y + oy) as f32 * F, post: q.is_some(), dir: u.dir, tdir, hp: u.hp as f32 / d.hp as f32, show: team == NONE || w.spots(team, u), inside: u.in_b != 0 && q.is_none() || u.in_u != 0, moving: u.moving, still: u.still, fire: u.fire, fk: u.fk, ord: u.q.first().map_or(Ok_::Idle, |o| if matches!(o.k, Ok_::Mine | Ok_::Charge | Ok_::Dig | Ok_::Bridge) && u.moving { Ok_::Move } else { o.k }), mines: u.mines, tgt: u.tgt != 0, rout: u.rout, slope, supp: u.supp as f32, reload, magic_cd: u.magic_cd } }).collect()
 }
 // Le point de vue change sans remplacer le joueur de la session ni son équipe au bilan.
 fn vision(w: &World, me: u8) -> u8 {
@@ -166,7 +166,7 @@ impl Core {
     /// Joue la solution de la consigne ; renvoie les ordres donnés : unités, x, z.
     #[func] fn drill_solve(&mut self) -> GString { let Some(w) = self.world.clone() else { return GString::from("[]") }; let l = self.drill.as_ref().map_or(vec![], |d| d.solve(&w.lock().unwrap())); let v: Vec<_> = l.iter().filter_map(|c| if let Cmd::Order { units, x, y, .. } = c { Some(json!([units, *x as f32 * F, *y as f32 * F])) } else { None }).collect(); if let Some(s) = &mut self.ses { for c in l { s.send(c); } } js(json!(v)) }
     /// À appeler après l'événement « start ».
-    #[func] fn begin(&mut self) -> bool { let Some(s) = &mut self.ses else { return false }; let (Some(st), Some(m)) = (s.setup.clone(), s.map.clone()) else { return false }; self.me = s.player(); let w = s.world.take(); s.loaded(); self.rep = if w.is_some() { Replay::default() } else { Replay { ver: net::VERSION, setup: Some(st.clone()), map: m.clone(), turns: vec![], len: 0 } }; self.launch(w.unwrap_or_else(|| World::new(st, m))); true }
+    #[func] fn begin(&mut self) -> bool { let Some(s) = &mut self.ses else { return false }; let (Some(st), Some(m)) = (s.setup.clone(), s.map.clone()) else { return false }; self.me = s.player(); let w = s.world.take(); s.loaded(); self.rep = if w.is_some() { Replay::default() } else { Replay { ver: net::REPLAY_VERSION, setup: Some(st.clone()), map: m.clone(), turns: vec![], len: 0 } }; self.launch(w.unwrap_or_else(|| World::new(st, m))); true }
     #[func] fn save(&self, marks: PackedByteArray) -> PackedByteArray { let Some(w) = &self.world else { return PackedByteArray::new() }; PackedByteArray::from(postcard::to_stdvec(&Save { ver: net::VERSION, world: w.lock().unwrap().save(), marks: marks.to_vec(), me: self.me }).unwrap().as_slice()) }
     #[func] fn load(&mut self, b: PackedByteArray) -> bool { let Some((s, w)) = open(&b) else { return false }; self.enter(w, s.me); self.marks = s.marks; true }
     /// Ouvre une sauvegarde dans le salon LAN déjà hébergé.
@@ -174,7 +174,7 @@ impl Core {
     #[func] fn saved_marks(&mut self) -> PackedByteArray { PackedByteArray::from(std::mem::take(&mut self.marks).as_slice()) }
     /// Tous les tours simulés, y compris ceux en avance sur l'affichage : la victoire s'y trouve.
     #[func] fn replay(&self) -> PackedByteArray { if self.rep.setup.is_none() { return PackedByteArray::new(); } PackedByteArray::from(self.rep.to_bytes().as_slice()) }
-    #[func] fn watch(&mut self, b: PackedByteArray) -> bool { let Some(r) = Replay::from_bytes(b.as_slice()) else { return false }; self.quit(); self.me = 254; let w = World::new(r.setup.clone().unwrap(), r.map.clone()); self.launch(w); self.play = Some((r, 0, 0)); true }
+    #[func] fn watch(&mut self, b: PackedByteArray) -> bool { let Some(r) = Replay::from_bytes(b.as_slice()) else { return false }; self.quit(); self.me = 254; let mut w = World::with_deployment(r.setup.clone().unwrap(), r.map.clone(), r.ver == 18); w.legacy_craters = r.ver < 20; self.launch(w); self.play = Some((r, 0, 0)); true }
     #[func] fn watching(&self) -> bool { self.play.is_some() }
     /// Avance réseau et simulation ; renvoie les événements réseau.
     #[func] fn advance(&mut self, dt: f32) -> VarArray {
@@ -251,7 +251,7 @@ impl Core {
         let mut out = Array::new(); if self.ev.is_empty() { return out; } let Some(w) = self.peek(false) else { return out }; let w = w.lock().unwrap(); let t = self.team; let c = |v: i32| v as f32 * F; let z = |v: i32| v as f32 / 100.0; let see = |x: i32, y: i32| t == NONE || w.seen(t, x, y);
         for e in std::mem::take(&mut self.ev) { let v: Vec<f32> = match e {
             Ev::Shot { id, k, x, y, z: h, tx, ty, tz, hit } if see(x, y) || see(tx, ty) => { let mut p = [c(x), z(h), c(y)]; let mut held = false; if let Some(u) = w.get(id) { let d = unit(u.kind); held = u.in_b != 0; let (r, h) = if held { (1.05, 0.0) } else { muzzle(u.kind, k) }; let a = if d.turret { u.tdir } else { u.dir } as f32 * ANG; p[0] += a.sin() * r; p[2] += a.cos() * r; p[1] += h; } vec![0.0, k as u8 as f32, p[0], p[1], p[2], c(tx), z(tz), c(ty), hit as u8 as f32, id as f32, held as u8 as f32] }
-            Ev::Boom { x, y, z: h, r, k } => vec![1.0, k as f32, c(x), z(h), c(y), c(r), see(x, y) as u8 as f32], Ev::Death { kind, owner, x, y, blast, .. } if see(x, y) => { let dh = if unit(kind).class.air() { w.z(x, y) + 2100 } else if unit(kind).class.boat() { WATER } else { w.foot_z(x, y) }; vec![2.0, kind as f32, c(x), z(dh), c(y), owner as f32, blast as u8 as f32] } Ev::Elem { b, e, dead } if dead => { let b = &w.buildings[b as usize - 1]; if !see(b.x, b.y) { continue; } let p = b.elem_pos(e as usize); vec![3.0, b.skin as f32, c(p.0), z(p.2 + w.bz(b)), c(p.1)] }
+            Ev::Boom { x, y, z: h, r, k } => vec![1.0, k as f32, c(x), z(h), c(y), c(r), see(x, y) as u8 as f32], Ev::Death { kind, owner, x, y, blast, .. } if see(x, y) => { let dh = if unit(kind).class.air() { w.z(x, y) + 2100 } else if unit(kind).class.boat() { w.map.water_at(x, y) } else { w.foot_z(x, y) }; vec![2.0, kind as f32, c(x), z(dh), c(y), owner as f32, blast as u8 as f32] } Ev::Elem { b, e, dead } if dead => { let b = &w.buildings[b as usize - 1]; if !see(b.x, b.y) { continue; } let p = b.elem_pos(e as usize); vec![3.0, b.skin as f32, c(p.0), z(p.2 + w.bz(b)), c(p.1)] }
             Ev::Collapse { b } => { let b = &w.buildings[b as usize - 1]; vec![4.0, b.skin as f32, c(b.x), z(w.bz(b)), c(b.y), b.len as f32, b.floors as f32 * b.fh() as f32 / 100.0, (b.wreck == sim::build::ruin::TOPPLE) as u8 as f32, (b.burn > 0) as u8 as f32] } Ev::TreeFall { i } => { let q = &w.trees[i as usize]; if !see(q.x, q.y) { continue; } vec![5.0, q.k as f32, c(q.x), z(w.z(q.x, q.y)), c(q.y)] } Ev::Span { b, s } if s != NONE => { let b = &w.bridges[b as usize]; let a = (s as f32 + 0.5) * 4.0 - b.spans.len() as f32 * 2.0; let r = b.rot as f32; vec![6.0, 0.0, c(b.x) + a * (1.0 - r), z(b.z), c(b.y) + a * r] }
             Ev::Flak { id, x, y, down } => { let u = w.get(id).map_or([0.0; 3], |u| [c(u.x), z(w.eye(u)) + 0.4, c(u.y)]); vec![13.0, down as u8 as f32, c(x), z(w.z(x, y)) + 27.0, c(y), u[0], u[1], u[2]] } Ev::Smoke { x, y } => vec![14.0, 0.0, c(x), z(w.z(x, y)), c(y)], Ev::Rout { id } => { let Some(u) = w.get(id).filter(|u| u.owner == self.me) else { continue }; vec![15.0, u.kind as f32, c(u.x), z(w.foot_z(u.x, u.y)), c(u.y)] }
             Ev::Crater { x, y, r } if r == 2 * M => vec![16.0, 0.0, c(x), z(w.z(x, y)), c(y)],
@@ -264,6 +264,32 @@ impl Core {
     // ------------------------------------------------------------ terrain
     #[func] fn size(&self) -> Vector2i { if let Some(m) = &self.ed { return Vector2i::new(m.w, m.h); } self.world.as_ref().map_or(Vector2i::ZERO, |w| { let w = w.lock().unwrap(); Vector2i::new(w.w, w.h) }) }
     #[func] fn height_image(&mut self) -> Option<Gd<Image>> { if self.dirty.is_empty() { return None; } self.dirty.clear(); let (w, h, d) = if let Some(m) = &self.ed { if self.land.w == m.w && self.land.h == m.h && self.land.z.len() == m.height.len() { (self.land.w, self.land.h, self.land.z.clone()) } else { (m.w, m.h, m.height.clone()) } } else { (self.land.w, self.land.h, self.land.z.clone()) }; if w == 0 { return None; } let b: Vec<u8> = d.iter().flat_map(|v| (*v as f32 / 100.0).to_le_bytes()).collect(); Image::create_from_data(w + 1, h + 1, false, Format::RF, &PackedByteArray::from(b.as_slice())) }
+    #[func] fn lake_surface(&self) -> PackedVector3Array {
+        // Une seule bande par suite de cases contiguës à la même cote.
+        let mut vertices = Vec::new();
+        let mut append = |map: &MapData| {
+            let width = map.w as u32;
+            let mut cells = map.lakes.iter().peekable();
+            while let Some((&cell, &(height, _))) = cells.next() {
+                let mut end = cell + 1;
+                while end % width != 0 && cells.next_if(|&(&i, &(h, _))| i == end && h == height).is_some() {
+                    end += 1;
+                }
+                let x = (cell % width) as f32;
+                let right = x + (end - cell) as f32;
+                let z = (cell / width) as f32;
+                for (u, v) in [(x,z), (right,z), (right,z+1.), (x,z), (right,z+1.), (x,z+1.)] {
+                    vertices.push(Vector3::new(u, height as f32 / 100., v));
+                }
+            }
+        };
+        if let Some(m) = &self.ed { append(m); }
+        else if let Some(world) = &self.world { append(&world.lock().unwrap().map); }
+        PackedVector3Array::from(vertices.as_slice())
+    }
+    #[func] fn ed_water_y(&self, x: f32, z: f32) -> f32 {
+        self.ed.as_ref().map_or(WATER, |m| m.water_at(mi(x), mi(z))) as f32 / 100.
+    }
     #[func] fn ground_image(&self) -> Option<Gd<Image>> {
         let f = |m: &MapData, c: &[u8]| Image::create_from_data(m.w, m.h, false, Format::R8, &PackedByteArray::from(m.ground.iter().enumerate().map(|(i, g)| {
             let trench = [0, 1, -1, m.w, -m.w, 1 + m.w, 1 - m.w, m.w * 2, -m.w * 2].iter().any(|d| c.get((i as i32 + d) as usize) == Some(&TRENCH));
@@ -353,14 +379,22 @@ impl Core {
     #[func] fn catalog() -> GString { let mut c = std::collections::BTreeMap::<&str, Vec<(usize, &str, &str, u8)>>::new(); for (i, m) in catalog().iter().enumerate() { c.entry(&m.cat).or_default().push((i, &m.fr, &m.en, m.block)); } js(json!({"cats": c, "materials": materials(), "works": (0..12).map(works).collect::<Vec<_>>(), "signs": catalog().iter().enumerate().filter(|m| !m.1.sign.is_empty()).map(|(i, m)| (i + 1, &m.sign)).collect::<Vec<_>>(), "panels": LETTERS, "max": [LEN, FLOORS], "quarters": (0..sim::quarter::QUARTERS.len()).map(|i| (sim::quarter::QUARTERS[i].0, sim::quarter::half(i))).collect::<Vec<_>>()})) }
     #[func] fn ed_name(&mut self, n: GString) { if let Some(m) = &mut self.ed { m.name = n.to_string().chars().take(40).collect(); } }
     #[func] fn ed_refresh(&mut self) { if let Some(m) = &self.ed { let w = World::bare(m.clone()); self.scene.build_all(&w); self.colors = (0..8).collect(); self.dirty = vec![[0, 0, w.w, w.h]]; self.land = Land::of(&w); self.world = Some(Arc::new(Mutex::new(w))); } }
-    /// Pinceaux : 0 élever, 1 creuser, 2 lisser, 3 aplanir, 4 sol (v = type), 5 gomme, 6 eau.
+    #[func] fn ed_reflood(&mut self) {
+        if let Some(m) = &mut self.ed { m.reflood(); }
+    }
+    /// Pinceaux : 0 élever, 1 creuser, 2 lisser, 3 aplanir, 4 sol, 5 gomme, 6 creuser un lac, 7 remplir, 8 vider.
     #[func] fn ed_brush(&mut self, k: i32, x: f32, z: f32, r: f32, v: f32) {
         let Some(m) = &mut self.ed else { return }; let (w, h) = (m.w, m.h); let mid = m.hv(x as i32, z as i32) as f32;
+        if k == 7 || k == 8 {
+            if k == 7 { m.fill_basin(x.floor() as i32, z.floor() as i32); }
+            else { m.drain_basin(x.floor() as i32, z.floor() as i32); }
+            return;
+        }
         if k == 5 { sim::edit::unroad(m, x, z, r); let (cx, cz, rr) = (x * 100.0, z * 100.0, r * 100.0); let l = std::mem::take(&mut m.objs); m.objs = l.into_iter().filter(|o| (o.x as f32 - cx).hypot(o.y as f32 - cz) > rr && !under(m, o, cx as i32, cz as i32)).collect(); m.prune(); m.zones.retain(|o| (o.x as f32 - cx).hypot(o.y as f32 - cz) > rr); return; }
         if k == 4 {
             for j in (z - r) as i32..=(z + r) as i32 { for i in (x - r) as i32..=(x + r) as i32 {
                 if i < 0 || j < 0 || i >= w || j >= h || (i as f32 + 0.5 - x).hypot(j as f32 + 0.5 - z) > r { continue; }
-                let c = (j * w + i) as usize; let g = v as u8; let was = m.ground[c]; m.ground[c] = g;
+                let c = (j * w + i) as usize; if m.lakes.contains_key(&(c as u32)) { continue; } let g = v as u8; let was = m.ground[c]; m.ground[c] = g;
                 let lvl = match g { g::DEEP => Some(WATER - 170), g::FORD => Some(WATER - 32), _ if matches!(was, g::DEEP | g::FORD) => Some(20), _ => None };
                 if let Some(l) = lvl { for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { m.height[((j + b) * (w + 1) + i + a) as usize] = l as i16; } }
             } }
@@ -382,8 +416,9 @@ impl Core {
         } }
         for j in ((z - r) as i32 - 1).max(0)..=((z + r) as i32 + 1).min(h - 1) { for i in ((x - r) as i32 - 1).max(0)..=((x + r) as i32 + 1).min(w - 1) {
             let ch = (m.hv(i, j) + m.hv(i + 1, j + 1)) / 2; let c = (j * w + i) as usize;
-            if ch < WATER - 70 { m.ground[c] = g::DEEP; }
-            else if ch < WATER + 5 { m.ground[c] = g::FORD; }
+            let level = m.water_at(i * M, j * M);
+            if ch < level - 70 { m.ground[c] = g::DEEP; }
+            else if ch < level + 5 { m.ground[c] = g::FORD; }
             else if matches!(m.ground[c], g::DEEP | g::FORD) { m.ground[c] = g::GRASS; }
         } }
         if self.land.z.len() == m.height.len() { self.land.z.copy_from_slice(&m.height); }

@@ -1,7 +1,7 @@
 //! Du monde simulé vers des lots d'instances : tri par visibilité, niveaux de détail, animations.
 use crate::{body::*, eglise::Church};
 use godot::{classes::{MultiMesh, MultiMeshInstance3D, RenderingServer}, prelude::*};
-use sim::{build::*, catalog::{family, material, shade, works, HEADS}, fx::*, plan::{self, Plan}, look::{BARE, KEEP}, map::{g, o, Obj, WATER}, nav::BLOCK, rules::*, world::*};
+use sim::{build::*, catalog::{family, material, shade, works, HEADS}, fx::*, plan::{self, Plan}, look::{BARE, KEEP}, map::{g, o, Obj}, nav::BLOCK, rules::*, world::*};
 use std::{collections::HashMap, sync::Arc};
 pub const F: f32 = 1.0 / M as f32;
 pub const ANG: f32 = std::f32::consts::TAU / 65536.0;
@@ -42,7 +42,7 @@ pub fn mul(a: [f32; 12], b: [f32; 12]) -> [f32; 12] { let mut r = [0.0; 12]; for
 pub fn tilt(axis: f32, a: f32) -> [f32; 12] { let (x, z) = (axis.cos(), -axis.sin()); let (s, c) = a.sin_cos(); let t = 1.0 - c; [t * x * x + c, -s * z, t * x * z, 0.0, s * z, c, -s * x, 0.0, t * x * z, s * x, t * z * z + c, 0.0] }
 pub fn hash(i: u32) -> f32 { ((i.wrapping_mul(2654435761) >> 12) & 1023) as f32 / 1023.0 }
 #[derive(Clone, Copy, Default)]
-pub struct Us { pub id: u32, pub kind: u8, pub owner: u8, pub x: f32, pub y: f32, pub z: f32, pub dir: u16, pub tdir: u16, pub hp: f32, pub show: bool, pub inside: bool, pub moving: bool, pub still: u16, pub fire: u32, pub fk: u8, pub ord: Ok_, pub mines: u8, pub tgt: bool, pub rout: bool, pub slope: [f32; 2], /* tireur visible à sa fenêtre */ pub post: bool, /* suppression 0..100 */ pub supp: f32, /* avancement rechargement 0..1, <0 hors rechargement */ pub reload: f32, pub magic_cd: u16 }
+pub struct Us { pub supported: bool, pub id: u32, pub kind: u8, pub owner: u8, pub x: f32, pub y: f32, pub z: f32, pub dir: u16, pub tdir: u16, pub hp: f32, pub show: bool, pub inside: bool, pub moving: bool, pub still: u16, pub fire: u32, pub fk: u8, pub ord: Ok_, pub mines: u8, pub tgt: bool, pub rout: bool, pub slope: [f32; 2], /* tireur visible à sa fenêtre */ pub post: bool, /* suppression 0..100 */ pub supp: f32, /* avancement rechargement 0..1, <0 hors rechargement */ pub reload: f32, pub magic_cd: u16 }
 #[derive(Clone, Copy, Default)]
 struct An { at: [u32; 4], id: u32, b: u16, clip: Set, alt: u8, /* tirages d'attente */ turn: u32, /* écart de cap au repos */ off: f32, t: f32, phase: f32, row: f32, blend: f32, old: f32, wheel: f32, trail: f32, y: f32, slope: [f32; 2], tur: f32, /* suspension : tangage et roulis, leurs vitesses, allure et cap précédents */ sus: [f32; 2], sv: [f32; 2], sp: f32, yaw: f32, /* réactions et transitions en cours */ hit: u8, hit_tick: u32, cast_tick: u32, trans: u8, trans_t: f32, was_crawl: bool, was_mv: bool }
 /// Corps (`clip`) ou épave.
@@ -112,7 +112,7 @@ impl Set {
 }
 /// Faits d'une unité à pied ou à cheval pour la cascade pure de choix d'état.
 #[derive(Clone, Copy, Default)]
-pub struct UnitAnim { pub kind: u8, pub horse: bool, pub sab: bool, pub bolt: bool, pub short: bool, pub gren: bool, pub mv: bool, pub sp: f32, pub rout: bool, pub engaged: bool, pub firing: bool, pub since: f32, pub fire: u32, pub fk: u8, pub ord: Ok_, pub post: bool, pub still: u16, pub id_hash: f32, pub hp: f32, pub supp: f32, pub reload: f32, pub prev: Set, pub was_crawl: bool, pub hit: Option<Set>, pub casting: bool, pub trans: Option<Set> }
+pub struct UnitAnim { pub supported: bool, pub kind: u8, pub horse: bool, pub sab: bool, pub bolt: bool, pub short: bool, pub gren: bool, pub mv: bool, pub sp: f32, pub rout: bool, pub engaged: bool, pub firing: bool, pub since: f32, pub fire: u32, pub fk: u8, pub ord: Ok_, pub post: bool, pub still: u16, pub id_hash: f32, pub hp: f32, pub supp: f32, pub reload: f32, pub prev: Set, pub was_crawl: bool, pub hit: Option<Set>, pub casting: bool, pub trans: Option<Set> }
 /// Cascade pure de choix d'état (testable sans Godot).
 pub fn choose_set(u: &UnitAnim, has: &impl Fn(Set) -> bool) -> Set {
     use Set::*;
@@ -138,9 +138,10 @@ pub fn choose_set(u: &UnitAnim, has: &impl Fn(Set) -> bool) -> Set {
     }
     // Immobile à pied : posture de visée (window > couché > fire_hurt > genou > debout).
     let lmg_sniper = matches!(u.kind, k::LMG | k::SNIPER);
-    let stay_prone = !u.post && ((lmg_sniper && u.still > 12) || (u.was_crawl && u.supp > CRAWL_OUT));
+    let stay_prone = !u.post && !u.supported && sim::world::low_stance(u.kind, u.still, u.supp as i32, u.engaged || u.firing || u.reload >= 0., u.was_crawl);
     let aim_posture = || -> Set {
         if u.post { if has(Window) { Window } else { arm(Aim, AimBolt) } }
+        else if u.supported { arm(Kneel,KneelBolt) }
         else if stay_prone { arm(Prone, ProneBolt) }
         else if u.hp < HURT_HP && has(FireHurt) { FireHurt }
         else if u.still > 30 && u.kind != k::FLAMER && u.id_hash > 0.35 { arm(Kneel, KneelBolt) }
@@ -169,8 +170,8 @@ pub fn choose_set(u: &UnitAnim, has: &impl Fn(Set) -> bool) -> Set {
     }
     if let Some(tr) = u.trans { if has(tr) { return tr; } }
     let want = if u.engaged && u.fk != 9 { aim_posture() }
-        else if !u.post && u.was_crawl && u.supp > CRAWL_OUT { arm(Prone, ProneBolt) }
-        else if !u.post && u.still > 200 && lmg_sniper { arm(Prone, ProneBolt) }
+        else if stay_prone && !u.rout { arm(Prone, ProneBolt) }
+        else if !u.post && u.still > 200 && lmg_sniper && u.supported { arm(Kneel,KneelBolt) }
         else if u.rout && has(Cower) { Cower }
         else { match u.kind { k::OFFICER => IdleLead, _ if u.short => IdleShort, _ => Idle } };
     if want.prone() && !u.prev.prone() && has(ProneIn) { return ProneIn; }
@@ -251,7 +252,7 @@ pub fn played_sets(model: &str) -> Vec<&'static str> {
                                                         for &prev in prevs {
                                                             for &was_crawl in &[false, true] {
                                                                 for &hit in hits {
-                                                                    let u = UnitAnim { kind, horse, sab, bolt, short, gren, mv, sp, rout, engaged, firing, since, fire, fk, ord, post, still, id_hash, hp, supp, reload, prev, was_crawl, hit, casting: false, trans: None };
+                                                                    let u = UnitAnim { supported: false, kind, horse, sab, bolt, short, gren, mv, sp, rout, engaged, firing, since, fire, fk, ord, post, still, id_hash, hp, supp, reload, prev, was_crawl, hit, casting: false, trans: None };
                                                                     seen[choose_set(&u, &all) as usize] = true;
                                                                 }
                                                             }
@@ -409,7 +410,7 @@ impl Scene {
     pub fn fell(&mut self, i: usize) { self.falling.push((i, 0.0)); }
     pub fn prop(&mut self, w: &World, i: usize) {
         let q = &w.props[i]; let h = hash(i as u32); let yaw = q.rot as f32 * ANG; let live = q.hp > 0;
-        let gy = if o::water_prop(q.k) { WATER as f32 / 100.0 } else if o::PORTS.contains(&q.k) { w.foot_z(q.x, q.y) as f32 / 100.0 } else { w.z(q.x, q.y) as f32 / 100.0 - 0.03 };
+        let gy = if o::water_prop(q.k) { w.map.water_at(q.x, q.y) as f32 / 100.0 } else if o::PORTS.contains(&q.k) { w.foot_z(q.x, q.y) as f32 / 100.0 } else { w.z(q.x, q.y) as f32 / 100.0 - 0.03 };
         let p = [q.x as f32 * F, gy, q.y as f32 * F];
         if o::WHEELS.contains(&q.k) { return self.wheel(i, (q.k - o::WHEEL) as usize, p, yaw, live, h); }
         let (n, s, burnt) = match (q.k, live) { (o::WIRE, true) => ("wire", [1.0; 3], 0.0), (o::WIRE, _) => ("wire", [1.25, 0.16, 1.0], 0.3), (o::SANDBAG, true) => ("sandbag", [1.0; 3], 0.0), (o::SANDBAG, _) => ("sandbag_x", [1.0; 3], 0.25), (o::WALL, true) => ("wall", [1.0; 3], 0.0), (o::WALL, _) => ("wall_x", [1.0; 3], 0.2), (o::FENCE, true) => ("fence", [1.0; 3], 0.0), (o::FENCE, _) => ("fence_x", [1.0; 3], 0.2),
@@ -433,7 +434,7 @@ impl Scene {
     }
     /// Roue à eau et son bâti, posés au niveau de l'eau ; brisée, elle s'arrête de travers.
     fn wheel(&mut self, i: usize, k: usize, p: [f32; 3], yaw: f32, live: bool, h: f32) {
-        let m = xf([p[0], WATER as f32 / 100.0, p[2]], yaw, [1.0; 3]); let hub = mul(m, xf([0.0, [1.45, 1.3, 1.0][k], 0.0], 0.0, [1.0; 3])); let c = [1.0, 1.0, 1.0, if live { 0.0 } else { 0.35 }];
+        let m = xf(p, yaw, [1.0; 3]); let hub = mul(m, xf([0.0, [1.45, 1.3, 1.0][k], 0.0], 0.0, [1.0; 3])); let c = [1.0, 1.0, 1.0, if live { 0.0 } else { 0.35 }];
         let v = self.inst(&format!("wheel_bed{k}"), m, c).into_iter().chain(self.inst(&format!("wheel{k}"), if live { hub } else { let mut m = mul(hub, tilt(h * 6.28, 0.35)); m[7] -= 0.45; m }, c).map(|q| Inst { spin: if live { 0.1 + 0.05 * h } else { 0.0 }, ..q })).collect(); self.set(PROPS, i, p[0], p[2], v);
     }
     /// Emprise réelle : repère de chaque élément, dans l'ordre où `Plan::raise` les pose.
@@ -529,7 +530,53 @@ impl Scene {
         for c in &mut self.corpses { c.t += dt; if !c.down && c.t >= c.arc.end { c.down = true; c.m = c.arc.at(&c.m, c.arc.end, ground); if c.arc.end > 0.3 { l.push(([c.m[3], ground(c.m[3], c.m[11]), c.m[11]], 255, if c.clip.is_some() { 0.3 } else { 1.0 })); } } }
     }
     /// Ornements du catalogue, balcons et écriteaux, chacun lié à la pièce qui le porte : il disparaît avec elle.
+    /// Les décors suivent le repère du bâtiment et les dégâts de leurs appuis.
+    fn fortifications(&self, b: &Building, root: [f32; 12], col: [f32; 4], parts: &mut Vec<Inst>) {
+        let Some(model) = b.model().filter(|m| m.cat == "fort") else { return };
+        let (l, d) = (b.len as f32, b.dep as f32);
+        let top = b.floors as f32 * b.fh() as f32 / 100.;
+        let mut serial = TRIM + 65536;
+        let mut place = |mesh: &str, position, angle, size| {
+            let transform = mul(root, xf(position, angle, size));
+            parts.extend(self.vary(mesh, b.id, transform, col).map(|p| Inst { src: serial, ..p }));
+            serial += 1;
+        };
+        let id = model.id.as_str();
+        let manor = matches!(id, "chateau" | "castel");
+        // Muret continu et merlons, un module par panneau du dernier étage.
+        if !manor && b.roof == 3 {
+            for e in b.elems.iter().filter(|e| e.wall() && e.f + 1 == b.floors && e.st == 0) {
+                let yaw = (e.side as f32 + 1.) * std::f32::consts::FRAC_PI_2;
+                let x = e.lx as f32 / 100.;
+                let z = e.lz as f32 / 100.;
+                place("wall", [x, top - 0.06, z], yaw, [1.32, 0.72, 0.77]);
+                place("wall", [x, top + 0.60, z], yaw, [1.22, 0.85, 0.40]);
+            }
+        }
+        let Some((r, h, rear)) = b.fort() else { return };
+        let (radius,rise) = (r as f32/100., h as f32/100.);
+        for sx in [-1.0_f32, 1.] {
+            for sz in [1.0_f32, -1.] {
+                if sz < 0. && !rear { continue; }
+                let x = sx * (l - (r*66/100) as f32/100.);
+                let z = sz * (d - (r*55/100) as f32/100.);
+                let side = if sz > 0. { 0 } else { 2 };
+                let support = b.tower_support((x*100.).round() as i32, side).map(|i| &b.elems[i]);
+                if !support.is_some_and(|e| e.st < 2) { continue; }
+                let shoulder = top + rise;
+                let scale = radius / 1.95;
+                // Tour de pierre à baies étroites. Sa porte est tournée vers le corps central.
+                let angle = if sz > 0. { std::f32::consts::PI } else { 0. };
+                place("wt_stone", [x, 0., z], angle, [scale, shoulder / 7.4, scale]);
+                let crown = if manor { "wt_head2" } else { "wt_head4" };
+                let height = if manor { scale * 1.12 } else { scale * 0.84 };
+                place(crown, [x, shoulder - 0.07, z], angle, [scale, height, scale]);
+            }
+        }
+    }
+
     fn trim(&self, b: &Building, root: [f32; 12], col: [f32; 4], paint: [f32; 4], ang: &impl Fn(&Elem) -> f32, v: &mut Vec<Inst>, stx: &mut Vec<SignText>) {
+        self.fortifications(b, root, col, v);
         let model = b.model(); let has = |d: &str| model.is_some_and(|m| m.has(d)); let fh = b.fh() as f32 / 100.0; let d = b.dep as f32; let top = b.floors as f32 * fh; let r = |k: u32| hash(b.id * 389 + k); let at = |x: f32, y: f32, z: f32, a: f32, s: f32| mul(root, xf([x, y, z], a, [s; 3])); let mut put = |n: &str, src: usize, p: [f32; 12], c: [f32; 4]| v.extend(self.vary(n, b.id, p, c).map(|q| Inst { src: TRIM + src as u32, ..q }));
         let flue = Self::flue(b); let awn = has("store") && r(1) > 0.25; let mut shop = [f32::MAX, f32::MIN]; let whole = |x: f32, f: u8| b.elems.iter().any(|e| e.side == 0 && e.f == f && e.st < 2 && !matches!(e.k, Ek::Roof | Ek::Slab) && (e.lx as f32 / 100.0 - x).abs() <= 1.01);
         // pente et faîte du toit à deux versants
@@ -614,7 +661,7 @@ impl Scene {
     /// Mort d'une unité : le souffle projette, la balle fait tomber dans son sens, l'homme posté bascule par la fenêtre. `from` : hauteur de départ s'il était à l'étage.
     #[allow(clippy::too_many_arguments)]
     pub fn corpse(&mut self, w: &World, kind: u8, col: u8, x: i32, y: i32, dir: u16, slot: usize, from: Option<f32>) {
-        let d = unit(kind); if d.class.air() { return; } let (yaw, h, t) = (dir as f32 * ANG, hash(x as u32 ^ y as u32), cloth(col)); let g = if d.class.boat() { WATER as f32 / 100.0 } else { w.foot_z(x, y) as f32 / 100.0 }; let p = [x as f32 * F, from.unwrap_or(g).max(g), y as f32 * F]; let body = [t[0], t[1], t[2], 0.12]; let b = self.names.get(&Self::model(kind, col)).copied(); let push = Blast::at(&self.blasts, [p[0], p[1] + 0.8, p[2]]); let hit_shot = self.shots.iter().find(|s| (s.0 - p[0]).hypot(s.1 - p[2]) < 0.6); let shot = hit_shot.map(|s| s.2); let burn = hit_shot.is_some_and(|s| s.3 == Wk::Flame);
+        let d = unit(kind); if d.class.air() { return; } let (yaw, h, t) = (dir as f32 * ANG, hash(x as u32 ^ y as u32), cloth(col)); let g = if d.class.boat() { w.map.water_at(x, y) as f32 / 100.0 } else { w.foot_z(x, y) as f32 / 100.0 }; let p = [x as f32 * F, from.unwrap_or(g).max(g), y as f32 * F]; let body = [t[0], t[1], t[2], 0.12]; let b = self.names.get(&Self::model(kind, col)).copied(); let push = Blast::at(&self.blasts, [p[0], p[1] + 0.8, p[2]]); let hit_shot = self.shots.iter().find(|s| (s.0 - p[0]).hypot(s.1 - p[2]) < 0.6); let shot = hit_shot.map(|s| s.2); let burn = hit_shot.is_some_and(|s| s.3 == Wk::Flame);
         let still = Arc_::new(yaw, 0.0, 0.0, 0.0);
         // mort selon cause (souffle, flammes, couché, en mouvement, dos/face)
         let cb = self.named("crew", col);
@@ -698,7 +745,7 @@ impl Scene {
                 if let Some(hs) = hit_set { if mv || !cs.has(hs) || hit_el >= variant_dur(cs, c.id, hs, a.hit_tick) { a.hit = 0; } }
                 let trans_set = Set::from_u8(a.trans).filter(|_| a.trans != 0);
                 if let Some(tr) = trans_set { a.trans_t += dt; if mv || !cs.has(tr) || a.trans_t >= variant_dur(cs, c.id, tr, 0) { a.trans = 0; a.trans_t = 0.0; } }
-                let inp = UnitAnim { kind: c.kind, horse, sab, bolt, short, gren, mv, sp, rout: c.rout, engaged, firing, since, fire: c.fire, fk: c.fk, ord: c.ord, post: c.post, still: c.still, id_hash: hash(c.id), hp: c.hp, supp: c.supp, reload: c.reload, prev: a.clip, was_crawl: a.was_crawl, hit: Set::from_u8(a.hit).filter(|_| a.hit != 0), casting: a.cast_tick > 0, trans: Set::from_u8(a.trans).filter(|_| a.trans != 0) };
+                let inp = UnitAnim { supported: c.supported, kind: c.kind, horse, sab, bolt, short, gren, mv, sp, rout: c.rout, engaged, firing, since, fire: c.fire, fk: c.fk, ord: c.ord, post: c.post, still: c.still, id_hash: hash(c.id), hp: c.hp, supp: c.supp, reload: c.reload, prev: a.clip, was_crawl: a.was_crawl, hit: Set::from_u8(a.hit).filter(|_| a.hit != 0), casting: a.cast_tick > 0, trans: Set::from_u8(a.trans).filter(|_| a.trans != 0) };
                 let clip = choose_set(&inp, &|s| cs.has(s));
                 if matches!(clip, Set::ProneIn | Set::ProneOut) && a.trans != clip as u8 { a.trans = clip as u8; a.trans_t = 0.0; }
                 if clip == Set::Crawl { a.was_crawl = true; } else if mv || c.supp <= CRAWL_OUT { a.was_crawl = false; }
@@ -955,5 +1002,3 @@ fn played_sets_grenadier() {
         assert!(s.contains(&expected), "grenadier_b devrait jouer {expected}, obtenu: {s:?}");
     }
 }
-
-

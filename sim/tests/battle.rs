@@ -9,6 +9,7 @@ fn arena() -> World { let mut s = setup(2, 0, 0, 0, 5); s.fog = false; World::ne
 }
 #[test] fn cartes_valides() {
     for p in official() { let m = generate(&p); assert!(MapData::from_bytes(&m.to_bytes()).is_some()); let mut w = World::new(setup(p.players, 0, 100, 0, 1), m.clone());
+        assert_eq!(w.units.iter().any(|u| u.kind == k::BRIDGER), p.rivers > 0, "poseurs de pont sur {}", p.name);
         for cl in 0..4 { for i in 1..p.players { let (a, b) = (m.starts[0], m.starts[i]); let a = w.nav.snap(cl, cm(a.0), cm(a.1)); let b = w.nav.snap(cl, cm(b.0), cm(b.1)); assert!(w.nav.reachable(cl, a.0, a.1, b.0, b.1, 1), "{} classe {cl} joueur {i}", p.name); } }
         assert!(m.objs.iter().filter(|o| o::built(o.k)).count() >= 5, "{}", p.name); assert!(m.zones.len() >= 5); }
 }
@@ -280,4 +281,69 @@ fn survie_jusqu_a_la_derniere_unite() {
         assert!(!w.players[0].alive);
         assert_eq!(w.winner, 1);
     }
+}
+
+#[test]
+fn poseurs_de_pont_selon_le_terrain() {
+    let count = |w: &World, p| w.units.iter().filter(|u| u.alive && u.owner == p && u.kind == k::BRIDGER).count();
+    let mut setup = setup(2, MODE_FIXED, 200, 0, 5);
+    for army in 0..RECRUIT {
+        setup.players[0].army = army;
+        assert_eq!(count(&World::new(setup.clone(), flat()), 0), 0);
+    }
+    assert!(count(&World::with_deployment(setup.clone(), flat(), true), 0) > 0);
+    for (width, length, expected) in [(8, 8, false), (30, 128, false), (8, 128, true), (20, 128, true)] {
+        let mut m = flat();
+        for y in 0..length { for x in 50..50 + width { m.ground[y * 128 + x] = g::DEEP; } }
+        let w = World::new(setup.clone(), m);
+        assert_eq!(count(&w, 0) > 0, expected, "{width} × {length}");
+    }
+    let mut basin = flat();
+    basin.height.fill(500);
+    for y in 40..86 { for x in 60..70 { basin.height[y * 129 + x] = 200; } }
+    assert!(basin.fill_basin(64, 64));
+    assert_eq!(count(&World::new(setup.clone(), basin), 0), 0);
+    for p in &mut setup.players { p.army = RECRUIT; }
+    setup.players[1].ai = 5;
+    let mut w = World::new(setup.clone(), flat());
+    assert_eq!(count(&w, 1), 0);
+    w.apply(0, Cmd::Muster { army: 0 });
+    assert_eq!(count(&w, 0), 0);
+    let mut manual = World::new(setup.clone(), flat());
+    manual.apply(0, Cmd::Recruit { kind: k::BRIDGER, n: 1 });
+    assert_eq!(count(&manual, 0), 1);
+    let mut m = flat();
+    m.ground[60 * 128..68 * 128].fill(g::FORD);
+    let mut w = World::restore(&World::new(setup, m).save()).unwrap();
+    w.apply(0, Cmd::Muster { army: 0 });
+    assert!(count(&w, 0) > 0);
+}
+
+#[test]
+fn crateres_impacts_repetes() {
+    let x = 64 * M;
+    let centre = 64 * 129 + 64;
+    let mut m = flat();
+    m.height.fill(500);
+    m.objs.push(Obj { k: o::CRATER, x: 3200, y: 3200, rot: 0, v: 20, w: 0 });
+    let mut w = World::new(setup(2, MODE_FIXED, 0, 0, 5), m);
+    assert_eq!(w.height[32 * 129 + 32], 330, "cratère de la carte inchangé");
+    for legacy in [false, true] {
+        w.legacy_craters = legacy;
+        for r in [cm(250), cm(300), cm(600), cm(1200)] {
+            w.height.fill(500);
+            w.ev.clear();
+            for _ in 0..10 {
+                w.explode(x, x, w.z(x, x), r, 100, 50, 0, 0);
+            }
+            let radius = if legacy { r * 2 / 3 } else { r * 2 / 3 * 85 / 100 };
+            assert!(w.ev.iter().any(|e| matches!(e, Ev::Boom { r: value, .. } if *value == r)));
+            assert!(w.ev.iter().any(|e| matches!(e, Ev::Crater { r: value, .. } if *value == radius)));
+            assert_eq!(500 - w.height[centre], if legacy { 170 } else { 136 });
+        }
+    }
+    let mut w = arena();
+    w.height[centre] = -95;
+    w.explode(x, x, -95, cm(300), 100, 50, 0, 0);
+    assert_eq!(w.height[centre], -95, "tranchée préservée");
 }

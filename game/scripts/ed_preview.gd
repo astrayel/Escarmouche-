@@ -340,9 +340,9 @@ func _draw_relief(r: Rect2) -> void:
 	var w := r.size.x
 	var h := r.size.y
 	var base_y := h * 0.68
-	if kind == 6:
+	if kind in [6, 7, 8]:
 		# Bassin d'eau au curseur
-		var water_y := h * 0.50
+		var water_y := h * (0.73 if kind == 8 else 0.50)
 		var poly := PackedVector2Array([Vector2(10, h - 10)])
 		var pts := PackedVector2Array()
 		for i in 29:
