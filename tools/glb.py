@@ -274,6 +274,7 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
     clips_meta = inf["clips"]
     gait = set(inf.get("gait", []))
     poids_map = {}
+    durations, breaths = {}, {}
     pb = MODELS_DIR / f"{mname}.propre.bones"
     pj = MODELS_DIR / f"{mname}.propre.json"
     if pb.exists() and pj.exists():
@@ -286,6 +287,7 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
                     clips_meta = pd["clips"]
                     gait = set(pd.get("gait", []))
                     poids_map = pd.get("poids", {})
+                    durations, breaths = pd.get("durees", {}), pd.get("respirations", {})
                     bones_path = pb
                 else:
                     bones_path = MODELS_DIR / f"{rname}.bones"
@@ -343,14 +345,24 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
         f0, n, loop, rate_v = int(f0), int(n), int(loop), float(rate_v)
         cyc = loop == n
         fps = clip_rate(cname)
-        nk = n + (1 if cyc else 0)
-        ts = (np.arange(nk, dtype=np.float64) / fps).astype("<f4")
+        duration = durations.get(cname, 0)
+        breath = breaths.get(cname, (n - loop) / fps)
+        end_pose = 0
+        if 0 < loop < n and 0 < breath < duration:
+            end_pose = n - loop
+            ts = np.r_[np.linspace(0, breath, end_pose, endpoint=False),
+                       np.linspace(breath, duration, loop + 1)].astype("<f4")
+        elif duration > 0:
+            ts = np.linspace(0, duration, n + int(cyc), dtype="<f4")
+        else:
+            ts = (np.arange(n + int(cyc), dtype=np.float64) / fps).astype("<f4")
+        nk = len(ts)
         t_acc = add_acc(ts, "SCALAR", with_minmax=True)
 
         # Poses monde de chaque image et os
         poses = []
         for k in range(nk):
-            row = data[f0 + (k % n)]
+            row = data[f0 + (k if k < n else end_pose)]
             g = []
             for b in range(nb):
                 m = np.vstack([row[b].astype(np.float64), [0, 0, 0, 1]])
@@ -402,7 +414,7 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
         else:
             extras["ips"] = round(rate_v, 4)
             if 0 < loop < n and rate_v > 0.0:
-                extras["respiration"] = round((n - loop) / rate_v, 4)
+                extras["respiration"] = round(breath, 4)
         pw = float(poids_map.get(cname, 1.0))
         if abs(pw - 1.0) > 1e-4:
             extras["poids"] = round(pw, 4)
