@@ -1,9 +1,12 @@
 //! Lockstep en étoile : l'hôte horodate les ordres, diffuse un lot par tick, compare les empreintes d'état.
 //! Rien de ce que dit un client n'est cru sur parole : l'indice de joueur est imposé par l'hôte, tailles et cartes sont validées.
+mod starts;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sim::{map::MapData, rules::LEVEL, world::*};
 use std::{collections::{HashMap, VecDeque}, io::{ErrorKind, Read, Write}, net::*, time::{Duration, Instant}};
 pub const VERSION: u32 = 18;
+// Les fichiers contiennent déjà les départs. Seul le réseau exige le même calcul.
+const LAN_VERSION: u32 = 19;
 pub const PORT: u16 = 47800;
 /// Trame reçue : l'hôte n'attend que des ordres, le client peut recevoir une partie entière.
 const MAX_FRAME: [usize; 2] = [1 << 20, 160 << 20];
@@ -75,7 +78,7 @@ impl Session {
         if self.map.is_none() { return 1; } let act: Vec<usize> = (0..self.lobby.slots.len()).filter(|&i| matches!(self.lobby.slots[i].kind, Kind::Ai | Kind::Human)).collect(); if act.len() < 2 || act.iter().all(|&i| self.lobby.slots[i].team == self.lobby.slots[act[0]].team) { return 2; } if act.iter().any(|&i| !self.lobby.slots[i].ready && i as u8 != self.me) { return 3; }
         if let Some(w) = &self.world { let (st, made, data) = (w.setup.clone(), w.tick, w.save()); for (p, s) in st.players.iter().enumerate() { let k = self.lobby.slots[s.start as usize].kind; if k == Kind::Human { self.pend.push((p as u8, Cmd::Back)); } else if w.players[p].ai == 0 { self.pend.push((p as u8, Cmd::ToAi)); } } self.cast(&Msg::World { made, data }); self.resume(made); self.begin(st); return 0; }
         let l = &self.lobby; let host_rec = l.slots[0].army == RECRUIT; let players = act.iter().map(|&i| { let s = &l.slots[i]; let army = if host_rec { RECRUIT } else if s.army == RECRUIT { 0 } else { s.army }; PSetup { name: if s.kind == Kind::Ai { format!("IA {}", i + 1) } else { s.name.clone() }, team: s.team, ai: if s.kind == Kind::Ai { s.level } else { 0 }, color: s.color, army, start: i as u8 } }).collect();
-        let st = Setup { mode: l.mode, players, size: l.size, fog: l.fog, res: l.res, seed, minutes: l.minutes, deploy: l.deploy || host_rec, share: l.share }; self.cast(&Msg::Start(st.clone())); self.begin(st); 0
+        let st = Setup { mode: l.mode, players, size: l.size, fog: l.fog, res: l.res, seed, minutes: l.minutes, deploy: l.deploy || host_rec, share: l.share }; self.cast(&Msg::Start(st.clone())); self.begin_new(st); 0
     }
     /// Reprend la numérotation des lots au tic d'une partie déjà avancée.
     fn resume(&mut self, made: u32) { self.made = made; self.my_tick = made; self.turns.clear(); self.log.clear(); self.hashes.clear(); }
@@ -85,6 +88,13 @@ impl Session {
     pub fn give(&mut self, made: u32, data: Vec<u8>) { let n = (self.made - made) as usize; if n > self.log.len() { return; } let tail: Vec<Vec<u8>> = self.log.iter().skip(self.log.len() - n).map(|t| frame(&Msg::Turn(t.clone()))).collect(); let f = frame(&Msg::World { made, data }); if let Role::Host { peers, .. } = &mut self.role { for p in peers.iter_mut().filter(|p| p.late && !p.synced) { p.link.raw(&f); for t in &tail { p.link.raw(t); } p.synced = true; } } }
     /// Hôte : annonce à chacun qui pourra reprendre la partie.
     fn roll(&mut self) { let host = (self.me, String::new(), mark(self.token)); if let Role::Host { peers, .. } = &self.role { for p in peers { if let (Some(s), Ok(a)) = (p.slot, p.link.s.peer_addr()) { if let Some(m) = self.marks.iter_mut().find(|m| m.0 == s) { m.1 = a.ip().to_string(); } } } } let mut l = self.marks.clone(); l.retain(|m| m.0 != self.me && !m.1.is_empty()); l.push(host); l.sort(); self.cast(&Msg::Peers(l)); }
+    // Même permutation chez l’hôte et les clients. Les reprises et replays ont déjà leur carte.
+    fn begin_new(&mut self, st: Setup) {
+        if let Some(map) = &mut self.map {
+            starts::distribute(&mut map.starts, &st.players);
+        }
+        self.begin(st);
+    }
     /// Démarre directement avec une configuration connue (sauvegarde, démonstration).
     pub fn begin(&mut self, st: Setup) { self.roll(); self.slot_of = st.players.iter().map(|p| p.start).collect(); self.setup = Some(st); self.ev.push(Ev::Start); }
     /// Indice de joueur dans la partie (255 : spectateur).
@@ -103,7 +113,7 @@ impl Session {
         if self.is_host() { self.poll_host() } else { self.poll_client() } std::mem::take(&mut self.ev)
     }
     fn poll_host(&mut self) {
-        let mut inbox = vec![]; let open = self.setup.is_none(); let mut gone = vec![]; let info = Info { live: !open, ver: VERSION, title: self.lobby.title.clone(), map: self.lobby.map.clone(), players: self.lobby.slots.iter().filter(|s| s.kind == Kind::Human).count() as u8, max: self.lobby.slots.iter().filter(|s| matches!(s.kind, Kind::Human | Kind::Open)).count() as u8, port: self.port(), addr: String::new() };
+        let mut inbox = vec![]; let open = self.setup.is_none(); let mut gone = vec![]; let info = Info { live: !open, ver: LAN_VERSION, title: self.lobby.title.clone(), map: self.lobby.map.clone(), players: self.lobby.slots.iter().filter(|s| s.kind == Kind::Human).count() as u8, max: self.lobby.slots.iter().filter(|s| matches!(s.kind, Kind::Human | Kind::Open)).count() as u8, port: self.port(), addr: String::new() };
         if let Role::Host { l, udp, peers, .. } = &mut self.role {
             if let Some(l) = l { while let Ok((s, _)) = l.accept() { if peers.len() < 16 { if let Ok(link) = Link::new(s, MAX_FRAME[0]) { peers.push(Peer { link, slot: None, loaded: false, tick: 0, synced: false, live: false, late: false }); } } } }
             if let Some(u) = udp { let mut b = [0u8; 64]; while let Ok((n, a)) = u.recv_from(&mut b) { if &b[..n] == b"RTS3D?" { let _ = u.send_to(&postcard::to_stdvec(&info).unwrap(), a); } } }
@@ -122,7 +132,7 @@ impl Session {
         let Some(sl) = p.slot else {
             let Msg::Hello { ver, name, token: t } = m else { if !matches!(m, Msg::Ping) { p.link.dead = true; } return; }; let name = clean(&name, 20); let back = self.marks.iter().find(|q| q.2 == mark(t) && q.0 != self.me).map(|q| q.0);
             let free = if self.lobby.saved { self.lobby.slots.iter().position(|s| s.kind == Kind::Open && s.name == name) } else { None }.or_else(|| self.lobby.slots.iter().position(|s| s.kind == Kind::Open)); let live = self.setup.is_some();
-            let why = if ver != VERSION { 1 } else if live && back.is_none() { 2 } else if !live && free.is_none() { 3 } else { 0 }; if why > 0 { p.link.send(&Msg::Refuse(why)); p.link.dead = true; return; }
+            let why = if ver != LAN_VERSION { 1 } else if live && back.is_none() { 2 } else if !live && free.is_none() { 3 } else { 0 }; if why > 0 { p.link.send(&Msg::Refuse(why)); p.link.dead = true; return; }
             if live { let f = back.unwrap(); p.slot = Some(f); p.late = true; p.link.send(&Msg::Welcome { slot: f, token: t }); p.link.send(&Msg::Lobby(self.lobby.clone())); for (j, q) in peers.iter_mut().enumerate() { if j != i && q.slot == Some(f) { q.slot = None; q.link.dead = true; } } self.ev.push(Ev::Back(self.lobby.slots[f as usize].name.clone())); self.roll(); return; }
             let f = free.unwrap(); let t = token(); p.slot = Some(f as u8); p.link.send(&Msg::Welcome { slot: f as u8, token: t }); self.marks.push((f as u8, String::new(), mark(t))); if !self.map_raw.is_empty() { p.link.send(&Msg::Map(self.map_raw.clone())); } let host_rec = self.lobby.slots[0].army == RECRUIT; let s = &mut self.lobby.slots[f]; s.kind = Kind::Human; s.name = name; s.ready = false; if host_rec { s.army = RECRUIT; } self.push_lobby(); return; };
         match m {
@@ -141,7 +151,7 @@ impl Session {
             Msg::Lobby(l) if l.slots.len() == SLOTS => { self.lobby = l; self.ev.push(Ev::Lobby); } Msg::Map(b) => if let Some(m) = MapData::from_bytes(&b) { self.map = Some(m); self.ev.push(Ev::Map); },
             Msg::World { made, data } => if let Some(w) = World::restore(&data) { self.quest = None; self.resume(made); self.map = Some(w.map.clone()); let st = w.setup.clone(); self.world = Some(w); self.paused = false; self.playing = true; self.begin(st); },
             Msg::Peers(l) if l.len() <= SLOTS => self.marks = l,
-            Msg::Start(s) => if s.players.len() <= SLOTS && s.players.len() > 1 { self.begin(s); self.playing = true; }, Msg::Chat { from, text } => self.ev.push(Ev::Chat(from, text)), Msg::Turn(t) => { if self.made == self.my_tick && self.turns.is_empty() && self.log.is_empty() { self.ev.push(Ev::Go); } self.push(t); } Msg::Pause(p) => { self.paused = p; self.ev.push(Ev::Pause(p)); } _ => {} } }
+            Msg::Start(s) => if s.players.len() <= SLOTS && s.players.len() > 1 { self.begin_new(s); self.playing = true; }, Msg::Chat { from, text } => self.ev.push(Ev::Chat(from, text)), Msg::Turn(t) => { if self.made == self.my_tick && self.turns.is_empty() && self.log.is_empty() { self.ev.push(Ev::Go); } self.push(t); } Msg::Pause(p) => { self.paused = p; self.ev.push(Ev::Pause(p)); } _ => {} } }
         if quiet { link_dead(&mut self.role); } else if dead && self.quest.is_none() { if self.playing && self.setup.is_some() { let old = self.marks.iter().find(|m| m.1.is_empty()).map_or(255, |m| m.0); let mut l: VecDeque<_> = self.marks.iter().filter(|m| m.0 != old).map(|m| (m.0, m.1.clone())).collect(); l.push_front((old, String::new())); let t = Instant::now(); self.quest = Some(Quest { l, since: t, next: t }); self.ev.push(Ev::Seek); } else { self.ev.push(Ev::Lost); } }
     }
     /// Hôte perdu : retour chez lui s'il répond encore, sinon chez le premier joueur restant, qui devient hôte.
@@ -153,7 +163,7 @@ impl Session {
         match dial(&addr, &self.name, self.token, 250) { Ok(link) => { q.since = Instant::now(); self.role = Role::Client { link }; } Err(e) => if q.since.elapsed() > SEEK || old && e.kind() == ErrorKind::ConnectionRefused { q.l.pop_front(); q.since = Instant::now(); } }
     }
 }
-fn dial(addr: &str, name: &str, token: u64, ms: u64) -> std::io::Result<Link> { let a = addr.to_socket_addrs()?.next().ok_or(ErrorKind::NotFound)?; let mut l = Link::new(TcpStream::connect_timeout(&a, Duration::from_millis(ms))?, MAX_FRAME[1])?; l.send(&Msg::Hello { ver: VERSION, name: clean(name, 20), token }); Ok(l) }
+fn dial(addr: &str, name: &str, token: u64, ms: u64) -> std::io::Result<Link> { let a = addr.to_socket_addrs()?.next().ok_or(ErrorKind::NotFound)?; let mut l = Link::new(TcpStream::connect_timeout(&a, Duration::from_millis(ms))?, MAX_FRAME[1])?; l.send(&Msg::Hello { ver: LAN_VERSION, name: clean(name, 20), token }); Ok(l) }
 fn link_dead(r: &mut Role) { if let Role::Client { link } = r { link.dead = true; } }
 /// Recherche des parties sur le réseau local, sans bloquer.
 pub struct Finder { u: UdpSocket, pub found: Vec<(Info, Instant)>, last: Option<Instant> }
@@ -161,7 +171,7 @@ impl Finder {
     pub fn new() -> std::io::Result<Self> { let u = UdpSocket::bind("0.0.0.0:0")?; u.set_broadcast(true)?; u.set_nonblocking(true)?; Ok(Self { u, found: vec![], last: None }) }
     pub fn poll(&mut self) -> Vec<Info> {
         if self.last.is_none_or(|l| l.elapsed() > Duration::from_secs(1)) { self.last = Some(Instant::now()); for a in ["255.255.255.255", "127.0.0.1"] { let _ = self.u.send_to(b"RTS3D?", (a, PORT + 1)); } }
-        let mut b = [0u8; 1024]; while let Ok((n, a)) = self.u.recv_from(&mut b) { if let Some(mut i) = dec::<Info>(&b[..n]) { if i.ver != VERSION { continue; } i.title = clean(&i.title, 40); i.map = clean(&i.map, 40); i.addr = format!("{}:{}", a.ip(), i.port); let dup = |o: &Info| o.addr == i.addr || o.port == i.port && o.title == i.title && a.ip().is_loopback(); if let Some(k) = self.found.iter().position(|f| dup(&f.0)) { if !a.ip().is_loopback() { self.found[k].0 = i; } self.found[k].1 = Instant::now(); } else if self.found.len() < 64 { self.found.push((i, Instant::now())); } } }
+        let mut b = [0u8; 1024]; while let Ok((n, a)) = self.u.recv_from(&mut b) { if let Some(mut i) = dec::<Info>(&b[..n]) { if i.ver != LAN_VERSION { continue; } i.title = clean(&i.title, 40); i.map = clean(&i.map, 40); i.addr = format!("{}:{}", a.ip(), i.port); let dup = |o: &Info| o.addr == i.addr || o.port == i.port && o.title == i.title && a.ip().is_loopback(); if let Some(k) = self.found.iter().position(|f| dup(&f.0)) { if !a.ip().is_loopback() { self.found[k].0 = i; } self.found[k].1 = Instant::now(); } else if self.found.len() < 64 { self.found.push((i, Instant::now())); } } }
         self.found.retain(|f| f.1.elapsed() < Duration::from_secs(4)); self.found.iter().map(|f| f.0.clone()).collect()
     }
 }
@@ -180,7 +190,10 @@ mod t {
         let mut h = Session::host("Hôte", "Test", 0).unwrap(); let m = generate(&official()[3]); h.set_map(m); h.edit(|l| { l.slots[2].kind = Kind::Open; l.slots[3].kind = Kind::Ai; l.size = 60; l.deploy = false; }); let a = format!("127.0.0.1:{}", h.port());
         let mut b = Session::join(&a, "B", 0).unwrap(); let mut c = Session::join(&a, "C\n", 0).unwrap(); pump(&mut [&mut h, &mut b, &mut c], |_, _| (), 250); assert_eq!(b.lobby, h.lobby); assert_eq!(c.lobby.slots[c.me as usize].name, "C"); assert_eq!(h.start(5), 3);
         let mut d = Session::join(&a, "D", 0).unwrap(); let mut refused = false; pump(&mut [&mut h, &mut d], |i, e| refused |= i == 1 && e == Ev::Refused(3), 100); assert!(refused);
-        b.mine(1, 1, 0, true); c.mine(2, 2, 3, true); b.chat("bonjour"); let mut heard = 0; pump(&mut [&mut h, &mut b, &mut c], |_, e| heard += matches!(e, Ev::Chat(..)) as i32, 150); assert_eq!(heard, 3); assert_eq!(h.start(5), 0); pump(&mut [&mut h, &mut b, &mut c], |_, _| (), 100);
+        b.mine(1, 1, 0, true); c.mine(0, 2, 3, true); b.chat("bonjour"); let mut heard = 0; pump(&mut [&mut h, &mut b, &mut c], |_, e| heard += matches!(e, Ev::Chat(..)) as i32, 150); assert_eq!(heard, 3); assert_eq!(h.start(5), 0); pump(&mut [&mut h, &mut b, &mut c], |_, _| (), 100);
+        assert_eq!(h.map.as_ref().unwrap().starts, b.map.as_ref().unwrap().starts);
+        assert_eq!(h.map.as_ref().unwrap().starts, c.map.as_ref().unwrap().starts);
+        assert_eq!((h.player(), b.player(), c.player()), (0, 1, 2));
         let mut w: Vec<World> = [&h, &b, &c].iter().map(|s| World::new(s.setup.clone().unwrap(), s.map.clone().unwrap())).collect(); let mut left = false; for s in [&mut h, &mut b, &mut c] { s.loaded(); }
         let mut gone = false; let t0 = Instant::now(); while w[0].tick < 600 && t0.elapsed() < Duration::from_secs(20) {
             if w[0].tick == 300 && !gone { gone = true; c = Session::solo("x"); }
