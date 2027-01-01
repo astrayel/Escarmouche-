@@ -4,7 +4,7 @@ Le premier prototype suit la feuille de route ci-dessous. La référence est le 
 
 ## Essayer le prototype
 
-Dans le menu principal, ouvrir **Batailles massives · prototype**, choisir l’effectif total (5 000, 10 000 ou 20 000), le scénario et la graine. Cliquer sur **Préparer la bataille**. Examiner le terrain en pause, puis lancer la bataille. Chaque camp reçoit la moitié des fusiliers. Le temps simulé est limité à dix minutes.
+Dans le menu principal, ouvrir **Batailles massives · prototype**, choisir l’effectif total (5 000, 10 000 ou 20 000), le scénario et la graine. Cliquer sur **Préparer la bataille**. Examiner le terrain en pause, puis lancer la bataille. Chaque camp reçoit la moitié des soldats, tous fusiliers au départ. Le temps simulé est limité à dix minutes.
 
 | Commande | Effet |
 |---|---|
@@ -17,23 +17,38 @@ Dans le menu principal, ouvrir **Batailles massives · prototype**, choisir l’
 
 ### Dessiner les formations
 
-Pendant la pause initiale, sélectionner le camp A ou B, puis choisir de **1 à 8 formations**. Le jeu répartit les fusiliers à parts égales et attribue le reste aux premiers groupes. Changer ce nombre réinitialise les tracés de ce camp. **Ctrl+Z** restaure le découpage précédent.
+Pendant la pause initiale, sélectionner le camp A ou B, puis choisir de **1 à 8 formations**. Le jeu répartit les fusiliers à parts égales et attribue le reste aux premiers groupes. Changer ce nombre réinitialise les tracés, les types, les effectifs par groupe et les ordres du camp sélectionné. **Ctrl+Z** restaure le découpage précédent.
 
-Cliquer sur un repère (A1, B2…) ou choisir le groupe dans la liste qui indique son effectif. Maintenir le bouton gauche et tracer le premier rang sur le terrain. La longueur du segment et l’espacement (0,80 à 3 m) déterminent le nombre de fusiliers de front. Les autres remplissent les rangs derrière eux. La flèche indique leur orientation. **Inverser** change le côté du segment où les rangs se forment.
+Cliquer sur un repère (A1, B2…) ou choisir le groupe dans la liste qui indique son effectif. Maintenir le bouton gauche et tracer le premier rang sur le terrain. La longueur du segment et l’espacement (0,80 à 3 m) déterminent le nombre de soldats de front. Les autres remplissent les rangs derrière eux. La flèche indique leur orientation. **Inverser** change le côté du segment où les rangs se forment.
 
 Relâcher pour placer le groupe sélectionné. Les rectangles doivent rester séparés d’au moins un diamètre de soldat avec une petite marge d’arrondi. Le rectangle doit tenir dans sa moitié de terrain et rester en retrait de la rivière. Un tracé rouge conserve le placement précédent. Le clic droit annule le trait en cours, **Ctrl+Z** annule la dernière modification et **Position initiale** rétablit le camp sélectionné. Un nouveau trait remplace le tracé du groupe sélectionné sans modifier les autres.
 
 Le lancement verrouille toutes les formations, même en pause. **Rejouer** reprend les tracés et permet de les modifier avant le nouveau départ.
 
+### Composer les armées
+
+Choisir un type par formation. Les dix choix sont les fusiliers, les fantassins au sabre, les fusils automatiques, les mitrailleurs légers, les tireurs d’élite, les grenadiers, les sapeurs, les lance-flammes, les officiers et les infirmiers. Le changement applique les caractéristiques et l’équipement du jeu. Tous ces soldats ont un rayon de 32 cm. La cavalerie, les armes collectives et les véhicules demandent une autre gestion des distances et du pont.
+
+Avec au moins deux formations, saisir l’**Effectif du groupe**, choisir **Échanger avec** et cliquer sur **Appliquer**. Pour faire passer A2 de 833 à 1 000 soldats, sélectionner A2, saisir 1 000 puis choisir A3. A3 cède 167 soldats. Le jeu conserve les types de chaque groupe et le total du camp. Chaque groupe doit garder au moins un soldat. Si les rangs supplémentaires ne tiennent pas, le jeu conserve les deux placements précédents.
+
+| Ordre initial | Comportement |
+|---|---|
+| Ordre du scénario | Utilise le comportement décrit ci-dessous |
+| Avancer au combat | Avance de 80 m en engageant les ennemis |
+| Marcher sur 80 m | Donne un ordre de déplacement dans le sens de la flèche |
+| Tenir la position | Défend la place de départ |
+
+Les ordres personnalisés remplacent celui du scénario pour le groupe choisi. Sur la carte du pont, conserver **Ordre du scénario** pour les groupes A qui doivent rejoindre les places assignées au-delà de la rivière.
+
 ### Scénarios
 
 Le compteur suit les pertes et les survivants de chaque camp. Sur le pont, il donne aussi le nombre de soldats du camp A vivants au-delà de la sortie. Les trois scénarios utilisent une carte de 768 × 384 m sans décor construit, par défaut des lignes de 200 fusiliers et un espacement de 1,5 m. Le brouillard est actif dans la simulation. Le spectateur voit les deux camps.
 
-- **Choc des lignes** place les premiers rangs à 32 m par défaut et laisse agir le ciblage individuel et le moral. Pour chaque formation dessinée, **Avancer au combat** donne un ordre d’avance de 80 m dans le sens de la flèche.
+- **Choc des lignes** place les premiers rangs à 32 m par défaut et laisse agir le ciblage individuel et le moral.
 - **Marche en plaine** donne aux deux armées un déplacement de 80 m dans le sens de leurs flèches, limité au bord de la carte.
 - **Franchissement du pont** envoie le camp A vers des destinations individuelles sur l’autre rive, par un unique passage de 6 m de large. Le camp B reste en réserve.
 
-Le prototype utilise les ordres prédéfinis du scénario et le lecteur de tours local. Le bouton Rejouer relance le scénario dans la version courante. Il ne crée pas de fichier de replay classique. La composition libre, la répartition manuelle des effectifs et les cartes personnalisées restent à développer.
+Le prototype utilise le lecteur de tours local. Le bouton Rejouer relance le scénario dans la version courante. Il ne crée pas de fichier de replay classique. Les effectifs asymétriques et les cartes personnalisées restent à développer.
 
 Voir les [mesures des déplacements et des collisions](mesures-deplacements.md) et la [première campagne](mesures-batailles.md).
 

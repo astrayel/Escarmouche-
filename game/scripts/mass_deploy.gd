@@ -1,6 +1,9 @@
 extends Control
 ## Préparation des deux camps. Seul le moteur valide et applique les positions.
 const PITCH := [80,100,125,150,175,200,250,300]
+const STRIDE := 9
+const KINDS := [1,0,2,3,4,5,6,17,18,19]
+const NAMES := ["U_rifle","U_sabre","U_smg","U_lmg","U_sniper","U_grenadier","U_sapper","U_flamer","U_officer","U_medic"]
 const COLORS := [Color("64c7ff"),Color("ff8870")]
 var core: Object
 var world: World3
@@ -9,7 +12,12 @@ var history := []
 var team: OptionButton
 var spacing: OptionButton
 var flip: CheckButton
-var attack: CheckButton
+var order: OptionButton
+var kind: OptionButton
+var total: int
+var strength: SpinBox
+var partner: OptionButton
+var transfer: HBoxContainer
 var undo: Button
 var reset: Button
 var info: Label
@@ -29,6 +37,7 @@ func setup(engine: Object, scene: World3, orders: Array, mode: int) -> void:
 	world = scene
 	plans = orders
 	scenario = mode
+	total = core.mass_counts()[0]
 	theme = App.theme
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -63,9 +72,23 @@ func setup(engine: Object, scene: World3, orders: Array, mode: int) -> void:
 	row.add_child(spacing)
 	flip = App.check("MASS_FLIP",false,_change)
 	row.add_child(flip)
-	attack = App.check("MASS_ADVANCE",false,_change)
-	row.add_child(attack)
-	attack.visible = scenario == 0
+	kind = App.choice(NAMES,0,_change,220)
+	row.add_child(kind)
+	order = App.choice(["MASS_AUTO","MASS_ADVANCE","MASS_MOVE","MASS_HOLD"],0,_change,220)
+	row.add_child(order)
+	transfer = HBoxContainer.new()
+	transfer.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(transfer)
+	transfer.add_child(App.text("MASS_STRENGTH",15,App.DIM))
+	strength = SpinBox.new()
+	strength.min_value = 1
+	strength.max_value = total
+	strength.custom_minimum_size.x = 115
+	transfer.add_child(strength)
+	transfer.add_child(App.text("MASS_PAIR",15,App.DIM))
+	partner = App.choice(["A2"],0,_limit,155)
+	transfer.add_child(partner)
+	transfer.add_child(App.button("MASS_APPLY",_transfer))
 	info = App.text("",15,App.INK)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(info)
@@ -77,7 +100,7 @@ func _outline(spec: PackedInt32Array, index: int) -> Dictionary:
 
 func _refresh(t: int) -> void:
 	saved[t] = []
-	for i in range((plans[t].size()-1)/7):
+	for i in range((plans[t].size()-1)/STRIDE):
 		saved[t].append(_outline(plans[t],i))
 
 func _pick(index: int) -> void:
@@ -89,17 +112,23 @@ func _split(index: int) -> void:
 	if index == 0:
 		_reset()
 		return
-	var count := index+1
+	var spec := _defaults(t,index+1)
+	if not _commit(spec,0):
+		_select()
+		_message("MASS_OUT",true)
+
+func _defaults(t: int, count: int) -> PackedInt32Array:
 	var spec := PackedInt32Array([t])
 	var x := 38400 + (1 if t else -1) * ([1600,12000,12000][scenario] as int)
 	if scenario == 2 and t == 0: x = 37400
 	for i in count:
 		var center := 4200+roundi((i+.5)*30000/count)
 		var half := (floori(200.0/count)-1)*75
-		spec.append_array(PackedInt32Array([x,center-half,x,center+half,150,0,0]))
-	if not _commit(spec,0):
-		_select()
-		_message("MASS_OUT",true)
+		spec.append_array(PackedInt32Array([x,center-half,x,center+half,150,0,0,1,total/count+int(i<total%count)]))
+	return spec
+
+func _editable(t: int) -> PackedInt32Array:
+	return _defaults(t,1) if plans[t].size()==1 else plans[t].duplicate()
 
 func _tag(t: int, i: int) -> String:
 	return ("B" if t else "A")+str(i+1)
@@ -110,28 +139,58 @@ func _select() -> void:
 	var count := maxi(1,saved[t].size())
 	division.select(count-1)
 	group.clear()
+	partner.clear()
+	transfer.visible = count>1
 	for i in count:
 		var label := _tag(t,i)
-		if p.size()>1: label += "  ·  "+str(int(saved[t][i].size))
+		label += "  ·  "+str(p[i*STRIDE+9] if p.size()>1 else total)
+		if i!=active[t]: partner.add_item(label,i)
 		group.add_item(label)
 	group.select(active[t])
 	group.disabled = count == 1
-	var k: int = active[t]*7
+	var k: int = active[t]*STRIDE
 	team.modulate = COLORS[t]
 	spacing.select(PITCH.find(p[k+5]) if p.size()>1 else 3)
 	flip.set_pressed_no_signal(p.size()>1 and p[k+6]!=0)
-	attack.set_pressed_no_signal(p.size()>1 and p[k+7]!=0)
+	order.select(p[k+7] if p.size()>1 else 0)
+	kind.select(KINDS.find(p[k+8]) if p.size()>1 else 0)
+	if count>1:
+		partner.select(0)
+		_limit(0)
+		strength.value = p[k+9]
 	reset.disabled = p.size()==1
 	undo.disabled = history.is_empty()
 	cancel()
 
+func _limit(_index: int) -> void:
+	var t := team.selected
+	var other := partner.get_selected_id()
+	if other>=0:
+		strength.max_value = plans[t][active[t]*STRIDE+9]+plans[t][other*STRIDE+9]-1
+
+func _transfer() -> void:
+	var t := team.selected
+	var p := _editable(t)
+	var other := partner.get_selected_id()
+	if other<0 or other==active[t]: return
+	strength.apply()
+	var a: int = active[t]*STRIDE+9
+	var b := other*STRIDE+9
+	var delta := int(strength.value)-p[a]
+	if delta==0: return
+	p[a] += delta
+	p[b] -= delta
+	if not _commit(p):
+		_select()
+		_message("MASS_TRANSFER_ERROR",true)
+
 func _change(_value: Variant) -> void:
-	var p: PackedInt32Array = plans[team.selected].duplicate()
-	if p.size() == 1: return
-	var k: int = active[team.selected]*7
+	var p := _editable(team.selected)
+	var k: int = active[team.selected]*STRIDE
 	p[k+5] = PITCH[spacing.selected]
 	p[k+6] = int(flip.button_pressed)
-	p[k+7] = int(attack.button_pressed)
+	p[k+7] = order.selected
+	p[k+8] = KINDS[kind.selected]
 	if not _commit(p):
 		_select()
 		_message("MASS_CONFLICT" if _outline(p,active[p[0]]).get("conflict",false) else "MASS_OUT",true)
@@ -180,11 +239,10 @@ func cancel() -> void:
 
 func _spec() -> PackedInt32Array:
 	var t := team.selected
-	var spec: PackedInt32Array = plans[t].duplicate()
-	if spec.size()==1: spec.resize(8)
+	var spec := _editable(t)
 	var segment := [roundi(start.x*100),roundi(start.z*100),
-		roundi(end.x*100),roundi(end.z*100),PITCH[spacing.selected],int(flip.button_pressed),int(attack.button_pressed)]
-	for j in 7: spec[1+active[t]*7+j] = segment[j]
+		roundi(end.x*100),roundi(end.z*100),PITCH[spacing.selected],int(flip.button_pressed),order.selected,KINDS[kind.selected]]
+	for j in 8: spec[1+active[t]*STRIDE+j] = segment[j]
 	return spec
 
 func _drag(pos: Vector2, release: bool) -> void:
@@ -250,7 +308,7 @@ func _badge(p: Dictionary) -> Rect2:
 	var a := _project(p.corners[0])
 	var b := _project(p.corners[2])
 	if not a.is_finite() or not b.is_finite(): return Rect2()
-	return Rect2((a+b)*.5-Vector2(19,12),Vector2(38,24))
+	return Rect2((a+b)*.5-Vector2(27,21),Vector2(54,42))
 
 func _shape(p: Dictionary, color: Color, label: String, selected: bool) -> void:
 	if p.is_empty(): return
@@ -269,7 +327,8 @@ func _shape(p: Dictionary, color: Color, label: String, selected: bool) -> void:
 	var rect := _badge(p)
 	draw_rect(rect,Color("101823"))
 	draw_rect(rect,color,false,2 if selected else 1)
-	draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,18),label,HORIZONTAL_ALIGNMENT_CENTER,38,16,color)
+	draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,18),label,HORIZONTAL_ALIGNMENT_CENTER,54,16,color)
+	draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,35),str(int(p.size)),HORIZONTAL_ALIGNMENT_CENTER,54,14,Color.WHITE)
 	var a: Array = p.corners[0]
 	var b: Array = p.corners[1]
 	var mid := Vector2(a[0]+b[0],a[1]+b[1])*.5

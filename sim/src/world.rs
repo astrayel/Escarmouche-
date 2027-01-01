@@ -11,7 +11,7 @@ pub const MODE_SIEGE: u8 = 2; // siège
 pub const MODE_CTF: u8 = 3; // capture du drapeau
 pub const MODE_ASSAULT: u8 = 4; // assaut par secteurs
 pub const MODE_WAVES: u8 = 5; // défense par vagues
-pub const MASS: u8 = 253; // prototype local de fusiliers, sans base ni victoire automatique
+pub const MASS: u8 = 253; // prototype local d’infanterie, sans base ni victoire automatique
 pub const DRILL: u8 = 254; // mode exercice : ni armée ni base au départ, ni fin de partie
 pub const DRAFT: u8 = 255; // carte sans partie : navigation non calculée avant `ready`
 pub const CTF_GOAL: u8 = 3;
@@ -378,9 +378,13 @@ impl World {
         let (x, y) = if d.class.boat() { self.water_spot(p, x, y).unwrap_or((x, y)) } else { (x, y) };
         (0..d.squad).map(|i| { let (a, b) = (cm((i % cols) * sp - (cols - 1) * sp / 2), cm(-(i / cols) * sp)); let (ax, ay) = polar(dir.wrapping_add(16384), a); let (bx, by) = polar(dir, b); let (ux, uy) = if d.class.air() { ((x + ax + bx).clamp(3 * M, (self.w - 3) * M), (y + ay + by).clamp(3 * M, (self.h - 3) * M)) } else { self.nav.snap(ci(d.class), x + ax + bx, y + ay + by) }; self.spawn(kind, p, sq, ux, uy, dir) }).collect()
     }
+    fn fresh_unit(id:u32, kind:u8, owner:u8, squad:u32, x:i32, y:i32, dir:u16) -> Unit {
+        let d = unit(kind);
+        Unit { id, alive: true, kind, owner, squad, x, y, px: x, py: y, wx: x, wy: y, dir, tdir: dir, pdir: dir, ptdir: dir, hp: d.hp, mines: d.mines, smk: d.smoke, mor: 100, mag: [d.w.first().map_or(0, |w| w.mag), d.w.get(1).map_or(0, |w| w.mag)], ..Default::default() }
+    }
     fn spawn(&mut self, kind: u8, owner: u8, squad: u32, x: i32, y: i32, dir: u16) -> u32 {
-        let d = unit(kind); let slot = self.free.pop().unwrap_or_else(|| { self.units.push(Unit::default()); self.units.len() as u32 - 1 }) as usize; let gen = (self.units[slot].id >> 16) + 1; let id = gen << 16 | slot as u32;
-        self.units[slot] = Unit { id, alive: true, kind, owner, squad, x, y, px: x, py: y, wx: x, wy: y, dir, tdir: dir, pdir: dir, ptdir: dir, hp: d.hp, mines: d.mines, smk: d.smoke, mor: 100, mag: [d.w.first().map_or(0, |w| w.mag), d.w.get(1).map_or(0, |w| w.mag)], ..Default::default() };
+        let slot = self.free.pop().unwrap_or_else(|| { self.units.push(Unit::default()); self.units.len() as u32 - 1 }) as usize; let gen = (self.units[slot].id >> 16) + 1; let id = gen << 16 | slot as u32;
+        self.units[slot] = Self::fresh_unit(id,kind,owner,squad,x,y,dir);
         self.players[owner as usize].pop += 1; self.players[owner as usize].made += 1; self.ev.push(Ev::Spawn { id }); id
     }
     /// Retire une unité sans perte ni cadavre.

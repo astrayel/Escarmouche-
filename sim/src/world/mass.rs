@@ -33,7 +33,7 @@ pub fn scenario(case: &str, count: usize, seed: u64) -> Option<World> {
             if i % 8 == 0 { w.next_squad += 1; }
             let slot = initial(case,p,i,(count/2) as i32);
             let id = w.spawn(k::RIFLE,p,w.next_squad-1,slot.x,slot.y,slot.dir);
-            set_slot(w.get_mut(id)?,case,slot,i,(count/2) as i32,false);
+            set_slot(w.get_mut(id)?,case,slot,i,(count/2) as i32,0);
         }
     }
     w.index();
@@ -56,20 +56,24 @@ fn initial(case: &str, p: u8, i:i32, n:i32) -> Slot {
     }
 }
 
-fn set_slot(u:&mut Unit, case:&str, s:Slot, i:i32, n:i32, attack:bool) {
+fn set_slot(u:&mut Unit, case:&str, s:Slot, i:i32, n:i32, order:i32) {
     u.x=s.x; u.y=s.y; u.px=s.x; u.py=s.y; u.wx=s.x; u.wy=s.y;
     u.dir=s.dir; u.pdir=s.dir; u.tdir=s.dir; u.ptdir=s.dir;
     u.q.clear();
     let (dx,dy) = polar(s.dir,80*M);
-    let (k,x,y) = match case {
+    let (k,x,y) = match order {
+        1 => (Ok_::AMove,s.x+dx,s.y+dy),
+        2 => (Ok_::Move,s.x+dx,s.y+dy),
+        3 => (Ok_::Hold,s.x,s.y),
+        _ => match case {
         "pont" if u.owner == 0 => {
             let places = initial("front",0,i,n);
             let depth = if n>16000 { cm(65) } else { M };
             (Ok_::Move,(CENTER+96)*M - i/n.min(200)*depth,places.y)
         }
         "plaine" => (Ok_::Move,s.x+dx,s.y+dy),
-        "front" if attack => (Ok_::AMove,s.x+dx,s.y+dy),
         _ => return,
+        },
     };
     let (x,y) = (x.clamp(2*M,(2*CENTER-2)*M),y.clamp(2*M,(2*MID-2)*M));
     u.q.push(Order { k,x,y,gx:x,gy:y,id:0 });
@@ -80,11 +84,15 @@ fn set_slot(u:&mut Unit, case:&str, s:Slot, i:i32, n:i32, attack:bool) {
 pub struct Formation {
     pub size:i32, pub columns:i32, pub rows:i32, pub outline:[(i32,i32);4],
     pub forward:(i32,i32), pub valid:bool,
-    attack:bool, origin:(i32,i32), tangent:(i32,i32), pitch:i32, length:i32, dir:u16,
+    kind:u8, order:i32, origin:(i32,i32), tangent:(i32,i32), pitch:i32, length:i32, dir:u16,
 }
 
-// Un camp suivi de 1 à 8 segments de sept entiers. Répartir le reste
-// sur les premiers groupes pour conserver exactement les effectifs.
+// Les fantassins du prototype partagent le gabarit et les files du pont.
+pub const INFANTRY:[u8;10] = [k::RIFLE,k::SABRE,k::SMG,k::LMG,k::SNIPER,
+    k::GRENADIER,k::SAPPER,k::FLAMER,k::OFFICER,k::MEDIC];
+
+// Camp puis 1 à 8 segments (4 coordonnées, pas, inversion, ordre, type, effectif).
+// Les tracés simples à sept champs utilisent la répartition uniforme.
 pub struct Deployment {
     pub groups: Vec<Formation>,
     pub conflict: bool,
@@ -98,26 +106,33 @@ impl Deployment {
 
 pub fn deployment(w:&World, args:&[i32]) -> Option<Deployment> {
     let (&team, segments) = args.split_first()?;
-    let count = segments.len()/7;
+    let stride = if segments.len()%7==0 && segments.len()<=56 {7} else {9};
+    let count = segments.len()/stride;
     if w.setup.mode != MASS || w.tick != 0 || !(0..=1).contains(&team)
-        || segments.len()%7 != 0 || !(1..=8).contains(&count) { return None; }
+        || segments.len()%stride != 0 || !(1..=8).contains(&count) { return None; }
     let n = w.units.len()/2;
     let mut groups = Vec::with_capacity(count);
     let mut conflict = false;
-    for (i,s) in segments.chunks_exact(7).enumerate() {
-        let size = n/count + usize::from(i < n%count);
-        let f = formation(w,team,s,size as i32)?;
+    let mut remaining = n;
+    for (i,s) in segments.chunks_exact(stride).enumerate() {
+        let size = if stride==9 { usize::try_from(s[8]).ok()? }
+            else { n/count + usize::from(i < n%count) };
+        remaining = remaining.checked_sub(size)?;
+        let kind = if stride==9 { u8::try_from(s[7]).ok()? } else { k::RIFLE };
+        if !INFANTRY.contains(&kind) || unit(kind).radius != unit(k::RIFLE).radius
+            || unit(kind).speed > 440 { return None; }
+        let f = formation(w,team,&s[..7],size as i32,kind)?;
         if f.valid && groups.iter().any(|g:&Formation| g.valid && f.intersects(g)) {
             conflict = true;
         }
         groups.push(f);
     }
-    Some(Deployment { groups, conflict })
+    (remaining==0).then_some(Deployment { groups, conflict })
 }
 
-fn formation(w:&World, team:i32, args:&[i32], n:i32) -> Option<Formation> {
-    let &[ax,ay,bx,by,pitch,flip,attack] = args else {return None};
-    if !(80..=300).contains(&pitch) || ![ax,bx].iter().all(|v| (0..=w.w*100).contains(v))
+fn formation(w:&World, team:i32, args:&[i32], n:i32, kind:u8) -> Option<Formation> {
+    let &[ax,ay,bx,by,pitch,flip,order] = args else {return None};
+    if !(0..=3).contains(&order) || !(80..=300).contains(&pitch) || ![ax,bx].iter().all(|v| (0..=w.w*100).contains(v))
         || ![ay,by].iter().all(|v| (0..=w.h*100).contains(v)) { return None; }
     let (tx,ty) = (bx-ax,by-ay);
     let length = dist(ax,ay,bx,by);
@@ -128,7 +143,7 @@ fn formation(w:&World, team:i32, args:&[i32], n:i32) -> Option<Formation> {
     let (fx,fy) = (ty*sign,-tx*sign);
     let mut plan = Formation {
         size:n, columns, rows, outline:[(0,0);4], forward:(fx,fy), valid:false,
-        attack:attack!=0, origin:((ax+bx)/2,(ay+by)/2),
+        kind, order, origin:((ax+bx)/2,(ay+by)/2),
         tangent:(tx,ty), pitch, length, dir:heading(fx,fy),
     };
     plan.outline = [plan.point(0,0),plan.point(columns-1,0),
@@ -186,11 +201,23 @@ pub fn place(w:&mut World, args:&[i32]) -> bool {
     };
     let n = w.units.len() as i32/2;
     let case = w.map.name.as_str();
-    let mut slots = plan.iter().flat_map(|p| &p.groups)
-        .flat_map(|f| (0..f.size).map(move |i| (f.slot(i), f.attack)));
+    // Identifiants stables pour les unités. Les escouades de deux formations
+    // ne se mélangent jamais, même si la dernière est incomplète.
+    let mut slots = plan.iter().flat_map(|p| &p.groups).flat_map(|f| {
+        let squad = unit(f.kind).squad.max(1);
+        (0..f.size).map(move |i| (f.slot(i), f.kind, f.order, i%squad))
+    });
+    let per_team = ((n+7)/8) as u32;
+    let base = w.next_squad - (2-team as u32)*per_team;
     for (i,u) in w.units.iter_mut().filter(|u|u.owner==team as u8).enumerate() {
-        let (s,attack) = slots.next().unwrap_or_else(|| (initial(case,team as u8,i as i32,n),false));
-        set_slot(u,case,s,i as i32,n,attack);
+        let i = i as i32;
+        let (s,kind,order,squad) = if let Some((s,kind,order,offset)) = slots.next() {
+            (s,kind,order,w.next_squad+(u.id & 0xffff)-offset as u32)
+        } else {
+            (initial(case,team as u8,i,n),k::RIFLE,0,base+i as u32/8)
+        };
+        *u = World::fresh_unit(u.id,kind,u.owner,squad,s.x,s.y,s.dir);
+        set_slot(u,case,s,i,n,order);
     }
     for v in &mut w.vis { v.fill(0); }
     w.index();
@@ -334,6 +361,37 @@ mod tests {
         spec.pop();
         assert!(!place(&mut w,&spec));
         assert_eq!(w.hash(),hash);
+    }
+
+    #[test]
+    fn mixed_infantry() {
+        let mut w = scenario("front",400,42).unwrap();
+        let base = w.hash();
+        let mut spec = [0,33000,5000,34000,12000,120,0,3,1,63,
+            33000,16000,34000,23000,150,0,2,3,137];
+        for kind in INFANTRY {
+            spec[8] = kind as i32;
+            assert!(place(&mut w,&spec));
+            let u = &w.units[62];
+            let d = unit(kind);
+            assert_eq!((u.kind,u.hp,u.mines,u.smk),(kind,d.hp,d.mines,d.smoke));
+            assert_eq!(u.mag[0],d.w.first().map_or(0, |w| w.mag));
+            assert_eq!(u.q[0].k,Ok_::Hold);
+            assert_ne!(u.squad,w.units[63].squad);
+            assert_eq!(w.units[63].q[0].k,Ok_::Move);
+            assert_eq!(w.units[199].kind,k::LMG);
+            assert_eq!(w.units[200].kind,k::RIFLE);
+            assert_eq!(overlaps(&mut w),0);
+        }
+        let hash = w.hash();
+        for (i,value) in [(7,4),(8,k::TANK as i32),(9,64),(9,-1),(18,0)] {
+            let mut bad = spec;
+            bad[i] = value;
+            assert!(!place(&mut w,&bad));
+            assert_eq!(w.hash(),hash);
+        }
+        assert!(place(&mut w,&[0]));
+        assert_eq!(w.hash(),base);
     }
 
     #[test]

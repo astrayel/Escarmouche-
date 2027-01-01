@@ -49,8 +49,8 @@ func _ready() -> void:
 	check(main.core.mass_hash() != initial,"placement à la souris")
 	editor._undo()
 	check(main.core.mass_hash() == initial,"annuler le tracé")
-	check(editor._commit(PackedInt32Array([0,32300,10700,34400,27600,150,0,1])),"formation A")
-	check(editor._commit(PackedInt32Array([1,42000,11000,43700,27800,125,0,0])),"formation B")
+	check(editor._commit(PackedInt32Array([0,32300,10700,34400,27600,150,0,1,1,2500])),"formation A")
+	check(editor._commit(PackedInt32Array([1,42000,11000,43700,27800,125,0,0,1,2500])),"formation B")
 	var single: String = main.core.mass_hash()
 	for i in range(1,8):
 		editor._split(i)
@@ -61,25 +61,36 @@ func _ready() -> void:
 	editor._pick(1)
 	var before: String = main.core.mass_hash()
 	var other: PackedInt32Array = battle.plans[1].duplicate()
-	other[8] = other[1]
-	other[9] = other[2]
-	other[10] = other[3]
-	other[11] = other[4]
+	for i in 4: other[10+i] = other[1+i]
 	check(not editor._commit(other) and main.core.mass_hash()==before,"conflit de formations")
 	editor.start = Vector3(428,0,151)
 	editor.end = Vector3(428,0,233)
-	editor.attack.set_pressed_no_signal(true)
+	editor.order.select(1)
 	check(editor._commit(editor._spec()),"B2 avance")
-	check(battle.plans[1][14]==1 and battle.plans[1][7]==0,"ordre local")
+	check(battle.plans[1][16]==1 and battle.plans[1][7]==0,"ordre local")
+	editor.kind.select(2)
+	editor.kind.item_selected.emit(2)
+	check(battle.plans[1][17]==2,"type B2")
+	editor.partner.select(1)
+	editor.partner.item_selected.emit(1)
+	editor.strength.get_line_edit().text = "1000"
+	editor._transfer()
+	check(battle.plans[1][18]==1000 and battle.plans[1][27]==666 and battle.plans[1][9]==834,"transfert B3 vers B2")
+	editor._undo()
+	check(battle.plans[1][18]==833,"annuler le transfert")
+	editor.strength.get_line_edit().text = "1000"
+	editor._transfer()
 	editor._reset()
 	editor._undo()
-	check(editor.active[1]==1 and editor.saved[1].size()==3,"récupération des groupes")
+	check(editor.active[1]==1 and editor.saved[1].size()==3 and battle.plans[1][18]==1000,"récupération des groupes")
 	editor.team.select(0)
 	editor._split(2)
 	editor._pick(0)
 	editor.start = Vector3(324,0,63)
 	editor.end = Vector3(350,0,133)
 	check(editor._commit(editor._spec()),"aile gauche")
+	editor.kind.select(4)
+	editor.kind.item_selected.emit(4)
 	editor._pick(2)
 	editor.start = Vector3(350,0,251)
 	editor.end = Vector3(324,0,321)
@@ -89,11 +100,17 @@ func _ready() -> void:
 		click.position = editor._badge(editor.saved[t][1]).get_center()
 		get_viewport().push_input(click,true)
 		check(editor.team.selected==t and editor.active[t]==1 and not editor.start.is_finite(),"sélection sur la carte")
+	editor.kind.select(3)
+	editor.kind.item_selected.emit(3)
+	editor.order.select(3)
+	editor.order.item_selected.emit(3)
+	check(battle.plans[0][17]==3 and battle.plans[0][16]==3,"mitrailleurs en position")
+	check(main.core.mass_counts()==PackedInt32Array([2500,2500,0]),"totaux inchangés")
 	var drawn: String = main.core.mass_hash()
 	if DisplayServer.get_name() != "headless":
 		for i in 6: await get_tree().process_frame
 		await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_png("user://groupes.png")
+		get_viewport().get_texture().get_image().save_png("user://armees.png")
 	battle._closeup()
 	if DisplayServer.get_name() != "headless":
 		for i in 12: await get_tree().process_frame

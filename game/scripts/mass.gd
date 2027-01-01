@@ -65,10 +65,10 @@ func _ready() -> void:
 	box.add_child(hint)
 
 func _overview() -> void:
-	world.dist = 660
+	world.dist = 700
 	world.tilt = 0
 	world.yaw = 0
-	world.snap_cam(Vector3(384,0,192))
+	world.snap_cam(Vector3(384,0,212))
 
 func _closeup() -> void:
 	world.dist = 16

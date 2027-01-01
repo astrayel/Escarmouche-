@@ -738,14 +738,14 @@ ED_LAKE|Remplir le bassin|Fill basin
 ED_DRAIN|Vider le bassin|Drain basin
 ED_fort|Châteaux & forts|Castles & forts
 MASS_TITLE|Batailles massives · prototype|Mass battles · prototype
-MASS_DESC|Deux armées égales de fusiliers. Observez la bataille en caméra libre pendant 10 minutes de simulation. Le scénario démarre en pause.|Two equal armies of riflemen. Watch from a free camera for 10 minutes of simulation. The scenario starts paused.
+MASS_DESC|Composez deux armées d’infanterie de même effectif. Observez la bataille en caméra libre pendant 10 minutes de simulation. Le scénario démarre en pause.|Build two infantry armies of equal size. Watch from a free camera for 10 minutes of simulation. The scenario starts paused.
 MASS_CASE|Scénario|Scenario
 MASS_TOTAL|Effectif total|Total troops
 MASS_SEED|Graine|Seed
 MASS_FRONT|Choc des lignes|Firing lines
 MASS_PLAIN|Marche en plaine|Open ground
 MASS_BRIDGE|Franchissement du pont|Bridge crossing
-MASS_DESC_0|Les premiers rangs sont à 32 m. Chaque fusilier choisit sa cible et réagit au feu.|The first ranks are 32 m apart. Each rifleman chooses a target and reacts to fire.
+MASS_DESC_0|Les premiers rangs sont à 32 m. Chaque soldat choisit sa cible et réagit au feu.|The first ranks are 32 m apart. Each soldier chooses a target and reacts to fire.
 MASS_DESC_1|Les deux camps avancent de 80 m en terrain dégagé, hors de portée de tir.|Both sides move 80 m over open ground, outside firing range.
 MASS_DESC_2|Le premier camp tente de traverser un pont de 6 m de large. Le second tient ses positions.|The first side tries to cross a 6 m wide bridge. The second holds position.
 MASS_SCORE|%02d min %02d s     A   %d en vie · %d pertes       B   %d en vie · %d pertes|%02d min %02d s     A   %d alive · %d losses       B   %d alive · %d losses
@@ -770,5 +770,12 @@ MASS_REDRAW|Cliquez sur un repère pour sélectionner · Glissez pour retracer �
 MASS_OUT|Formation hors zone. Allongez le trait ou éloignez-le du bord, du pont ou du camp adverse.|Outside deployment area. Draw a longer line or move away from the edge, bridge or enemy side.
 MASS_SHORT|Tracez une ligne plus longue.|Draw a longer line.
 MASS_GROUPS|Formations|Formations
-MASS_SPLIT_HELP|Changer le nombre réinitialise les tracés de ce camp. Ctrl+Z pour annuler.|Changing the count resets this side’s formations. Ctrl+Z to undo.
+MASS_SPLIT_HELP|Changer le nombre réinitialise les formations, les unités et les ordres du camp. Ctrl+Z pour annuler.|Changing the count resets this side’s formations, units and orders. Ctrl+Z to undo.
 MASS_CONFLICT|Formations trop proches. Écartez les groupes ou réduisez leur espacement interne.|Formations too close. Move groups apart or reduce internal spacing.
+MASS_AUTO|Ordre du scénario|Scenario order
+MASS_MOVE|Marcher sur 80 m|Move 80 m
+MASS_HOLD|Tenir la position|Hold position
+MASS_STRENGTH|Effectif du groupe|Group size
+MASS_PAIR|Échanger avec|Transfer with
+MASS_APPLY|Appliquer|Apply
+MASS_TRANSFER_ERROR|Pas assez de place. Allongez le premier rang ou réduisez l’espacement.|Not enough space. Widen the front rank or reduce spacing.
