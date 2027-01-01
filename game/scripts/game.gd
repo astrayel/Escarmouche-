@@ -208,7 +208,7 @@ func _cards() -> void:
 			for k in Rules.made_at(int(b.def)): l.append(["make:%d" % k, "", k, cost.call(Rules.units[k].cost), true, "unit:%d" % k])
 		tail = [["", "", -1, "", false, ""], ["", "", -1, "", false, ""], 		["evict", "unload", -1, "", b.mine, "O_unload"], ["cancel", "cancel", -1, "", not b.queue.is_empty(), "O_cancel"]]
 	else:
-		for i in 11: var k: String = CARD[i]; l.append([k, "form_" + FORMS[form] if k == "form" else k, -1, tr("FORM_%d" % form) if k == "form" else ("%d" % hud.charges.size() if k == "detonate" and hud.charges else ""), not sel.is_empty() and (k not in ["mine", "charge"] or 6 in ks) and (k != "detonate" or not hud.charges.is_empty()) and (k != "bridge" or 12 in ks or 6 in ks) and (k != "unload" or det.cap > 0 or det.inside > 0), "O_" + k])
+		for i in 11: var k: String = CARD[i]; l.append([k, "form_" + FORMS[form] if k == "form" else k, -1, tr("FORM_%d" % form) if k == "form" else ("%d" % hud.charges.size() if k == "detonate" and hud.charges else ""), not sel.is_empty() and (k not in ["mine", "charge"] or 6 in ks) and (k != "detonate" or not hud.charges.is_empty()) and (k != "bridge" or ks.any(func(i): return i in [6, 12] or Rules.units[i].get("costume", "") in ["bridger", "sapper"])) and (k != "unload" or det.cap > 0 or det.inside > 0), "O_" + k])
 		tail = [["retreat", "retreat", -1, "", not sel.is_empty(), "O_retreat"], ["smoke", "smoke", -1, "×%d" % det.smk if det.get("smk", 0) > 0 else "", det.get("smk", 0) > 0, "O_smoke"], ["dig", "dig", -1, "", ks.any(func(k): return Rules.units[k]["class"] == "foot"), "O_dig"], ["mute", "mute", -1, "", not sel.is_empty(), "O_mute"]]
 	while l.size() < 11: l.append(["", "", -1, "", false, ""])
 	l.append(["air", "air", -1, cost.call(Rules.all.airstrike.cost) if ec else "", hud.air_in <= 0 and (ec or hud.air_left > 0), "O_air"]); l.append_array(tail)
@@ -283,7 +283,7 @@ func _wheel(p: Vector2, g: Vector3) -> void:
 	var ks: Array = det.get("kinds", []).map(func(k): return int(k[0])); var q := rpick; var bat: bool = q.get("t", "") == "building"; var l := [["move", "move", true], ["amove", "amove", true], ["attack", "attack", q.get("foe", false)], ["ground", "ground", true], ["garrison", "garrison", bat and not q.get("foe", false) and q.get("cap", 0) > 0], ["hold", "hold", true], ["patrol", "patrol", true], ["stop", "stop", true]]
 	if 6 in ks: l.append_array([["mine", "mine", true], ["charge", "charge", true]])
 	if hud.charges: l.append(["detonate", "detonate", true])
-	if 12 in ks or 6 in ks: l.append(["bridge", "bridge", true])
+	if ks.any(func(i): return i in [6, 12] or Rules.units[i].get("costume", "") in ["bridger", "sapper"]): l.append(["bridge", "bridge", true])
 	if det.get("inside", 0) > 0 or det.get("cap", 0) > 0: l.append(["unload", "unload", true])
 	if det.get("smk", 0) > 0: l.append(["smoke", "smoke", true])
 	l.append(["retreat", "retreat", true]); l.append(["form", "form_" + FORMS[(form + 1) % 3], true]); wheel.open(l, p, g); Snd.ui("click", -14.)

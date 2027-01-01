@@ -193,7 +193,7 @@ impl World {
     pub fn unit_z(&self, u: &Unit) -> i32 {
         let d = unit(u.kind);
         if d.class.boat() { return WATER; }
-        if d.class.air() { return self.z(u.x, u.y).max(WATER) + match u.kind { k::RECON => 2100, k::FIGHTER => 2400, _ => 2200 }; }
+        if d.class.air() { return self.z(u.x, u.y).max(WATER) + match role(u.kind) { k::RECON => 2100, k::FIGHTER => 2400, _ => 2200 }; }
         self.foot_z(u.x, u.y)
     }
     /// La carte offre-t-elle un plan d'eau navigable pour les unités fluviales ?
@@ -509,7 +509,7 @@ impl World {
                     if (hz.max(gz + 150) - eye) * 64 / i >= top { v[c] = 2; } top = top.max((hz - eye) * 64 / i); if eye < gz + 700 { wood += n as i32; if wood > WOOD || !fume.is_empty() && fume[c] { break; } } } } }
         // Camouflage : à couvert, immobile et silencieux, on n'est repéré que de près.
         for i in 0..self.units.len() { let u = &self.units[i]; if !u.alive || u.in_u != 0 { continue; } let c = ((u.y / G).clamp(0, gh - 1) * gw + (u.x / G).clamp(0, gw - 1)) as usize; let mut m = (0..8).fold(0u8, |m, q| m | ((self.vis[q][c] == 2) as u8) << q);
-            if m != 0 && self.hides(u) { let r = if unit(u.kind).class.vehicle() { 28 } else { 14 } * M; let mut n = 0u8; self.near_foe(self.team(u.owner), u.x, u.y, 2 * r, |q, d| if d < (r as i64).pow(2) || matches!(q.kind, k::SNIPER | k::OFFICER | k::SIDECAR | k::CAV_RIFLE | k::RECON) { n |= 1 << (self.team(q.owner) & 7); }); m &= n; } self.units[i].spot = m; }
+            if m != 0 && self.hides(u) { let r = if unit(u.kind).class.vehicle() { 28 } else { 14 } * M; let mut n = 0u8; self.near_foe(self.team(u.owner), u.x, u.y, 2 * r, |q, d| if d < (r as i64).pow(2) || matches!(role(q.kind), k::SNIPER | k::OFFICER | k::SIDECAR | k::CAV_RIFLE | k::RECON) { n |= 1 << (self.team(q.owner) & 7); }); m &= n; } self.units[i].spot = m; }
     }
     /// À couvert, immobile depuis 3 s et sans tir depuis 5 s.
     pub fn hides(&self, u: &Unit) -> bool { !unit(u.kind).class.craft() && u.still > 60 && (u.fire == 0 || self.tick > u.fire + 100) && (u.in_b != 0 || self.block[((u.y / G).clamp(0, self.h / 4) * (self.w / 4 + 1) + (u.x / G).clamp(0, self.w / 4)) as usize].3 > 1 || self.cell(u.x, u.y).is_some_and(|c| self.cover[c] >= TRENCH)) }
@@ -565,7 +565,7 @@ impl World {
             let mut s = d / 1024;
             if td.armor > pen * 2 { s = s * 6 + (1 << 22); }
             if u.kind == k::ATGUN && !(td.class.vehicle() || td.class.boat()) { if ds > 30 * M { return; } s = s * 4 + (1 << 21); }
-            if matches!(u.kind, k::FLAK | k::FIGHTER) && td.class.air() { s /= 4; }
+            if matches!(role(u.kind), k::FLAK | k::FIGHTER) && td.class.air() { s /= 4; }
             if u.kind == k::SNIPER && (td.crew > 0 || matches!(t.kind, k::OFFICER | k::MEDIC | k::SNIPER | k::FLAMER)) { s /= 3; }
             if melee && (t.in_b != 0 || td.armor > 20 || td.class.craft()) { return; }
             if td.w.is_empty() { s *= 2; }
@@ -687,7 +687,7 @@ impl World {
                     if !self.face(&mut u, od.x, od.y, cm(d.w[w].range)) { done = true; } else { if staggered { let mut b = (i64::MAX, 0); self.near_foe(self.team(u.owner), od.x, od.y, 12 * M, |q, r| if r < b.0 && self.spots(self.team(u.owner), q) && self.sees(&u, q) { b = (r, q.id); }); u.tgt = b.1; } if self.get(u.tgt).is_some_and(|q| self.weapon_for(&u, q, dist(u.x, u.y, q.x, q.y)).is_some()) { self.fire(&mut u); } else { self.fire_at(&mut u, w, od.x, od.y, None); } } }
                 else if far { if !d.class.air() { self.go(&mut u, od.x, od.y, od.gx, od.gy, M); } } else if self.fire_at(&mut u, w, od.x, od.y, None) { u.work += 1; done = u.work >= if d.w[w].splash == 0 { 60 / (d.w[w].reload / 6).max(1) } else if u.kind == k::GRENADIER { 2 } else { 6 }; } } }
             Ok_::Smoke => if u.smk == 0 { done = true; } else if dist(u.x, u.y, od.x, od.y) > cm(d.smoke_range) { done = u.in_b != 0 || self.go(&mut u, od.x, od.y, od.gx, od.gy, M); } else { let h = heading(od.x - u.x, od.y - u.y); if d.turret { u.tdir = turn(u.tdir, h, 900); } else { u.dir = turn(u.dir, h, d.aim()); } u.work += 1; if u.work > 20 && u.still >= d.setup { u.smk -= 1; u.fire = t; u.fk = 0; done = true; let (z, sz) = (self.foot_z(od.x, od.y), self.eye(&u)); self.shell(&u, &Weapon { k: if d.crew > 0 { Wk::Mortar } else { Wk::Grenade }, dmg: 0, splash: 0, arc: true, ..d.w[0].clone() }, od.x, od.y, z, sz, 0); self.shells.last_mut().unwrap().smoke = true; } },
-            Ok_::Dig => if !d.class.foot() { done = true; } else if self.go(&mut u, od.x, od.y, od.gx, od.gy, M * 3 / 5) { let c = self.cell(u.x, u.y).unwrap(); if self.cover[c] >= TRENCH || self.bcell[c] > 0 || self.deck[c] > 0 || matches!(self.map.ground[c], g::FORD | g::ROCK | g::COBBLE | g::ROAD) { done = true; } else { u.work += if self.begun == 0 { 8 } else if u.kind == k::SAPPER { 3 } else { 1 }; if u.work > 400 { self.trench(u.x, u.y, od.id as u16); done = true; } } },
+            Ok_::Dig => if !d.class.foot() { done = true; } else if self.go(&mut u, od.x, od.y, od.gx, od.gy, M * 3 / 5) { let c = self.cell(u.x, u.y).unwrap(); if self.cover[c] >= TRENCH || self.bcell[c] > 0 || self.deck[c] > 0 || matches!(self.map.ground[c], g::FORD | g::ROCK | g::COBBLE | g::ROAD) { done = true; } else { u.work += if self.begun == 0 { 8 } else if role(u.kind) == k::SAPPER { 3 } else { 1 }; if u.work > 400 { self.trench(u.x, u.y, od.id as u16); done = true; } } },
             Ok_::Garrison => { let b = self.building(od.id).filter(|b| !b.down && b.inside.len() < b.cap() && d.enters(u.kind) && b.done >= b.need && (b.owner == NONE || b.owner == u.owner)).map(|b| b.edge(u.x, u.y)); if let Some((px, py)) = b { if dist(u.x, u.y, px, py) < 2 * M { let id = u.id; let bl = &mut self.buildings[od.id as usize - 1]; bl.inside.push(id); if bl.def == 255 { bl.owner = u.owner; } u.in_b = od.id; let p = self.free_post(&u, None, 0); self.take_post(&mut u, p); u.wt = 0; done = true; } else { let p = self.nav.snap(0, px, py); if self.go(&mut u, p.0, p.1, p.0, p.1, M / 3) { done = true; } } } else { done = true; } }
             Ok_::Board => { let c = self.get(od.id).filter(|c| c.owner == u.owner && c.cargo.iter().filter_map(|&i| self.get(i)).map(|q| unit(q.kind).load()).sum::<usize>() + d.load() <= unit(c.kind).cargo as usize).map(|c| (c.x, c.y, unit(c.kind).class.boat())); if let Some((x, y, boat)) = c { let rad = if boat { 8 * M } else { 4 * M }; if dist(u.x, u.y, x, y) < rad { let id = u.id; self.get_mut(od.id).unwrap().cargo.push(id); u.in_u = od.id; done = true; } else { let p = self.nav.snap(ci(d.class), x, y); self.go(&mut u, p.0, p.1, p.0, p.1, M); } } else { done = true; } }
             Ok_::Unload => if self.go(&mut u, od.x, od.y, od.gx, od.gy, if d.class.boat() { 4 * M } else { 2 * M }) { done = true; u.work = 9999; },
@@ -710,7 +710,7 @@ impl World {
     /// Officier : commandement alentour. Infirmier et sapeur : soins, réparations ; ils rejoignent seuls les blessés proches.
     fn assist(&mut self, u: &mut Unit, k: Ok_) {
         let d = unit(u.kind); let team = self.team(u.owner); if d.aura > 0 { let mut l = vec![]; self.near(u.x, u.y, cm(d.aura), |i, q, _| if self.team(q.owner) == team { l.push(i); }); for i in l { self.units[i].led = self.tick + 15; } u.led = self.tick + 15; }
-        if d.heal == 0 || u.supp > 60 { return; } let fix = u.kind == k::SAPPER; let mut best = (0, 0u32, 0i64); self.near(u.x, u.y, 25 * M, |_, q, r| { let dq = unit(q.kind); let miss = dq.hp * 9 / 10 - q.hp; if self.team(q.owner) == team && q.in_b == u.in_b && (dq.class.rolls() || dq.class.boat()) == fix && !dq.class.air() && miss > 0 && miss * 1000 / dq.hp > best.0 { best = (miss * 1000 / dq.hp, q.id, r); } });
+        if d.heal == 0 || u.supp > 60 { return; } let fix = role(u.kind) == k::SAPPER; let mut best = (0, 0u32, 0i64); self.near(u.x, u.y, 25 * M, |_, q, r| { let dq = unit(q.kind); let miss = dq.hp * 9 / 10 - q.hp; if self.team(q.owner) == team && q.in_b == u.in_b && (dq.class.rolls() || dq.class.boat()) == fix && !dq.class.air() && miss > 0 && miss * 1000 / dq.hp > best.0 { best = (miss * 1000 / dq.hp, q.id, r); } });
         let Some(q) = self.get(best.1) else { return }; let (qx, qy, r) = (q.x, q.y, cm(unit(q.kind).radius + 250)); if best.2 < (r as i64).pow(2) { if !u.moving { u.fire = self.tick; u.fk = 9; self.get_mut(best.1).unwrap().hp += d.heal; } } else if k == Ok_::Idle && u.in_b == 0 && u.q.is_empty() { let (gx, gy) = self.nav.snap(0, qx, qy); u.q.push(Order { k: Ok_::Move, x: gx, y: gy, gx, gy, id: 0 }); }
     }
     /// Laisse passer les véhicules amis et sort des obstacles.
@@ -734,7 +734,7 @@ impl World {
         if d.turret && adiff(u.tdir, h) > 2500 { return; }
         let w = &d.w[wi]; if u.cool[wi] > 0 || u.still < d.setup { return; }
         if d.class.air() {
-            if !w.arc && !(u.kind == k::BOMBER && wi == 1) && adiff(u.dir, h) > 15500 { return; }
+            if !w.arc && !(role(u.kind) == k::BOMBER && wi == 1) && adiff(u.dir, h) > 15500 { return; }
         } else if u.moving && !d.turret && (d.class.foot() && !matches!(w.k, Wk::Sabre | Wk::Smg | Wk::Flame | Wk::Rifle) || w.k != Wk::Sabre && adiff(u.dir, h) > 13000) { return; }
         let led = u.led > self.tick; u.cool[wi] = w.reload + self.rng.below(w.reload as i32 / 4 + 1) as u16; if led { u.cool[wi] -= u.cool[wi] / 7; } if w.mag > 0 { u.mag[wi] = u.mag[wi].saturating_sub(1); if u.mag[wi] == 0 { u.mag[wi] = w.mag; u.cool[wi] = w.magreload; } }
         u.fire = self.tick; u.fk = wi as u8; let (sx, sy, sz) = (u.x, u.y, self.eye(u)); let tz = self.eye(&t) - 40;
@@ -801,7 +801,7 @@ impl World {
     }
     fn lay(&mut self, u: &mut Unit, od: Order) -> bool {
         // Sapeur : travées détruites remises une à une. Char : pont roulant relevé s'il est déjà posé.
-        if u.kind == k::SAPPER { let side = |b: &Bridge, s: usize| { let a = (s as i32 * 4 + 2) * M - b.spans.len() as i32 * 2 * M; if b.rot == 0 { (b.x + a, b.y) } else { (b.x, b.y + a) } }; let near = self.bridges.iter().enumerate().filter(|b| !b.1.temp).flat_map(|(i, b)| b.spans.iter().enumerate().filter(|s| *s.1 <= 0).map(move |(s, _)| (i, s, side(b, s)))).filter(|a| d2(a.2.0, a.2.1, od.x, od.y) < (30 * M as i64).pow(2)).min_by_key(|a| (d2(a.2.0, a.2.1, u.x, u.y), a.0, a.1)); let Some((i, s, (x, y))) = near else { return true };
+        if role(u.kind) == k::SAPPER { let side = |b: &Bridge, s: usize| { let a = (s as i32 * 4 + 2) * M - b.spans.len() as i32 * 2 * M; if b.rot == 0 { (b.x + a, b.y) } else { (b.x, b.y + a) } }; let near = self.bridges.iter().enumerate().filter(|b| !b.1.temp).flat_map(|(i, b)| b.spans.iter().enumerate().filter(|s| *s.1 <= 0).map(move |(s, _)| (i, s, side(b, s)))).filter(|a| d2(a.2.0, a.2.1, od.x, od.y) < (30 * M as i64).pow(2)).min_by_key(|a| (d2(a.2.0, a.2.1, u.x, u.y), a.0, a.1)); let Some((i, s, (x, y))) = near else { return true };
             if dist(u.x, u.y, x, y) > 7 * M { let r = self.bridges[i].rot == 0; let e = |a: i32, b: i32| a + (b - a).signum() * 9 * M / 2; let p = if r { self.nav.snap(0, e(x, u.x), y) } else { self.nav.snap(0, x, e(y, u.y)) }; return self.go(u, p.0, p.1, p.0, p.1, 2 * M) && dist(u.x, u.y, x, y) > 12 * M; } u.work += 1; if u.work > 300 { u.work = 0; self.bridges[i].spans[s] = 420; self.renav_at(x, y, 5 * M); self.ev.push(Ev::Span { b: i as u16, s: NONE }); self.ev.push(Ev::Obj { k: 2 }); } return false; }
         if u.mines == 99 { let Some((i, _)) = self.deck_at(od.x, od.y).filter(|b| self.bridges[b.0].temp) else { return true }; let b = self.bridges[i].clone(); let l = b.spans.len() as i32 * 2 * M; let (dx, dy) = if b.rot == 0 { (l + 2 * M, 0) } else { (0, l + 2 * M) }; let (p, q) = (self.nav.snap(3, b.x - dx, b.y - dy), self.nav.snap(3, b.x + dx, b.y + dy)); let e = if d2(u.x, u.y, p.0, p.1) < d2(u.x, u.y, q.0, q.1) { p } else { q };
             if u.work == 0 && dist(u.x, u.y, e.0, e.1) > 2 * M { return self.go(u, e.0, e.1, e.0, e.1, M) && dist(u.x, u.y, e.0, e.1) > 6 * M; } u.work += 1; let mut busy = false; self.near(b.x, b.y, l, |_, q, _| busy |= q.id != u.id && q.in_b == 0 && self.deck_at(q.x, q.y).is_some_and(|d| d.0 == i)); if u.work < 100 || busy { return false; }
@@ -889,7 +889,7 @@ impl World {
         for (x, y, o) in b { let (ex, ey) = polar(self.rng.next() as u16, self.rng.below(5 * M / 2)); let (x, y) = ((x + ex).clamp(M, self.w * M - M), (y + ey).clamp(M, self.h * M - M)); let mut z = self.foot_z(x, y); if let Some(c) = self.cell(x, y) { if self.bcell[c] > 0 && !self.buildings[self.bcell[c] as usize - 1].down { let b = &self.buildings[self.bcell[c] as usize - 1]; z += b.floors as i32 * b.fh() * 2 / 3; } } self.explode(x, y, z, cm(520), 330, 110, o, 2); }
     }
     fn tick_mines(&mut self) {
-        let mut boom = vec![]; for i in 0..self.mines.len() { let m = self.mines[i].clone(); if self.tick < m.armed || (self.tick + i as u32) % 3 != 0 { continue; } let mut hit = false; let mut seen = 0u8; let mut def = false; self.near_foe(self.team(m.owner), m.x, m.y, 9 * M, |u, d| if u.in_b == 0 && !unit(u.kind).class.craft() { if u.kind == k::SAPPER { seen |= 1 << self.team(u.owner); if d < (2 * M as i64).pow(2) { def = true; } } else if d < (cm(unit(u.kind).radius + 60) as i64).pow(2) { hit = true; } }); self.mines[i].seen |= seen; if hit { boom.push((i, true)); } else if def { boom.push((i, false)); } }
+        let mut boom = vec![]; for i in 0..self.mines.len() { let m = self.mines[i].clone(); if self.tick < m.armed || (self.tick + i as u32) % 3 != 0 { continue; } let mut hit = false; let mut seen = 0u8; let mut def = false; self.near_foe(self.team(m.owner), m.x, m.y, 9 * M, |u, d| if u.in_b == 0 && !unit(u.kind).class.craft() { if role(u.kind) == k::SAPPER { seen |= 1 << self.team(u.owner); if d < (2 * M as i64).pow(2) { def = true; } } else if d < (cm(unit(u.kind).radius + 60) as i64).pow(2) { hit = true; } }); self.mines[i].seen |= seen; if hit { boom.push((i, true)); } else if def { boom.push((i, false)); } }
         for (i, e) in boom.into_iter().rev() { let m = self.mines.remove(i); if e { let z = self.foot_z(m.x, m.y); self.explode(m.x, m.y, z, cm(300), 260, 90, m.owner, 3); } }
     }
     /// Charges de démolition : ennemi à l'intérieur ou sur le tablier, sinon mise à feu commandée.

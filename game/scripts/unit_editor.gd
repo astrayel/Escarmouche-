@@ -5,7 +5,16 @@ extends PanelContainer
 ## édition simple de modèle 3D, d'animations et de textures.
 signal closed
 
-const COSTUMES := ["rifle", "sabre", "smg", "lmg", "sniper", "grenadier", "sapper", "flamer", "officer", "medic", "cav_sabre", "cav_rifle"]
+var templates: Array = JSON.parse_string(ClassDB.class_call_static("Core", "unit_templates"))
+var costumes: Array = templates.map(func(t): return t.appearance.costume)
+var syncing := false
+var canvas := preload("res://scripts/studio_canvas.gd").new()
+var surface_file := ""
+var imported_albedo: Image
+var view_scale := 1.0
+var view_y := .92
+var paint_transform := Transform3D.IDENTITY
+var viewport_panel: SubViewportContainer
 const HELMETS := ["adrian", "stahlhelm"]
 const BUILDINGS := ["barracks", "stable", "hq", "factory", "shipyard", "airfield"]
 const SCHOOLS := ["all", "fire", "ice", "storm", "earth", "light", "shadow"]
@@ -69,12 +78,11 @@ var fx_root: Node3D
 var fx_list: Array = []
 
 # Éditeur simple de textures
-var tex_base_img: Image = null
 var tex_work_img: Image = null
 var tex_dirty := false
 var custom_tex_file := ""
-var tex_rect: TextureRect
-var tex_paint_down := false
+var last_costume := 0
+var last_camp := 0
 var tex_model_key := ""
 
 var cam_yaw := 0.52
@@ -122,6 +130,11 @@ func _ready() -> void:
 
 # Écouteur silencieux du code secret : rien n'est affiché tant que le code n'est pas tapé au clavier
 func _input(ev: InputEvent) -> void:
+	if _painting() and ev is InputEventKey and ev.pressed and not ev.echo and ev.ctrl_pressed and ev.keycode in [KEY_Z,KEY_Y]:
+		if not get_viewport().gui_get_focus_owner() is LineEdit:
+			canvas.restore(ev.keycode == KEY_Y or ev.shift_pressed)
+			get_viewport().set_input_as_handled()
+			return
 	if magic_unlocked or not (ev is InputEventKey) or not ev.pressed or ev.echo: return
 	var foc := get_viewport().gui_get_focus_owner()
 	if foc is LineEdit or foc is TextEdit or foc is SpinBox: return
@@ -156,6 +169,7 @@ func _load_custom_powers() -> void:
 		if not replaced: powers.append(cp)
 
 func _reset_cur() -> void:
+	surface_file = ""; imported_albedo = null
 	custom_mesh = null; custom_mesh_file = ""; custom_glb_path = ""; custom_baked = {}; custom_baked_key = ""; custom_tex_file = ""; tex_dirty = false; tex_model_key = ""
 	cur = {
 		"format": "escarmouche-unit-v1",
@@ -185,27 +199,24 @@ func _build() -> void:
 	var sp := Control.new(); sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hdr.add_child(sp)
 	hdr.add_child(App.button("Dupliquer", _duplicate_cur))
 	hdr.add_child(App.button("Exporter 3D (.glb)", _export_glb_dialog))
-	hdr.add_child(App.button("Importer 3D (.glb)", _import_glb_dialog))
-	hdr.add_child(App.button("UC_IMPORT", _import_dialog))
+	hdr.add_child(App.button("Importer 3D (.glb)", func(): _before_switch(_import_glb_dialog)))
+	hdr.add_child(App.button("UC_IMPORT", func(): _before_switch(_import_dialog)))
 	hdr.add_child(App.button("UC_FOLDER", func(): OS.shell_open(Rules.units_dir())))
 	hdr.add_child(App.button("UC_SAVE", _save_cur, 140))
-	hdr.add_child(App.button("Quitter" if standalone else "BACK", func():
-		if standalone: get_tree().quit()
-		else: closed.emit()
-	))
+	hdr.add_child(App.button("Quitter" if standalone else "BACK", func(): _before_switch(_close_studio)))
 
 	var body := HBoxContainer.new(); body.size_flags_vertical = Control.SIZE_EXPAND_FILL; body.add_theme_constant_override("separation", 10); root.add_child(body)
 
 	# --- 1. BIBLIOTHÈQUE D'UNITÉS (GAUCHE) ---
 	var left := VBoxContainer.new(); left.custom_minimum_size.x = 220; left.add_theme_constant_override("separation", 6); body.add_child(left)
-	left.add_child(App.button("UC_NEW", func(): _reset_cur(); _sync_form()))
+	left.add_child(App.button("UC_NEW", func(): _before_switch(_new_unit)))
 	search_edit = LineEdit.new(); search_edit.placeholder_text = "Rechercher…"; search_edit.text_changed.connect(func(_s): _refresh_list()); left.add_child(search_edit)
 	var lsc := ScrollContainer.new(); lsc.size_flags_vertical = Control.SIZE_EXPAND_FILL; lsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; left.add_child(lsc)
 	list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; lsc.add_child(list_box)
 	left.add_child(App.text("Modèles rapides", 13, App.DIM, true))
 	var tpl_g := GridContainer.new(); tpl_g.columns = 2; left.add_child(tpl_g)
 	for tpl in [["Chasseur", "chasseur"], ["Sniper", "sniper"], ["Hussard", "hussard"], ["Assaut", "assaut"]]:
-		var tb := App.button(tpl[0], func(): _load_template(tpl[1]), 100); tb.custom_minimum_size.y = 30; tpl_g.add_child(tb)
+		var tb := App.button(tpl[0], func(): _before_switch(_load_template.bind(tpl[1])), 100); tb.custom_minimum_size.y = 30; tpl_g.add_child(tb)
 	left.add_child(App.button("UC_DELETE", _delete_cur))
 
 	# --- 2. SCÈNE 3D INTERACTIVE (CENTRE) ---
@@ -220,7 +231,7 @@ func _build() -> void:
 	var rst := App.button("Recentrer", func(): cam_yaw = 0.52; cam_pitch = 0.34; cam_dist = 4.4; cam_pan_y = 0.0, 86); rst.custom_minimum_size.y = 32; vp_top.add_child(rst)
 
 	var vp_panel := PanelContainer.new(); vp_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL; mid.add_child(vp_panel)
-	var vpc := SubViewportContainer.new(); vpc.stretch = true; vpc.size_flags_horizontal = Control.SIZE_EXPAND_FILL; vpc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var vpc := SubViewportContainer.new(); viewport_panel = vpc; vpc.stretch = true; vpc.size_flags_horizontal = Control.SIZE_EXPAND_FILL; vpc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vpc.gui_input.connect(_on_preview_input); vp_panel.add_child(vpc)
 	vp = SubViewport.new(); vp.own_world_3d = true; vp.msaa_3d = Viewport.MSAA_4X; vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS; vpc.add_child(vp)
 	_init_3d_stage()
@@ -276,14 +287,14 @@ func _build() -> void:
 	add_line.call(t_id, "desc_en", "UC_DESC_EN")
 	var at_opt := App.choice(BUILDINGS.map(func(b): return tr("B_" + b)), 0, func(_i): _on_edit(), 220); t_id.add_child(App.row("UC_AT", at_opt)); controls["at"] = at_opt
 	add_spin.call(t_id, "squad", "UC_SQUAD", 1, 12, 1, 6)
-	add_spin.call(t_id, "cost_s", "UC_COST_S", 10, 2000, 5, 100)
-	add_spin.call(t_id, "cost_f", "UC_COST_F", 0, 1000, 5, 0)
-	add_spin.call(t_id, "time", "Temps (tics)", 40, 1200, 10, 180)
+	add_spin.call(t_id, "cost_s", "UC_COST_S", 10, 2000, 1, 100)
+	add_spin.call(t_id, "cost_f", "UC_COST_F", 0, 1000, 1, 0)
+	add_spin.call(t_id, "time", "Temps (tics)", 40, 1200, 1, 180)
 
 	# Onglet 2 : Modèle 3D, Proportions, Posture & Blender
-	var c_opt := App.choice(COSTUMES.map(func(c): return tr("U_" + c)), 0, func(_i): _on_costume_changed(), 230)
+	var c_opt := App.choice(costumes.map(func(c): return tr("U_" + c)), 0, func(_i): _on_costume_changed(), 230)
 	t_gfx.add_child(App.row("UC_COSTUME", c_opt)); controls["costume"] = c_opt
-	var h_opt := App.choice(["Adrian (Bleu)", "Stahlhelm (Rouge)"], 0, func(_i): _on_costume_changed(), 230)
+	var h_opt := App.choice(["Bleu · Adrian", "Rouge · Stahlhelm"], 0, func(_i): _on_costume_changed(), 230)
 	t_gfx.add_child(App.row("UC_HELMET", h_opt)); controls["helmet"] = h_opt
 	var mesh_row := HBoxContainer.new(); t_gfx.add_child(mesh_row)
 	mesh_row.add_child(App.button("Exporter .glb (Blender)", _export_glb_dialog))
@@ -321,21 +332,28 @@ func _build() -> void:
 	var mg_row := App.row("Énergie sort", mg_cp); mg_row.visible = false; t_gfx.add_child(mg_row); controls["vfx_magic"] = mg_cp; controls["vfx_magic_row"] = mg_row
 
 	# Onglet 3 : Éditeur simple de Textures (retouche directe + pinceau + PNG)
-	t_tex.add_child(App.text("Peinture directe (clic-glisser sur la texture)", 13, App.DIM))
-	var tex_frame := PanelContainer.new(); t_tex.add_child(tex_frame)
-	tex_rect = TextureRect.new(); tex_rect.custom_minimum_size = Vector2(280, 280); tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tex_rect.mouse_filter = Control.MOUSE_FILTER_STOP; tex_rect.gui_input.connect(_on_tex_paint); tex_frame.add_child(tex_rect)
-	var brush_row := HBoxContainer.new(); t_tex.add_child(brush_row)
-	var bcol := ColorPickerButton.new(); bcol.custom_minimum_size = Vector2(70, 28); bcol.color = Color("c9a24c"); controls["brush_col"] = bcol; brush_row.add_child(App.row("Pinceau", bcol))
-	var bsz := SpinBox.new(); bsz.min_value = 2; bsz.max_value = 32; bsz.step = 1; bsz.value = 8; controls["brush_size"] = bsz; brush_row.add_child(App.row("Rayon", bsz))
-	t_tex.add_child(App.text("Réglages colorimétriques", 14, App.GOLD, true))
-	var add_tex_sl := func(key: String, lbl: String, mn: float, mx: float, val: float) -> void:
-		var sl := HSlider.new(); sl.min_value = mn; sl.max_value = mx; sl.step = 0.02; sl.value = val; sl.custom_minimum_size.x = 200
-		sl.value_changed.connect(func(_v): _apply_tex_adjustments())
-		t_tex.add_child(App.row(lbl, sl)); controls[key] = sl
-	add_tex_sl.call("tex_hue", "Teinte (Hue)", -0.5, 0.5, 0.0)
-	add_tex_sl.call("tex_sat", "Saturation", 0.0, 2.0, 1.0)
-	add_tex_sl.call("tex_val", "Luminosité", 0.4, 1.6, 1.0)
+	t_tex.add_child(canvas)
+	canvas.edited.connect(_paint_changed)
+	var wide := CheckButton.new()
+	wide.text = "Agrandir la texture"
+	wide.visible = false
+	vp_top.add_child(wide)
+	wide.toggled.connect(func(on):
+		left.visible = not on
+		tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
+		canvas.board.custom_minimum_size.y = minf(610, size.y*.60) if on else 316
+	)
+	tabs.tab_changed.connect(func(_i):
+		canvas.painting = false
+		wide.visible = _painting()
+		if not _painting(): wide.button_pressed = false
+		anim_row.visible = not _painting()
+		sq_btn.visible = not _painting()
+		fm_opt.visible = not _painting()
+		drag_mode = 0
+		viewport_panel.mouse_default_cursor_shape = Control.CURSOR_CROSS if _painting() else Control.CURSOR_ARROW
+		_update_preview_mesh()
+	)
 	var tex_btns := HBoxContainer.new(); t_tex.add_child(tex_btns)
 	tex_btns.add_child(App.button("Exporter PNG", _export_png_dialog))
 	tex_btns.add_child(App.button("Importer PNG", _import_png_dialog))
@@ -368,35 +386,44 @@ func _build() -> void:
 	var w1 := App.choice(w_labels, 0, func(_i): _fill_w_tune(1); _on_edit(), 270); t_wep.add_child(App.row("UC_W1", w1)); controls["w1"] = w1
 	var w1_custom := CheckBox.new(); w1_custom.text = "Réglage fin Arme 1"; w1_custom.toggled.connect(func(v): controls["w1_box"].visible = v; _on_edit()); t_wep.add_child(w1_custom); controls["w1_custom"] = w1_custom
 	var w1_box := VBoxContainer.new(); w1_box.visible = false; t_wep.add_child(w1_box); controls["w1_box"] = w1_box
-	add_spin.call(w1_box, "w1_range", "Portée (cm)", 150, 14000, 100, 5000)
-	add_spin.call(w1_box, "w1_dmg", "Dégâts", 5, 600, 5, 58)
-	add_spin.call(w1_box, "w1_pen", "Pénétration", 1, 200, 2, 12)
-	add_spin.call(w1_box, "w1_reload", "Recharge (tics)", 4, 400, 2, 70)
+	add_spin.call(w1_box, "w1_range", "Portée (cm)", 150, 14000, 1, 5000)
+	add_spin.call(w1_box, "w1_dmg", "Dégâts", 5, 600, 1, 58)
+	add_spin.call(w1_box, "w1_pen", "Pénétration", 1, 200, 1, 12)
+	add_spin.call(w1_box, "w1_reload", "Recharge (tics)", 4, 400, 1, 70)
 	add_spin.call(w1_box, "w1_acc", "Précision", 1, 100, 1, 14)
-	add_spin.call(w1_box, "w1_supp", "Suppression", 0, 100, 2, 12)
-	add_spin.call(w1_box, "w1_splash", "Souffle (cm)", 0, 800, 25, 0)
+	add_spin.call(w1_box, "w1_supp", "Suppression", 0, 100, 1, 12)
+	add_spin.call(w1_box, "w1_splash", "Souffle (cm)", 0, 800, 1, 0)
 
 	t_wep.add_child(HSeparator.new())
-	var w2 := App.choice([tr("UC_NONE")] + w_labels, 0, func(_i): _fill_w_tune(2); _on_edit(), 270); t_wep.add_child(App.row("UC_W2", w2)); controls["w2"] = w2
+	var w2 := App.choice([tr("UC_NONE")] + w_labels.slice(0,-1), 0, func(_i): _fill_w_tune(2); _on_edit(), 270); t_wep.add_child(App.row("UC_W2", w2)); controls["w2"] = w2
 	var w2_custom := CheckBox.new(); w2_custom.text = "Réglage fin Arme 2"; w2_custom.toggled.connect(func(v): controls["w2_box"].visible = v; _on_edit()); t_wep.add_child(w2_custom); controls["w2_custom"] = w2_custom
 	var w2_box := VBoxContainer.new(); w2_box.visible = false; t_wep.add_child(w2_box); controls["w2_box"] = w2_box
-	add_spin.call(w2_box, "w2_range", "Portée (cm)", 150, 14000, 100, 2200)
-	add_spin.call(w2_box, "w2_dmg", "Dégâts", 5, 600, 5, 38)
-	add_spin.call(w2_box, "w2_pen", "Pénétration", 1, 200, 2, 7)
-	add_spin.call(w2_box, "w2_reload", "Recharge (tics)", 4, 400, 2, 26)
+	add_spin.call(w2_box, "w2_range", "Portée (cm)", 150, 14000, 1, 2200)
+	add_spin.call(w2_box, "w2_dmg", "Dégâts", 5, 600, 1, 38)
+	add_spin.call(w2_box, "w2_pen", "Pénétration", 1, 200, 1, 7)
+	add_spin.call(w2_box, "w2_reload", "Recharge (tics)", 4, 400, 1, 26)
 	add_spin.call(w2_box, "w2_acc", "Précision", 1, 100, 1, 20)
 
 	# Onglet 6 : Stats + Banc d'Essai
-	add_spin.call(t_stat, "hp", "UC_HP", 60, 2500, 10, 240)
+	add_spin.call(t_stat, "radius", "Rayon (cm)", 24, 300, 1, 32)
+	add_spin.call(t_stat, "cargo", "Places de transport", 0, 60, 1, 0)
+	add_spin.call(t_stat, "crew", "Servants", 0, 3, 1, 0)
+	add_spin.call(t_stat, "setup", "Mise en batterie (tics)", 0, 1200, 1, 0)
+	var turret := CheckButton.new()
+	turret.toggled.connect(func(_v): _on_edit())
+	controls["turret"] = turret
+	t_stat.add_child(App.row("Tourelle",turret))
+	add_spin.call(t_stat, "hp", "UC_HP", 40, 5000, 1, 240)
 	add_spin.call(t_stat, "armor", "UC_ARMOR", 0, 110, 1, 4)
-	add_spin.call(t_stat, "speed", "UC_SPEED", 120, 1000, 10, 300)
-	add_spin.call(t_stat, "sight", "UC_SIGHT", 25, 130, 5, 58)
-	add_spin.call(t_stat, "aura", "UC_AURA", 0, 35, 2, 0)
+	add_spin.call(t_stat, "speed", "UC_SPEED", 100, 3000, 1, 300)
+	add_spin.call(t_stat, "sight", "UC_SIGHT", 25, 140, 1, 58)
+	add_spin.call(t_stat, "aura", "UC_AURA", 0, 40, 1, 0)
 	add_spin.call(t_stat, "heal", "UC_HEAL", 0, 25, 1, 0)
 	add_spin.call(t_stat, "mines", "UC_MINES", 0, 12, 1, 0)
 	add_spin.call(t_stat, "smoke", "UC_SMOKE", 0, 6, 1, 0)
-	add_spin.call(t_stat, "aa", "Dégâts AA", 0, 50, 2, 0)
-	add_spin.call(t_stat, "aa_range", "Portée AA (m)", 0, 110, 5, 0)
+	add_spin.call(t_stat, "smoke_range", "Portée fumigènes (cm)", 0, 12000, 1, 3000)
+	add_spin.call(t_stat, "aa", "Dégâts AA", 0, 60, 1, 0)
+	add_spin.call(t_stat, "aa_range", "Portée AA (m)", 0, 120, 1, 0)
 	t_stat.add_child(HSeparator.new()); t_stat.add_child(App.text("Banc d'Essai (vs unités officielles)", 14, App.GOLD, true))
 	bench_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; bench_lbl.add_theme_font_size_override("font_size", 13); bench_lbl.add_theme_color_override("font_color", App.DIM); t_stat.add_child(bench_lbl)
 
@@ -417,7 +444,7 @@ func _build() -> void:
 	add_line.call(t_arc, "cp_en", "Nom (EN)")
 	var cp_sch := App.choice(SCHOOLS.slice(1), 0, func(_i): pass, 220); t_arc.add_child(App.row("École", cp_sch)); controls["cp_school"] = cp_sch
 	var cp_eff := App.choice(EFFECTS, 0, func(_i): pass, 220); t_arc.add_child(App.row("Effet", cp_eff)); controls["cp_effect"] = cp_eff
-	add_spin.call(t_arc, "cp_cd", "Recharge (tics)", 40, 1200, 10, 220)
+	add_spin.call(t_arc, "cp_cd", "Recharge (tics)", 40, 1200, 1, 220)
 	add_spin.call(t_arc, "cp_pow", "Puissance", 10, 1000, 10, 200)
 	add_spin.call(t_arc, "cp_range", "Portée (cm)", 500, 12000, 250, 6000)
 	add_spin.call(t_arc, "cp_rad", "Rayon (cm)", 150, 1200, 50, 450)
@@ -427,7 +454,40 @@ func _build() -> void:
 	# Pied de page
 	var foot := HBoxContainer.new(); root.add_child(foot)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL; note.add_theme_font_size_override("font_size", 14); foot.add_child(note)
-	foot.add_child(App.text("Glisser gauche : Orbite 360° · Molette : Zoom · Clic droit : Hauteur", 12, App.DIM))
+	var orbit := "Glisser à gauche pour tourner · Molette pour zoomer · Clic droit pour la hauteur"
+	var hint := App.text(orbit, 12, App.DIM)
+	foot.add_child(hint)
+	tabs.tab_changed.connect(func(_i):
+		hint.text = "Pose de repos · Clic gauche pour peindre · Bouton central pour tourner · Molette pour zoomer" if _painting() else orbit
+	)
+
+func _before_switch(action: Callable) -> void:
+	if not canvas.doc.dirty.has(true):
+		action.call()
+		return
+	var prompt := ConfirmationDialog.new()
+	prompt.title = "Texture non enregistrée"
+	prompt.dialog_text = "Les retouches en cours seront perdues. Continuer ?"
+	prompt.ok_button_text = "Abandonner les retouches"
+	prompt.cancel_button_text = "Revenir"
+	add_child(prompt)
+	prompt.confirmed.connect(action)
+	prompt.visibility_changed.connect(func():
+		if not prompt.visible: prompt.queue_free()
+	)
+	prompt.popup_centered()
+
+func _close_studio() -> void:
+	if standalone: get_tree().quit()
+	else: closed.emit()
+
+func _new_unit() -> void:
+	_reset_cur()
+	_sync_form()
+
+func _select_unit(data: Dictionary) -> void:
+	cur = data
+	_sync_form()
 
 # ---------------------------------------------------------------- SCÈNE 3D TEMPS RÉEL
 func _init_3d_stage() -> void:
@@ -479,23 +539,37 @@ func _apply_ground() -> void:
 		pm.albedo_color = Color("384a2a") if ground_mode == 1 else Color("3d3328")
 	plinth_mi.material_override = pm
 
+func _painting() -> bool:
+	return tabs != null and tabs.current_tab == 2
+
+func _uv_at(pos: Vector2) -> Vector2:
+	var inv := paint_transform.affine_inverse()
+	return canvas.doc.ray_uv(inv * preview_cam.project_ray_origin(pos), inv.basis * preview_cam.project_ray_normal(pos))
+
 func _on_preview_input(ev: InputEvent) -> void:
+	if _painting() and preview_cam and ev is InputEventMouse:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_MIDDLE:
+			drag_mode = 1 if ev.pressed else 0
+			return
+		if (ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT) or (ev is InputEventMouseMotion and drag_mode == 0):
+			canvas.pointer(ev,_uv_at,true)
+			return
 	if ev is InputEventMouseButton:
 		if ev.button_index == MOUSE_BUTTON_LEFT: drag_mode = 1 if ev.pressed else 0
 		elif ev.button_index == MOUSE_BUTTON_RIGHT: drag_mode = 2 if ev.pressed else 0
-		elif ev.button_index == MOUSE_BUTTON_WHEEL_UP: cam_dist = maxf(2.0, cam_dist - 0.35)
-		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN: cam_dist = minf(16.0, cam_dist + 0.35)
+		elif ev.button_index == MOUSE_BUTTON_WHEEL_UP: cam_dist = maxf(.35, cam_dist * .88)
+		elif ev.button_index == MOUSE_BUTTON_WHEEL_DOWN: cam_dist = minf(32.0, cam_dist / .88)
 	elif ev is InputEventMouseMotion:
 		if drag_mode == 1:
 			cam_yaw += ev.relative.x * 0.012
-			cam_pitch = clampf(cam_pitch + ev.relative.y * 0.01, 0.06, 1.35)
+			cam_pitch = clampf(cam_pitch + ev.relative.y * 0.01, -1.48 if _painting() else .06, 1.48)
 		elif drag_mode == 2:
-			cam_pan_y = clampf(cam_pan_y - ev.relative.y * 0.008, -0.8, 1.6)
+			cam_pan_y = clampf(cam_pan_y - ev.relative.y * 0.008 * view_scale, -3*view_scale, 3*view_scale)
 
 func _process(dt: float) -> void:
 	if DisplayServer.get_name() == "headless" or preview_cam == null: return
-	if not anim_paused: preview_t += dt * anim_speed
-	if drag_mode == 0: cam_yaw += dt * 0.20
+	if not anim_paused and not _painting(): preview_t += dt * anim_speed
+	if drag_mode == 0 and not _painting(): cam_yaw += dt * 0.20
 	if preview_mi and preview_mi.visible and preview_mi.multimesh:
 		var f0 := preview_clip.x; var cnt := maxf(1.0, preview_clip.y); var spd := maxf(0.1, preview_clip.w)
 		var raw_ph := preview_t * spd
@@ -510,9 +584,8 @@ func _process(dt: float) -> void:
 			var p_i := fmod(ph + idx * 1.37, cnt) if anim_loop else ph
 			var next_i := fmod(floorf(p_i) + 1.0, cnt) if anim_loop else minf(floorf(p_i) + 1.0, cnt - 1.0)
 			mm.set_instance_custom_data(idx, Color(f0 + floorf(p_i), f0 + next_i, p_i - floorf(p_i), 0.0))
-	var horse: bool = str(COSTUMES[controls.costume.selected]).begins_with("cav_") if "costume" in controls else false
-	var focus := Vector3(0, (1.25 if horse else 0.92) + cam_pan_y, 0)
-	var d := cam_dist * (1.45 if show_squad else 1.0) * (1.25 if horse else 1.0)
+	var focus := Vector3(0, view_y + cam_pan_y, 0)
+	var d := cam_dist * view_scale * (1.45 if show_squad and not _painting() else 1.0)
 	var pos := focus + Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch)) * d
 	preview_cam.look_at_from_position(pos, focus)
 	for i in range(fx_list.size() - 1, -1, -1):
@@ -557,92 +630,71 @@ func _update_3d_rings() -> void:
 	set_r.call("magic", 60.0 if magic_unlocked and magic_opt.selected > 0 else 0.0, controls.vfx_magic.color)
 
 func _current_model_name() -> String:
-	var cost: String = COSTUMES[controls.costume.selected]
+	var cost: String = costumes[controls.costume.selected]
 	var hcode := "r" if controls.helmet.selected == 1 else "b"
-	return cost + "_" + hcode
+	return cost if cost in ["truck","acar"] else cost + "_" + hcode
 
 func _on_costume_changed() -> void:
-	tex_model_key = ""; _ensure_texture_loaded(); _on_edit()
+	if syncing: return
+	var target := Vector2i(controls.costume.selected, controls.helmet.selected)
+	if _current_model_name() == tex_model_key:
+		last_camp = target.y
+		_on_edit()
+		return
+	controls.costume.selected = last_costume
+	controls.helmet.selected = last_camp
+	_before_switch(func():
+		controls.costume.selected = target.x
+		controls.helmet.selected = target.y
+		custom_tex_file = ""; surface_file = ""; tex_model_key = ""
+		_on_edit()
+	)
 
-# ---------------------------------------------------------------- ÉDITEUR SIMPLE DE TEXTURES
 func _ensure_texture_loaded() -> void:
-	if DisplayServer.get_name() == "headless" or not ("costume" in controls): return
+	if not ("costume" in controls): return
 	var mname := _current_model_name()
-	if tex_model_key == mname and tex_base_img != null: return
+	if tex_model_key == mname and tex_work_img: return
+	var albedo := imported_albedo
+	var normal: Image
+	if custom_tex_file: albedo = Image.load_from_file(Rules.units_dir().path_join(custom_tex_file))
+	if surface_file: normal = Image.load_from_file(Rules.units_dir().path_join(surface_file))
+	if not albedo: albedo = Assets.raw_png(Assets.DIR + mname + "_a.png")
+	if not normal: normal = Assets.image(custom_baked.get("normal")) if custom_baked.has("normal") else Assets.raw_png(Assets.DIR + mname + "_n.png")
+	if not albedo or not normal: return
+	var mesh: Mesh = custom_baked.get("mesh",custom_mesh)
+	if not mesh: mesh = Assets.mesh(mname)[0][0]
+	canvas.set_maps(albedo,normal,mesh)
+	if custom_tex_file: canvas.doc.set_original(0, imported_albedo if imported_albedo else Assets.raw_png(Assets.DIR + mname + "_a.png"))
+	if surface_file: canvas.doc.set_original(1, Assets.image(custom_baked.normal) if custom_baked.has("normal") else Assets.raw_png(Assets.DIR + mname + "_n.png"))
 	tex_model_key = mname
-	var img: Image = null
-	if custom_tex_file != "":
-		var full := Rules.units_dir().path_join(custom_tex_file)
-		if FileAccess.file_exists(full): img = Image.load_from_file(full)
-	if img == null:
-		var t: Texture2D = load(Assets.DIR + mname + "_a.png")
-		if t: img = t.get_image()
-	if img == null: return
-	img = img.duplicate()
-	if img.is_compressed(): img.decompress()
-	img.convert(Image.FORMAT_RGBA8)
-	tex_base_img = img.duplicate()
-	tex_work_img = img.duplicate()
-	tex_dirty = custom_tex_file != ""
-	if tex_rect: tex_rect.texture = ImageTexture.create_from_image(tex_work_img)
+	last_costume = controls.costume.selected
+	last_camp = controls.helmet.selected
+	_paint_changed()
+	var bounds := mesh.get_aabb()
+	view_scale = maxf(1, bounds.size.length() / 2.15)
+	view_y = bounds.get_center().y
+	cam_pan_y = 0
+	cam_dist = 4.4
 
-func _apply_tex_adjustments() -> void:
-	if tex_base_img == null: return
-	var hue := float(controls.tex_hue.value); var sat := float(controls.tex_sat.value); var val := float(controls.tex_val.value)
-	var src: Image = tex_base_img.duplicate()
-	if absf(hue) < 0.005 and absf(sat - 1.0) < 0.01 and absf(val - 1.0) < 0.01:
-		tex_work_img = src
-	else:
-		var w: int = src.get_width(); var h: int = src.get_height()
-		# Échantillonnage rapide sur une copie 256×256 pour fluidité temps réel
-		if w > 256: src.resize(256, 256, Image.INTERPOLATE_BILINEAR); w = 256; h = 256
-		for y in h:
-			for x in w:
-				var c: Color = src.get_pixel(x, y)
-				var nh := fposmod(c.h + hue, 1.0)
-				src.set_pixel(x, y, Color.from_hsv(nh, clampf(c.s * sat, 0.0, 1.0), clampf(c.v * val, 0.0, 1.0), c.a))
-		tex_work_img = src; tex_dirty = true
-	if tex_rect: tex_rect.texture = ImageTexture.create_from_image(tex_work_img)
-	_update_preview_mesh()
-
-func _on_tex_paint(ev: InputEvent) -> void:
-	if tex_work_img == null: return
-	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
-		tex_paint_down = ev.pressed
-		if ev.pressed: _paint_at(ev.position)
-	elif ev is InputEventMouseMotion and tex_paint_down:
-		_paint_at(ev.position)
-
-func _paint_at(local_pos: Vector2) -> void:
-	var sz := tex_rect.size
-	if sz.x <= 1 or sz.y <= 1: return
-	if tex_work_img.get_width() > 512: tex_work_img.resize(512, 512, Image.INTERPOLATE_BILINEAR)
-	var iw := tex_work_img.get_width(); var ih := tex_work_img.get_height()
-	var px := int(clampf(local_pos.x / sz.x, 0.0, 1.0) * (iw - 1))
-	var py := int(clampf(local_pos.y / sz.y, 0.0, 1.0) * (ih - 1))
-	var r := int(controls.brush_size.value); var col: Color = controls.brush_col.color
-	for dy in range(-r, r + 1):
-		for dx in range(-r, r + 1):
-			if dx * dx + dy * dy > r * r: continue
-			var xx := px + dx; var yy := py + dy
-			if xx >= 0 and xx < iw and yy >= 0 and yy < ih: tex_work_img.set_pixel(xx, yy, col)
-	tex_dirty = true
-	tex_rect.texture = ImageTexture.create_from_image(tex_work_img)
-	_update_preview_mesh()
+func _paint_changed() -> void:
+	tex_work_img = canvas.doc.images[0]
+	tex_dirty = canvas.doc.dirty[0] or custom_tex_file != "" or imported_albedo != null
 
 func _reset_texture() -> void:
-	custom_tex_file = ""; tex_dirty = false; tex_model_key = ""
-	controls.tex_hue.set_value_no_signal(0.0); controls.tex_sat.set_value_no_signal(1.0); controls.tex_val.set_value_no_signal(1.0)
-	_ensure_texture_loaded(); _update_preview_mesh()
-	note.modulate = App.DIM; note.text = "Texture d'origine restaurée"
+	for i in 2:
+		canvas.doc.channel = 2 if i else 0
+		canvas.doc.mark()
+		canvas.doc.images[i] = canvas.doc.originals[i].duplicate()
+		canvas.flush(i)
+	canvas.select_channel(0)
 
 func _export_png_dialog() -> void:
 	_ensure_texture_loaded()
 	if tex_work_img == null: return
 	var fd := FileDialog.new(); fd.file_mode = FileDialog.FILE_MODE_SAVE_FILE; fd.access = FileDialog.ACCESS_FILESYSTEM
-	fd.filters = PackedStringArray(["*.png ; Texture PNG"]); fd.current_file = str(_collect_form().id) + "_albedo.png"
+	fd.filters = PackedStringArray(["*.png ; Texture PNG"]); fd.current_file = str(_collect_form().id) + ("_surface.png" if canvas.doc.index() else "_albedo.png")
 	fd.file_selected.connect(func(p: String):
-		tex_work_img.save_png(p); note.modulate = Color("86efac"); note.text = "Texture exportée : %s" % p.get_file(); fd.queue_free()
+		canvas.doc.image().save_png(p); note.modulate = Color("86efac"); note.text = "Texture exportée : %s" % p.get_file(); fd.queue_free()
 	)
 	add_child(fd); fd.popup_centered(Vector2i(720, 460))
 
@@ -652,9 +704,20 @@ func _import_png_dialog() -> void:
 	fd.file_selected.connect(func(p: String):
 		var img := Image.load_from_file(p)
 		if img:
-			img.convert(Image.FORMAT_RGBA8); tex_base_img = img.duplicate(); tex_work_img = img.duplicate(); tex_dirty = true
-			if tex_rect: tex_rect.texture = ImageTexture.create_from_image(tex_work_img)
-			_update_preview_mesh(); note.modulate = Color("86efac"); note.text = "Texture importée : %s" % p.get_file()
+			var i := canvas.doc.index()
+			var keep_alpha := img.get_format() not in [Image.FORMAT_RGBA8, Image.FORMAT_LA8]
+			img.convert(Image.FORMAT_RGBA8)
+			img.clear_mipmaps()
+			if img.get_size() != canvas.doc.image().get_size(): img.resize(canvas.doc.image().get_width(),canvas.doc.image().get_height())
+			if keep_alpha:
+				var previous := canvas.doc.image()
+				for y in img.get_height():
+					for x in img.get_width():
+						img.set_pixel(x,y,Color(img.get_pixel(x,y),previous.get_pixel(x,y).a))
+			canvas.doc.mark()
+			canvas.doc.images[i] = img
+			canvas.flush(i)
+			note.modulate = Color("86efac"); note.text = "Texture importée : %s" % p.get_file()
 		fd.queue_free()
 	)
 	add_child(fd); fd.popup_centered(Vector2i(720, 460))
@@ -669,9 +732,17 @@ func _build_rigged_export_scene(data: Dictionary, mname: String) -> Node3D:
 		var mat := StandardMaterial3D.new(); mat.roughness = float(controls.roughness.value); mat.metallic = float(controls.metallic.value)
 		if tex_work_img != null: mat.albedo_texture = ImageTexture.create_from_image(tex_work_img)
 		if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
+		if surface_file or canvas.doc.dirty[1]:
+			var rough := canvas.doc.images[1].duplicate() as Image
+			for y in rough.get_height():
+				for x in rough.get_width():
+					rough.set_pixel(x,y,Color(1,rough.get_pixel(x,y).a,0))
+			mat.roughness_texture = ImageTexture.create_from_image(rough)
+			mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+			mat.roughness = 1
 		var mi := MeshInstance3D.new(); mi.name = "UnitMesh"; mi.material_override = mat; mi.mesh = custom_mesh
 		root_3d.add_child(mi); mi.owner = root_3d; place.call(mi); return root_3d
-	var root_3d := Assets.build_export_scene(mname, [], tex_work_img, {"escarmouche_unit": data})
+	var root_3d := Assets.build_export_scene(mname, [], tex_work_img, {"escarmouche_unit": data}, true, canvas.doc.images[1])
 	root_3d.name = str(data.id)
 	var skel := root_3d.get_node_or_null("Armature") as Node3D
 	if skel: place.call(skel)
@@ -755,6 +826,8 @@ func _load_custom_glb(path: String, copy_to_units: bool) -> bool:
 	var found := _find_first_mesh_node(sc)
 	if found == null: sc.free(); return false
 	custom_mesh = found.mesh.duplicate()
+	imported_albedo = null; tex_model_key = ""
+	if copy_to_units: custom_tex_file = ""; surface_file = ""
 	var smat := found.get_active_material(0)
 	if smat is BaseMaterial3D and smat.albedo_texture != null:
 		var img: Image = smat.albedo_texture.get_image()
@@ -762,8 +835,8 @@ func _load_custom_glb(path: String, copy_to_units: bool) -> bool:
 			img = img.duplicate()
 			if img.is_compressed(): img.decompress()
 			img.convert(Image.FORMAT_RGBA8)
-			tex_base_img = img.duplicate(); tex_work_img = img.duplicate(); tex_dirty = true
-			if tex_rect: tex_rect.texture = ImageTexture.create_from_image(tex_work_img)
+			imported_albedo = img
+			tex_model_key = ""
 	sc.free()
 	if copy_to_units:
 		var id := App.clean(controls.id.text).to_lower().replace(" ", "_")
@@ -781,6 +854,7 @@ func _load_custom_glb(path: String, copy_to_units: bool) -> bool:
 	return true
 
 func _clear_custom_mesh() -> void:
+	imported_albedo = null
 	custom_mesh = null; custom_mesh_file = ""; custom_glb_path = ""; custom_baked = {}; custom_baked_key = ""; custom_anim_players.clear()
 	if "mesh_lbl" in controls: controls.mesh_lbl.text = "Modèle natif du jeu"
 	tex_model_key = ""; _ensure_texture_loaded(); _update_preview_mesh()
@@ -867,19 +941,21 @@ func _refresh_model_anims(mname: String) -> void:
 
 # ---------------------------------------------------------------- RENDU 3D PREVIEW
 func _update_preview_mesh() -> void:
+	if syncing: return
 	if not ("costume" in controls): return
 	var mname := _current_model_name()
 	_refresh_model_anims(mname)
 	var info := _active_anim_table(mname)
 	var clips: Dictionary = info.get("clips", {})
+	if clips.is_empty(): preview_clip = Vector4(0,1,0,1)
 	if not clips.is_empty():
 		var cname := preview_clip_name if clips.has(preview_clip_name) else str(clips.keys()[0])
 		var c: Array = clips[cname]
 		preview_clip = Vector4(float(c[0]), float(c[1]), float(c[2]), Assets.rate_in(info, cname, preview_state) / maxf(1.0, float(c[1])))
 		if timeline_slider: timeline_slider.max_value = maxf(0.0, float(c[1]) - 1.0)
-	if DisplayServer.get_name() == "headless" or preview_mi == null: return
 	_ensure_texture_loaded()
-	var horse: bool = str(COSTUMES[controls.costume.selected]).begins_with("cav_")
+	if preview_mi == null: return
+	var horse: bool = str(costumes[controls.costume.selected]).begins_with("cav_")
 	var n := int(controls.squad.value) if show_squad else 1
 	var sc := clampf(float(controls.scale.value), 0.75, 1.45)
 	var svec := Vector3(sc * float(controls.scale_x.value), sc * float(controls.scale_y.value), sc * float(controls.scale_z.value))
@@ -898,6 +974,26 @@ func _update_preview_mesh() -> void:
 
 	for ch in custom_root.get_children(): ch.queue_free()
 	custom_anim_players.clear()
+	if _painting() and canvas.uv_mesh:
+		preview_mi.visible = true
+		plinth_mi.visible = false
+		var single := MultiMesh.new()
+		single.transform_format = MultiMesh.TRANSFORM_3D
+		single.use_colors = true
+		single.use_custom_data = true
+		single.mesh = canvas.uv_mesh
+		single.instance_count = 1
+		paint_transform = Transform3D(rot_b,Vector3(0,off_y,0))
+		single.set_instance_transform(0,paint_transform)
+		single.set_instance_color(0,Color(_tint_color(),0.0))
+		preview_mi.multimesh = single
+		var paint_mat := Assets.material(mname,0).duplicate() as ShaderMaterial
+		paint_mat.set_shader_parameter("nb",0)
+		paint_mat.set_shader_parameter("tex_a",canvas.gpu[0])
+		paint_mat.set_shader_parameter("tex_n",canvas.gpu[1])
+		preview_mi.material_override = paint_mat
+		return
+	plinth_mi.visible = true
 	var use_baked_rig: bool = custom_mesh != null and not custom_baked.is_empty() and not bool(custom_baked.get("rigid", true))
 	if custom_mesh != null and not use_baked_rig:
 		preview_mi.visible = false
@@ -941,7 +1037,8 @@ func _update_preview_mesh() -> void:
 			if "normal" in custom_baked: mat.set_shader_parameter("tex_n", custom_baked.normal)
 			if "table" in custom_baked: mat.set_shader_parameter("bones", custom_baked.table)
 		if tex_dirty and tex_work_img != null:
-			mat.set_shader_parameter("tex_a", ImageTexture.create_from_image(tex_work_img))
+			mat.set_shader_parameter("tex_a", canvas.gpu[0])
+		if surface_file or canvas.doc.dirty[1]: mat.set_shader_parameter("tex_n", canvas.gpu[1])
 		preview_mi.material_override = mat
 
 	_update_3d_rings()
@@ -986,6 +1083,7 @@ func _apply_suggested_cost() -> void:
 	note.modulate = Color("86efac"); note.text = "Coût équilibré appliqué : %d vivres" % int(controls.cost_s.value)
 
 func _on_edit() -> void:
+	if syncing: return
 	_update_preview_mesh(); _update_summary()
 	if json_edit: json_edit.text = JSON.stringify(_collect_form(), "\t")
 
@@ -1078,8 +1176,27 @@ func _refresh_list() -> void:
 		if not (parsed is Dictionary): continue
 		var nm: String = str(parsed.get("name", {}).get(_lang(), parsed.get("id", path.get_file())))
 		if q != "" and not nm.to_lower().contains(q) and not str(parsed.get("id", "")).to_lower().contains(q): continue
-		var b := App.button(nm, func(): cur = parsed; _sync_form(), 196); b.custom_minimum_size.y = 32
+		var b := App.button(nm, func(): _before_switch(_select_unit.bind(parsed)), 196); b.custom_minimum_size.y = 32
 		list_box.add_child(b)
+
+	list_box.add_child(App.text("Modèles du jeu · " + str(templates.size()), 14, App.GOLD, true))
+	for t in templates:
+		var label := str(t.name[_lang()])
+		if q and not q in label.to_lower() and not q in str(t.appearance.costume): continue
+		var b := App.button(label, func(): _before_switch(_open_builtin.bind(t)), 180)
+		b.tooltip_text = "Créer une variante · " + str(t.appearance.costume)
+		b.clip_text = true
+		list_box.add_child(b)
+
+func _open_builtin(t: Dictionary) -> void:
+	cur = t.duplicate(true)
+	var stem := str(cur.id)
+	var i := 2
+	while FileAccess.file_exists(Rules.units_dir().path_join(str(cur.id)+".json")):
+		cur.id = stem + "_" + str(i)
+		i += 1
+	_sync_form()
+	note.text = "Variante de " + str(t.name[_lang()]) + " · original conservé"
 
 func _load_template(k: String) -> void:
 	_reset_cur()
@@ -1100,16 +1217,18 @@ func _load_template(k: String) -> void:
 
 func _duplicate_cur() -> void:
 	cur = _collect_form(); cur.id = str(cur.id) + "_copie"; cur.name.fr = str(cur.name.fr) + " (copie)"
-	_sync_form(); note.modulate = App.GOLD; note.text = "Unité dupliquée — cliquez sur Enregistrer"
+	controls.id.text = cur.id; controls.name_fr.text = cur.name.fr; _on_edit(); note.modulate = App.GOLD; note.text = "Unité dupliquée — cliquez sur Enregistrer"
 
 func _sync_form() -> void:
+	syncing = true
+	imported_albedo = null
 	controls.id.text = str(cur.get("id", ""))
 	controls.name_fr.text = str(cur.get("name", {}).get("fr", ""))
 	controls.name_en.text = str(cur.get("name", {}).get("en", ""))
 	controls.desc_fr.text = str(cur.get("description", {}).get("fr", ""))
 	controls.desc_en.text = str(cur.get("description", {}).get("en", ""))
 	var ap: Dictionary = cur.get("appearance", {})
-	controls.costume.selected = maxi(0, COSTUMES.find(str(ap.get("costume", "rifle"))))
+	controls.costume.selected = maxi(0, costumes.find(str(ap.get("costume", "rifle"))))
 	controls.helmet.selected = 1 if str(ap.get("helmet", "adrian")) == "stahlhelm" else 0
 	var tint := str(ap.get("tint", ""))
 	controls.tint_on.button_pressed = tint.length() >= 6
@@ -1137,7 +1256,7 @@ func _sync_form() -> void:
 		_load_custom_glb(Rules.units_dir().path_join(custom_mesh_file), false)
 	else:
 		custom_mesh_file = ""; controls.mesh_lbl.text = "Modèle natif du jeu"
-	custom_tex_file = str(ap.get("custom_texture", "")); tex_model_key = ""
+	surface_file = str(ap.get("custom_surface","")); custom_tex_file = str(ap.get("custom_texture", "")); tex_model_key = ""
 
 	var w1v: Variant = cur.get("weapon1", "rifle_std")
 	var w2v: Variant = cur.get("weapon2", null)
@@ -1146,7 +1265,7 @@ func _sync_form() -> void:
 	var i1 := 0; var i2 := 0
 	for i in weapons.size():
 		if weapons[i].id == w1_id: i1 = i
-		if weapons[i].id == w2_id: i2 = i + 1
+		if w2_id != "none" and weapons[i].id == w2_id: i2 = i + 1
 	controls.w1.selected = i1; controls.w2.selected = i2
 	_fill_w_tune(1); _fill_w_tune(2)
 	controls.w1_custom.button_pressed = w1v is Dictionary; controls.w1_box.visible = w1v is Dictionary
@@ -1161,23 +1280,28 @@ func _sync_form() -> void:
 	controls.at.selected = maxi(0, BUILDINGS.find(str(cur.get("at", "barracks"))))
 	controls.squad.value = int(cur.get("squad", 6)); controls.time.value = int(cur.get("time", 180))
 	var st: Dictionary = cur.get("stats", {})
+	var native: Dictionary = templates[controls.costume.selected].stats
+	for key in ["radius","cargo","crew","setup"]: controls[key].value = st.get(key,native[key])
+	controls.turret.button_pressed = st.get("turret",native.turret)
 	controls.hp.value = int(st.get("hp", 240)); controls.armor.value = int(st.get("armor", 4))
 	controls.speed.value = int(st.get("speed", 300)); controls.sight.value = int(st.get("sight", 58))
 	controls.aura.value = int(st.get("aura", 0)) / 100; controls.heal.value = int(st.get("heal", 0))
 	controls.mines.value = int(st.get("mines", 0)); controls.smoke.value = int(st.get("smoke", 0))
+	controls.smoke_range.value = int(st.get("smoke_range", 3000))
 	controls.aa.value = int(st.get("aa", 0)); controls.aa_range.value = int(st.get("aa_range", 0)) / 100
 	var cost: Array = cur.get("cost", [100, 0])
 	controls.cost_s.value = int(cost[0]); controls.cost_f.value = int(cost[1]) if cost.size() > 1 else 0
 	var mg: Variant = cur.get("magic")
 	var mid: String = str(mg.get("id", "")) if mg is Dictionary else ""
 	_fill_magic_opt(mid)
+	syncing = false
 	_on_edit()
 
 func _collect_form() -> Dictionary:
 	var id := App.clean(controls.id.text).to_lower().replace(" ", "_")
 	if id == "": id = "unite_" + str(int(Time.get_unix_time_from_system()) % 10000)
 	var w1_id: String = weapons[controls.w1.selected].id
-	var w1_out: Variant = w1_id if not controls.w1_custom.button_pressed else {
+	var w1_out: Variant = w1_id if w1_id == "none" or not controls.w1_custom.button_pressed else {
 		"preset": w1_id, "range": int(controls.w1_range.value), "dmg": int(controls.w1_dmg.value),
 		"pen": int(controls.w1_pen.value), "reload": int(controls.w1_reload.value),
 		"acc": int(controls.w1_acc.value), "supp": int(controls.w1_supp.value), "splash": int(controls.w1_splash.value),
@@ -1185,7 +1309,7 @@ func _collect_form() -> Dictionary:
 	var w2_out: Variant = null
 	if controls.w2.selected > 0:
 		var w2_id: String = weapons[controls.w2.selected - 1].id
-		w2_out = w2_id if not controls.w2_custom.button_pressed else {
+		w2_out = w2_id if w2_id == "none" or not controls.w2_custom.button_pressed else {
 			"preset": w2_id, "range": int(controls.w2_range.value), "dmg": int(controls.w2_dmg.value),
 			"pen": int(controls.w2_pen.value), "reload": int(controls.w2_reload.value), "acc": int(controls.w2_acc.value),
 		}
@@ -1201,13 +1325,14 @@ func _collect_form() -> Dictionary:
 		else:
 			mg = null
 	var out := {
+		"class":templates[controls.costume.selected]["class"],
 		"format": "escarmouche-unit-v1", "id": id,
 		"name": {"fr": controls.name_fr.text.strip_edges(), "en": controls.name_en.text.strip_edges()},
 		"description": {"fr": controls.desc_fr.text.strip_edges(), "en": controls.desc_en.text.strip_edges()},
 		"at": BUILDINGS[controls.at.selected], "squad": int(controls.squad.value),
 		"cost": [int(controls.cost_s.value), int(controls.cost_f.value)], "time": int(controls.time.value),
 		"appearance": {
-			"costume": COSTUMES[controls.costume.selected], "helmet": HELMETS[controls.helmet.selected],
+			"costume": costumes[controls.costume.selected], "helmet": HELMETS[controls.helmet.selected],
 			"tint": "#" + controls.tint_col.color.to_html(false) if controls.tint_on.button_pressed else "",
 			"tint_strength": snappedf(float(controls.tint_strength.value), 0.05),
 			"wear": snappedf(float(controls.wear.value), 0.05),
@@ -1220,10 +1345,13 @@ func _collect_form() -> Dictionary:
 			"roll": snappedf(float(controls.roll.value), 1.0),
 			"anim_speed": snappedf(float(controls.anim_speed.value), 0.05),
 			"custom_mesh": custom_mesh_file,
-			"custom_texture": custom_tex_file,
+			"custom_texture": custom_tex_file, "custom_surface": surface_file,
 			"vfx": {"muzzle_color": "#" + controls.vfx_muzzle.color.to_html(false), "aura_color": "#" + controls.vfx_aura.color.to_html(false)},
 		},
 		"stats": {
+			"radius":int(controls.radius.value), "cargo":int(controls.cargo.value), "crew":int(controls.crew.value),
+			"setup":int(controls.setup.value),"turret":controls.turret.button_pressed,
+			"smoke_range":int(controls.smoke_range.value),
 			"hp": int(controls.hp.value), "armor": int(controls.armor.value),
 			"speed": int(controls.speed.value), "sight": int(controls.sight.value),
 			"aura": int(controls.aura.value) * 100, "heal": int(controls.heal.value),
@@ -1246,15 +1374,28 @@ func _apply_json_text() -> void:
 
 func _save_cur() -> void:
 	var data := _collect_form()
+	if str(data.id) in costumes or RegEx.create_from_string("^[a-z0-9][a-z0-9_-]{0,47}$").search(str(data.id)) == null:
+		note.text = "Choisissez un identifiant de variante valide et distinct du modèle."
+		return
+	if canvas.doc.dirty[1] or surface_file:
+		surface_file = str(data.id) + "_surface.png"
+		if canvas.doc.images[1].save_png(Rules.units_dir().path_join(surface_file)) != OK:
+			note.text = "Échec de sauvegarde de la surface"
+			return
+		data.appearance.custom_surface = surface_file
 	if tex_dirty and tex_work_img != null:
 		custom_tex_file = str(data.id) + "_albedo.png"
-		tex_work_img.save_png(Rules.units_dir().path_join(custom_tex_file))
+		if tex_work_img.save_png(Rules.units_dir().path_join(custom_tex_file)) != OK:
+			note.text = "Échec de sauvegarde de la texture"
+			return
 		data.appearance.custom_texture = custom_tex_file
 	var path := Rules.units_dir().path_join(str(data.id) + ".json")
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null: note.modulate = Color("ff8a5a"); note.text = tr("UC_ERR"); return
 	f.store_string(JSON.stringify(data, "\t")); f.close()
 	cur = data
+	canvas.doc.dirty = [false,false]
+	for entry in canvas.doc.history + canvas.doc.future: entry.edited = true
 	Assets.drop_custom_cache("custom_" + str(data.id))
 	Icons.tex.clear(); Icons.gray.clear()
 	var main := get_tree().root.get_node_or_null("Main")
@@ -1265,7 +1406,7 @@ func _save_cur() -> void:
 
 func _delete_cur() -> void:
 	var id := str(cur.get("id", ""))
-	if id == "": return
+	if not id.is_valid_filename() or id in costumes or id.begins_with("_"): return
 	var path := Rules.units_dir().path_join(id + ".json")
 	if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
 	Rules.refresh(); _reset_cur(); _refresh_list(); _sync_form()

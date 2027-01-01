@@ -4,6 +4,11 @@ var core: Object = ClassDB.instantiate("Core")
 var screen: Node
 var maj := Maj.new()
 func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name() == "headless" and args.size() == 2 and args[0] == "--studio-texture":
+		preload("res://scripts/studio_job.gd").new().run(args[1])
+		get_tree().quit()
+		return
 	randomize(); await get_tree().process_frame; Rules.refresh(); await Icons.make(self)
 	if "--unit-studio" in OS.get_cmdline_user_args() or "--unit-studio" in OS.get_cmdline_args():
 		var w := get_window(); w.title = "Escarmouche — Studio d'Unités 3D"
@@ -24,5 +29,7 @@ func tutorial() -> void:
 func drill(kind: int, part := 0) -> void: core.drill(kind, part, randi()); game(); screen.ui.add_child(Drill.new(screen, kind, part))
 func drills() -> void: Snd.quiet(); menu(); screen.drills()
 func editor(b: PackedByteArray) -> void: core.quit(); swap(Editor.new(self, b))
+func _exit_tree() -> void:
+	if is_instance_valid(maj) and not maj.get_parent(): maj.free()
 func _notification(w: int) -> void:
 	if w == NOTIFICATION_WM_CLOSE_REQUEST: core.quit(); get_tree().quit()

@@ -115,6 +115,7 @@ impl Core {
         for s in jsons.as_slice() { match sim::rules::parse_custom_unit(&s.to_string()) { Ok(u) => v.push(u), Err(e) => godot_warn!("unité personnalisée ignorée : {e}") } }
         sim::rules::set_custom_units(v) as i32
     }
+    #[func] fn unit_templates() -> GString { js(json!(sim::rules::templates())) }
     #[func] fn weapon_catalog() -> GString { GString::from(sim::rules::weapon_catalog_json().as_str()) }
     #[func] fn magic_catalog() -> GString { GString::from(sim::magic::magic_catalog_json().as_str()) }
     #[func] fn check_secret(code: GString) -> bool { code.to_string().trim().eq_ignore_ascii_case(sim::magic::SECRET_CODE) }

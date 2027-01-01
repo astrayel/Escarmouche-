@@ -31,7 +31,7 @@ pub struct UnitDef {
     #[serde(default)] pub costume: String, #[serde(default)] pub helmet: u8, #[serde(default)] pub tint: String,
     #[serde(default)] pub tint_strength: f32, #[serde(default)] pub wear: f32, #[serde(default)] pub vfx_color: String,
     #[serde(default)] pub scale: f32, #[serde(default)] pub scale_xyz: [f32; 3],
-    #[serde(default)] pub custom_mesh: String, #[serde(default)] pub custom_texture: String,
+    #[serde(default)] pub custom_mesh: String, #[serde(default)] pub custom_texture: String, #[serde(default)] pub custom_surface: String,
     #[serde(default)] pub name_fr: String, #[serde(default)] pub name_en: String,
     #[serde(default)] pub desc_fr: String, #[serde(default)] pub desc_en: String,
     #[serde(default)] pub magic: String, #[serde(default)] pub magic_cd: u16, #[serde(default)] pub magic_power: i32,
@@ -108,7 +108,66 @@ pub fn weapon_presets() -> Vec<WeaponPreset> {
         WeaponPreset { id: "flamer_std", cat: "heavy", fr: "Lance-flammes", en: "Flamethrower", w: Weapon { k: Wk::Flame, range: 1700, min: 0, dmg: 16, pen: 40, reload: 5, acc: 75, supp: 24, splash: 0, arc: false, mag: 35, magreload: 90 } },
     ]
 }
-pub fn weapon_catalog_json() -> String { serde_json::to_string(&weapon_presets()).unwrap_or_else(|_| "[]".into()) }
+// Les variantes utilisent les armes natives, y compris les champs non exposés par les curseurs.
+fn builtin_units() -> &'static [UnitDef] {
+    static U: OnceLock<Vec<UnitDef>> = OnceLock::new();
+    U.get_or_init(|| base_rules().units)
+}
+pub fn prototype(id: &str) -> Option<&'static UnitDef> {
+    builtin_units().iter().find(|u| u.id == id)
+}
+pub fn role(kind: u8) -> u8 {
+    if kind as usize >= k::N {
+        let d = unit(kind);
+        if let Some(i) = builtin_units().iter().position(|u| u.id == d.costume) { return i as u8; }
+    }
+    kind
+}
+fn names(id: &str) -> (&str, &str) {
+    for line in include_str!("../../game/lang.txt").lines() {
+        let mut cols = line.split('|');
+        if cols.next().and_then(|v| v.strip_prefix("U_")) == Some(id) {
+            return (cols.next().unwrap_or(id), cols.next().unwrap_or(id));
+        }
+    }
+    (id,id)
+}
+pub fn templates() -> Vec<serde_json::Value> {
+    use serde_json::json;
+    builtin_units().iter().map(|u| {
+        let (fr,en) = names(&u.id);
+        let weapon = |i| u.w.get(i).map(|_| format!("native_{}_{}",u.id,i));
+        json!({"format":"escarmouche-unit-v1","id":format!("{}_perso",u.id),
+            "name":{"fr":fr,"en":en},"class":u.class,"at":u.at,"cost":u.cost,"time":u.time,"squad":u.squad,
+            "appearance":{"costume":u.id,"helmet":"adrian"},
+            "stats":{"hp":u.hp,"armor":u.armor,"speed":u.speed,"radius":u.radius,"sight":u.sight,
+                "aura":u.aura,"heal":u.heal,"mines":u.mines,"smoke":u.smoke,"smoke_range":u.smoke_range,
+                "aa":u.aa,"aa_range":u.aa_range,"cargo":u.cargo,"turret":u.turret,"setup":u.setup,"crew":u.crew},
+            "weapon1":weapon(0).unwrap_or_else(|| "none".into()),"weapon2":weapon(1)})
+    }).collect()
+}
+pub fn weapon_catalog() -> Vec<serde_json::Value> {
+    use serde_json::json;
+    let mut list: Vec<_> = weapon_presets().iter().map(|v| json!(v)).collect();
+    for u in builtin_units() {
+        let (fr,en) = names(&u.id);
+        for (i,w) in u.w.iter().enumerate() {
+            list.push(json!({"id":format!("native_{}_{}",u.id,i),"cat":"native",
+                "fr":format!("{fr} · {}", i+1),"en":format!("{en} · {}", i+1),"w":w}));
+        }
+    }
+    list.push(json!({"id":"none","fr":"Sans arme","en":"Unarmed","cat":"none",
+        "w":{"k":"none","range":0,"dmg":0,"pen":0,"acc":0,"reload":1}}));
+    list
+}
+pub fn weapon_catalog_json() -> String { serde_json::to_string(&weapon_catalog()).unwrap() }
+fn preset_weapon(id: &str) -> Option<Weapon> {
+    if let Some((name,index)) = id.strip_prefix("native_").and_then(|v| v.rsplit_once('_')) {
+        return prototype(name)?.w.get(index.parse::<usize>().ok()?).cloned();
+    }
+    weapon_presets().into_iter().find(|p| p.id == id).map(|p| p.w)
+}
+
 
 /// Format ouvert JSON (`escarmouche-unit-v1`) lu depuis `units/*.json`.
 #[derive(Deserialize)]
@@ -141,10 +200,12 @@ struct OpenAppear {
     #[serde(default)] tint: String, #[serde(default)] tint_strength: f32,
     #[serde(default)] wear: f32, #[serde(default)] scale: f32,
     #[serde(default)] scale_xyz: [f32; 3], #[serde(default)] vfx: OpenVfx,
-    #[serde(default)] custom_mesh: String, #[serde(default)] custom_texture: String,
+    #[serde(default)] custom_mesh: String, #[serde(default)] custom_texture: String, #[serde(default)] custom_surface: String,
 }
 #[derive(Deserialize, Default)]
 struct OpenStats {
+    #[serde(default)] cargo: Option<u8>, #[serde(default)] turret: Option<bool>,
+    #[serde(default)] setup: Option<u16>, #[serde(default)] crew: Option<u8>,
     #[serde(default)] hp: i32, #[serde(default)] armor: i32, #[serde(default)] speed: i32,
     #[serde(default)] radius: i32, #[serde(default)] sight: i32,
     #[serde(default)] aura: i32, #[serde(default)] heal: i32,
@@ -164,10 +225,10 @@ fn def_time() -> i32 { 180 }
 fn resolve_weapon(v: &serde_json::Value) -> Option<Weapon> {
     if let Some(id) = v.as_str() {
         if id.is_empty() || id == "none" { return None; }
-        return weapon_presets().into_iter().find(|p| p.id == id).map(|p| p.w);
+        return preset_weapon(id);
     }
     if let Some(id) = v.get("preset").and_then(|x| x.as_str()) {
-        if let Some(mut w) = weapon_presets().into_iter().find(|p| p.id == id).map(|p| p.w) {
+        if let Some(mut w) = preset_weapon(id) {
             if let Some(x) = v.get("range").and_then(|x| x.as_i64()) { w.range = x as i32; }
             if let Some(x) = v.get("min").and_then(|x| x.as_i64()) { w.min = x as i32; }
             if let Some(x) = v.get("dmg").and_then(|x| x.as_i64()) { w.dmg = x as i32; }
@@ -190,11 +251,12 @@ pub fn parse_custom_unit(raw: &str) -> Result<UnitDef, String> {
     let id: String = o.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
     if id.is_empty() { return Err("id vide".into()); }
     let costume = if o.appearance.costume.is_empty() { "rifle".to_string() } else { o.appearance.costume.clone() };
-    let class = o.class.unwrap_or(if costume.starts_with("cav_") { Class::Horse } else { Class::Foot });
+    let base = prototype(&costume).ok_or("modèle inconnu")?;
+    let class = o.class.unwrap_or(base.class);
     let mut w = vec![];
     if let Some(v) = &o.weapon1 { if let Some(wp) = resolve_weapon(v) { w.push(wp); } }
     if let Some(v) = &o.weapon2 { if let Some(wp) = resolve_weapon(v) { w.push(wp); } }
-    if w.is_empty() { w.push(weapon_presets()[0].w.clone()); }
+    if w.is_empty() && o.weapon1.as_ref().and_then(|v| v.as_str()) != Some("none") { w.push(weapon_presets()[0].w.clone()); }
     let (magic, magic_cd, magic_power, magic_effect, magic_range, magic_radius) = match o.magic {
         Some(m) if !m.id.is_empty() && (crate::magic::magic_by_id(&m.id).is_some() || crate::magic::effect_from_str(&m.effect).is_some()) => {
             (m.id, m.cooldown, m.power, m.effect, m.range, m.radius)
@@ -206,15 +268,17 @@ pub fn parse_custom_unit(raw: &str) -> Result<UnitDef, String> {
         id: id.clone(), class,
         hp: if o.stats.hp > 0 { o.stats.hp.clamp(40, 5000) } else { 220 },
         armor: o.stats.armor.clamp(0, 120),
-        speed: if o.stats.speed > 0 { o.stats.speed.clamp(100, 1200) } else if class == Class::Horse { 800 } else { 290 },
-        radius: if o.stats.radius > 0 { o.stats.radius.clamp(24, 150) } else if class == Class::Horse { 75 } else { 32 },
+        speed: if o.stats.speed > 0 { o.stats.speed.clamp(100, 3000) } else if class == Class::Horse { 800 } else { 290 },
+        radius: if o.stats.radius > 0 { o.stats.radius.clamp(24, 300) } else if class == Class::Horse { 75 } else { 32 },
         sight: if o.stats.sight > 0 { o.stats.sight.clamp(25, 140) } else { 55 },
         squad: o.squad.clamp(1, 12),
         cost: [o.cost[0].clamp(10, 2000), o.cost[1].clamp(0, 1000)],
         time: o.time.clamp(40, 1200),
         at: if matches!(o.at.as_str(), "hq" | "barracks" | "stable" | "factory" | "shipyard" | "airfield") { o.at } else { "barracks".into() },
         w,
-        mines: o.stats.mines.min(12), cargo: 0, turret: false, setup: 0, crew: 0,
+        mines: o.stats.mines.min(12), cargo: o.stats.cargo.unwrap_or(base.cargo).min(60),
+        turret: o.stats.turret.unwrap_or(base.turret), setup: o.stats.setup.unwrap_or(base.setup).min(1200),
+        crew: o.stats.crew.unwrap_or(base.crew).min(3),
         aura: o.stats.aura.clamp(0, 4000), heal: o.stats.heal.clamp(0, 30),
         smoke: o.stats.smoke.min(6), smoke_range: if o.stats.smoke > 0 { o.stats.smoke_range.max(3000) } else { 0 },
         aa: o.stats.aa.clamp(0, 60), aa_range: o.stats.aa_range.clamp(0, 12000),
@@ -231,7 +295,7 @@ pub fn parse_custom_unit(raw: &str) -> Result<UnitDef, String> {
             if o.appearance.scale_xyz[2] > 0.1 { o.appearance.scale_xyz[2].clamp(0.7, 1.5) } else { 1.0 },
         ],
         custom_mesh: o.appearance.custom_mesh,
-        custom_texture: o.appearance.custom_texture,
+        custom_texture: o.appearance.custom_texture, custom_surface: o.appearance.custom_surface,
         name_fr: if o.name.fr.is_empty() { id.clone() } else { o.name.fr },
         name_en: if o.name.en.is_empty() { id } else { o.name.en },
         desc_fr: o.description.fr, desc_en: o.description.en,
@@ -256,3 +320,14 @@ pub fn kind(id: &str) -> u8 { rules().units.iter().position(|u| u.id == id).expe
 /// Indices stables, dans l'ordre de rules.json.
 pub mod k { pub const SABRE: u8 = 0; pub const RIFLE: u8 = 1; pub const SMG: u8 = 2; pub const LMG: u8 = 3; pub const SNIPER: u8 = 4; pub const GRENADIER: u8 = 5; pub const SAPPER: u8 = 6; pub const CAV_SABRE: u8 = 7; pub const CAV_RIFLE: u8 = 8; pub const TANK: u8 = 9; pub const ACAR: u8 = 10; pub const TRUCK: u8 = 11; pub const BRIDGER: u8 = 12; pub const MORTAR: u8 = 13; pub const GUN: u8 = 14; pub const ATGUN: u8 = 15; pub const HMG: u8 = 16; pub const FLAMER: u8 = 17; pub const OFFICER: u8 = 18; pub const MEDIC: u8 = 19; pub const LTANK: u8 = 20; pub const HTANK: u8 = 21; pub const SIDECAR: u8 = 22; pub const FLAK: u8 = 23; pub const BOAT: u8 = 24; pub const GUNBOAT: u8 = 25; pub const MONITOR: u8 = 26; pub const RECON: u8 = 27; pub const FIGHTER: u8 = 28; pub const BOMBER: u8 = 29; pub const N: usize = 30; }
 #[test] fn ordre() { for (i, n) in ["sabre", "rifle", "smg", "lmg", "sniper", "grenadier", "sapper", "cav_sabre", "cav_rifle", "tank", "acar", "truck", "bridger", "mortar", "gun", "atgun", "hmg", "flamer", "officer", "medic", "ltank", "htank", "sidecar", "flak", "assault_boat", "gunboat", "monitor", "recon_plane", "fighter", "bomber"].iter().enumerate() { assert_eq!(kind(n) as usize, i); } assert!(rules().units.len() >= k::N); }
+
+#[test]
+fn studio_native_roundtrip() {
+    for (v, base) in templates().iter().zip(builtin_units()) {
+        let u = parse_custom_unit(&v.to_string()).unwrap();
+        let (a,b) = (serde_json::to_value(u).unwrap(),serde_json::to_value(base).unwrap());
+        for key in ["class","at","cost","squad","time","hp","armor","speed","radius","sight","setup","crew","cargo","turret","aa","aa_range","mines","aura","smoke","smoke_range","heal","w"] {
+            assert_eq!(a[key], b[key], "{} {key}",base.id);
+        }
+    }
+}

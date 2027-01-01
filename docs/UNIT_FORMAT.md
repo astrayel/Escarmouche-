@@ -67,7 +67,12 @@ Les unités personnalisées sont stockées dans le sous-répertoire **`units/`**
 | `squad` | `int` (1–12) | non (`6`) | Nombre d'hommes par escouade. |
 | `cost` | `[int, int]` | non (`[100, 0]`) | `[vivres, carburant]`. |
 | `time` | `int` (40–1200) | non (`180`) | Durée de formation en tics (`20` tics = `1` seconde). |
-| `appearance.costume` | `string` | non (`"rifle"`) | Modèle 3D de base : `rifle`, `sabre`, `smg`, `lmg`, `sniper`, `grenadier`, `sapper`, `flamer`, `officer`, `medic`, `cav_sabre`, `cav_rifle`. |
+| `appearance.costume` | `string` | non (`"rifle"`) | Un des 30 modèles de `list_unit_templates`, dont les véhicules, pièces, bateaux et avions. |
+| `class` | `string` | déduite | Le Studio reprend la classe du modèle. |
+| `stats.radius` | entier | selon modèle | Rayon de collision en cm, de 24 à 300. |
+| `stats.cargo` / `stats.crew` | entiers | selon modèle | Places de transport (0 à 60) et servants (0 à 3). |
+| `stats.setup` / `stats.turret` | entier / booléen | selon modèle | Temps de mise en batterie (0 à 1200 tics) et présence d’une tourelle. |
+| `appearance.custom_surface` | PNG | facultatif | Normales RVB et rugosité dans l’alpha. |
 | `appearance.helmet` | `string` | non (`"adrian"`) | `adrian` (camp bleu `_b`) ou `stahlhelm` (camp rouge `_r`). |
 | `appearance.tint` | `string` | non (`""`) | Teinte hexadécimale `#RRGGBB` mélangée à la couleur du camp, ou `""`. |
 | `appearance.tint_strength` | `float` (0.05–1.0) | non (`0.65`) | Intensité du mélange de `tint` sur la couleur du camp. |
@@ -79,7 +84,7 @@ Les unités personnalisées sont stockées dans le sous-répertoire **`units/`**
 | `appearance.vfx` | `object` | non | Couleurs `#RRGGBB` (`muzzle_color`, `aura_color`, `magic_color`) et `trail` (`none`, `dust`, `sparks`, `embers`, `frost`, `shadow`). |
 | `stats.hp` | `int` (40–5000) | non (`220`) | Points de vie par soldat (référence : fusilier = 220). |
 | `stats.armor` | `int` (0–120) | non (`0`) | Blindage (réduit les dégâts si supérieur à la perforation). |
-| `stats.speed` | `int` (100–1200) | non (`290`) | Vitesse en cm/s (`290` = 2,9 m/s ; cavalerie ≈ 800). |
+| `stats.speed` | `int` (100–3000) | non (`290`) | Vitesse en cm/s (`290` = 2,9 m/s ; cavalerie ≈ 800). |
 | `stats.sight` | `int` (25–140) | non (`55`) | Portée de vision en mètres. |
 | `stats.aura` | `int` (0–4000) | non (`0`) | Rayon d'aura d'officier en cm (`1800` = 18 m). |
 | `stats.heal` | `int` (0–30) | non (`0`) | Vitesse de soin / réparation (`7` pour médecin). |
@@ -87,7 +92,7 @@ Les unités personnalisées sont stockées dans le sous-répertoire **`units/`**
 | `stats.smoke` | `int` (0–6) | non (`0`) | Nombre de grenades fumigènes. |
 | `stats.aa` | `int` (0–60) | non (`0`) | Dégâts antiaériens. |
 | `stats.aa_range` | `int` (0–12000) | non (`0`) | Portée antiaérienne en cm. |
-| `weapon1` | `string` ou `object` | **oui** | Identifiant d'arme ci-dessous (les dégâts sont définis par l'arme). |
+| `weapon1` | `string` ou `object` | **oui** | Arme du catalogue, `native_<modèle>_<index>` à partir de zéro ou `none` pour une unité sans arme (les dégâts sont définis par l'arme). |
 | `weapon2` | `string` ou `null` | non (`null`) | Seconde arme optionnelle. |
 | `magic` | `object` ou `null` | non (`null`) | `{ "id": "<pouvoir>", "cooldown": 220, "power": 190 }` (débloqué par code secret). |
 
@@ -158,11 +163,14 @@ Double-cliquez sur `EscarmoucheUnitEditor.exe` (placé dans le même dossier que
   }
 }
 ```
-Outils MCP exposés :
+Le [guide de peinture et des variantes](studio-peinture.md) décrit les outils suivants.
+
+- `list_unit_templates`, `get_unit_template`, `create_from_template`
+- `inspect_texture`, `preview_texture`, `paint_texture`
 - `get_format_spec` : retourne la spécification complète (`escarmouche-unit-v1`, costumes, casques, bâtiments, catalogue d'armes, ainsi que le contrat `.glb` et la liste des 64 états d'animation).
 - `list_units`, `get_unit`, `validate_unit`, `create_unit`, `update_unit`, `delete_unit` : gestion CRUD et validation des unités (y compris `appearance.custom_mesh` et `appearance.custom_texture`).
 - `unlock_magic`, `list_magic_powers`, `create_magic_power` : accès aux pouvoirs magiques après déblocage.
-- `export_to_game` : copie les `.json` (et leurs fichiers `custom_mesh` / `custom_texture` associés s'ils existent) vers le dossier `units/` du jeu.
+- `export_to_game` : copie les `.json` (et leurs fichiers `custom_mesh` / `custom_texture` / `custom_surface` associés s'ils existent) vers le dossier `units/` du jeu.
 
 ### Commandes CLI
 ```powershell

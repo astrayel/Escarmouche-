@@ -603,7 +603,8 @@ impl Scene {
     pub fn mines(&mut self, w: &World, team: u8) { let l = w.mines.iter().filter(|m| team == NONE || m.seen >> team & 1 == 1).map(|m| (m.x, m.y, 1.3)).chain(w.charges.iter().filter(|c| team == NONE || w.team(c.owner) == team).map(|c| (c.x, c.y, 2.4))); let mut v: Vec<Inst> = l.filter_map(|(x, y, s)| self.inst("mine", xf([x as f32 * F, w.z(x, y) as f32 / 100.0 - 0.03, y as f32 * F], 0.0, [s; 3]), [1.0, 1.0, 1.0, 0.0])).collect(); for q in &mut v { q.key = self.key(); } let k = self.names.get("mine").copied(); self.extra.retain(|i| Some(i.b) != k); self.extra.extend(v); }
     pub fn model(kind: u8, color: u8) -> String {
         let d = unit(kind);
-        if d.custom && (!d.custom_mesh.is_empty() || !d.custom_texture.is_empty()) { return format!("custom_{}", d.id); }
+        if d.custom && (!d.custom_mesh.is_empty() || !d.custom_texture.is_empty() || !d.custom_surface.is_empty()) { return format!("custom_{}", d.id); }
+        if matches!(d.costume.as_str(), "truck" | "acar") { return d.costume.clone(); }
         if !d.costume.is_empty() { return format!("{}_{}", d.costume, if d.helmet == 1 { "r" } else { "b" }); }
         match kind { k::TRUCK => "truck".into(), k::ACAR => "acar".into(), _ => format!("{}_{}", d.id, if color % 2 == 0 { "b" } else { "r" }) }
     }
@@ -680,7 +681,7 @@ impl Scene {
                 row = (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract());
             } else if d.class.boat() {
                 row = (0.0, 0.0, 0.0);
-            } else if d.class.rolls() || team { let r = match c.kind { k::SIDECAR => 0.33, k::GUN => 0.62, k::ATGUN => 0.42, k::FLAK => 0.36, _ if d.class == Class::Track => 0.27, _ => 0.5 }; a.wheel = (a.wheel + sp * dt / r / 6.2832 * if d.class == Class::Track { 0.5 } else { 1.0 }).fract(); let f = a.wheel * 16.0; row = if d.class.rolls() { (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract()) } else { (0.0, 0.0, 0.0) }; if team { a.phase = (a.phase + sp * dt / c_of(cb, if sp < AMBLE { Set::Walk } else { Set::Run })[0].0.3).fract(); } }
+            } else if d.class.rolls() || team { let r = match role(c.kind) { k::SIDECAR => 0.33, k::GUN => 0.62, k::ATGUN => 0.42, k::FLAK => 0.36, _ if d.class == Class::Track => 0.27, _ => 0.5 }; a.wheel = (a.wheel + sp * dt / r / 6.2832 * if d.class == Class::Track { 0.5 } else { 1.0 }).fract(); let f = a.wheel * 16.0; row = if d.class.rolls() { (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract()) } else { (0.0, 0.0, 0.0) }; if team { a.phase = (a.phase + sp * dt / c_of(cb, if sp < AMBLE { Set::Walk } else { Set::Run })[0].0.3).fract(); } }
             else {
                 let cs = cs_of(ub);
                 let horse = d.class == Class::Horse; let sab = c.kind == k::SABRE || c.kind == k::CAV_SABRE || (d.custom && d.w.first().is_some_and(|w| w.k == Wk::Sabre)); let mv = c.moving && sp > 0.3; let engaged = c.tgt || c.fire > 0 && since < 3.0;
@@ -750,10 +751,10 @@ impl Scene {
             ];
             let col = [k[0], k[1], k[2], d.wear.clamp(0.0, 0.65)]; let mut m = xf([x, gy, z], yaw + a.off, sxyz); let Some(b) = ub else { continue }; if !d.class.foot() { m = mul(m, mul(tilt(0.0, a.sus[0] - a.slope[0]), tilt(LIE, a.sus[1] - a.slope[1]))); }
             if let Some(cb) = cb.filter(|_| team && !c.post) { let men = (c.hp * d.crew as f32).ceil() as usize; let dig = c.still < d.setup && d.setup > 0; let ccs = cs_of(Some(cb));
-                for (j, o) in posts(c.kind).iter().enumerate().take(men) { let q = mul(m, xf([o.0, 0.0, o.1], if c.moving { 0.0 } else { -o.0 * 0.5 }, [1.0; 3])); let h = hash(c.id * 5 + j as u32); let set = choose_crew(c.kind, d.class, c.moving, sp, dig, j, &|s| ccs.has(s));
+                for (j, o) in posts(role(c.kind)).iter().enumerate().take(men) { let q = mul(m, xf([o.0, 0.0, o.1], if c.moving { 0.0 } else { -o.0 * 0.5 }, [1.0; 3])); let h = hash(c.id * 5 + j as u32); let set = choose_crew(role(c.kind), d.class, c.moving, sp, dig, j, &|s| ccs.has(s));
                     let l = ccs.get(set); let k = l[if matches!(set, Set::Run | Set::Walk) { 0 } else { pick(l, h) }].0; let r = if c.moving { k.cycle((a.phase + j as f32 * 0.31).fract()) } else if j == 1 && !dig { k.since(if c.fire > 0 { since } else { 100.0 + time + h * BREATH }) } else { k.cycle((time * k.3 / k.1 * (0.85 + 0.3 * h) + h).fract()) };
                     bs[cb as usize].put(&v, c.id ^ (j as u32 + 1) << 28, &mut a.at[j + 1], &q, &col, [r.0, r.1, r.2, 0.0]); } if c.moving && d.class.foot() { m = mul(m, xf([0.0, 0.62, 0.0], 0.0, [1.0; 3])); } }
-            let tur = if c.kind == k::BRIDGER { if c.mines == 99 { 100.0 } else { 0.0 } } else if c.kind == k::FLAK { let t = c.tdir as f32 * ANG - yaw - a.tur; a.tur + t.sin().atan2(t.cos()) * (dt * 5.0).min(1.0) } else if d.turret { let t = aa(p.tdir, c.tdir) - yaw; t.sin().atan2(t.cos()) } else { 0.0 }; if firing && c.fk == 0 { let q = (1.0 - since / 0.45).max(0.0).powi(2); if d.class == Class::Track { m = mul(m, tilt(0.0, -q * 0.035)); } else if d.class == Class::Gun { m = mul(m, xf([0.0, 0.0, -q * 0.3], 0.0, [1.0; 3])); } }
+            let tur = if role(c.kind) == k::BRIDGER { if c.mines == 99 { 100.0 } else { 0.0 } } else if role(c.kind) == k::FLAK { let t = c.tdir as f32 * ANG - yaw - a.tur; a.tur + t.sin().atan2(t.cos()) * (dt * 5.0).min(1.0) } else if d.turret { let t = aa(p.tdir, c.tdir) - yaw; t.sin().atan2(t.cos()) } else { 0.0 }; if firing && c.fk == 0 { let q = (1.0 - since / 0.45).max(0.0).powi(2); if d.class == Class::Track { m = mul(m, tilt(0.0, -q * 0.035)); } else if d.class == Class::Gun { m = mul(m, xf([0.0, 0.0, -q * 0.3], 0.0, [1.0; 3])); } }
             drawn += 1; a.tur = tur; bs[b as usize].put(&v, c.id, &mut a.at[0], &m, &col, [row.0, row.1, row.2, tur]); self.an[i] = a;
         }
         self.drawn = drawn;

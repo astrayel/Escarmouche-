@@ -46,7 +46,7 @@ static func _custom_unit_def(cname: String) -> Dictionary:
 ## Modèle du jeu dont une unité personnalisée reprend le squelette et, à défaut, l'aspect.
 static func base(n: String) -> String:
 	if not n.begins_with("custom_"): return n
-	var u := _custom_unit_def(n); var c := str(u.get("costume", "")); return (c if c else "rifle") + ("_r" if int(u.get("helmet", 0)) == 1 else "_b")
+	var u := _custom_unit_def(n); var c := str(u.get("costume", "")); return c if c in ["truck", "acar"] else (c if c else "rifle") + ("_r" if int(u.get("helmet", 0)) == 1 else "_b")
 
 static func image(t: Texture2D) -> Image:
 	if t == null: return null
@@ -149,22 +149,26 @@ static func skinned_mesh_from_msh(src_mesh: ArrayMesh) -> ArrayMesh:
 	var out := ArrayMesh.new(); out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr); return out
 
 ## Couleur avec le masque d'équipe en alpha (lue sans perte sur disque), normales tangentes et rugosité glTF.
-static func export_textures(mat: StandardMaterial3D, arr: Array, mname: String, custom_albedo: Image = null) -> void:
+static func export_textures(mat: StandardMaterial3D, arr: Array, mname: String, custom_albedo: Image = null, surface: Image = null) -> void:
 	var alb := custom_albedo if custom_albedo != null else raw_png(DIR + mname + "_a.png")
-	var nrm := raw_png(DIR + mname + "_n.png"); var side := nrm.get_width()
+	var nrm := surface if surface != null else raw_png(DIR + mname + "_n.png")
+	var side := nrm.get_width()
+	if nrm.get_height() != side:
+		nrm = nrm.duplicate()
+		nrm.resize(side,side)
 	mat.albedo_texture = ImageTexture.create_from_image(alb)
 	var maps: Array = ClassDB.class_call_static("Core", "convert_normals", arr[Mesh.ARRAY_NORMAL], arr[Mesh.ARRAY_TANGENT], arr[Mesh.ARRAY_TEX_UV], arr[Mesh.ARRAY_INDEX], nrm.get_data(), PackedByteArray(), side)
 	var tex_fn := func(i: int) -> ImageTexture: return ImageTexture.create_from_image(Image.create_from_data(side, side, false, Image.FORMAT_RGBA8, maps[i]))
 	mat.normal_enabled = true; mat.normal_texture = tex_fn.call(0); mat.roughness = 1.; mat.roughness_texture = tex_fn.call(1); mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 
 ## Construit une scène 3D exportable en .glb pour `mname`. Si `clip_pairs` est vide, exporte tous les clips de la table.
-static func build_export_scene(mname: String, clip_pairs: Array = [], custom_albedo: Image = null, extras: Dictionary = {}, include_anims := true) -> Node3D:
+static func build_export_scene(mname: String, clip_pairs: Array = [], custom_albedo: Image = null, extras: Dictionary = {}, include_anims := true, surface: Image = null) -> Node3D:
 	var root_3d := Node3D.new(); root_3d.name = mname
 	if not extras.is_empty(): root_3d.set_meta("extras", extras)
 	var mat := StandardMaterial3D.new()
 	var mi := MeshInstance3D.new(); mi.name = "UnitMesh"; mi.material_override = mat
 	var st := SurfaceTool.new(); st.create_from(skinned_mesh_from_msh(mesh(mname)[0][0]), 0); st.generate_tangents(); mi.mesh = st.commit()
-	export_textures(mat, mi.mesh.surface_get_arrays(0), mname, custom_albedo)
+	export_textures(mat, mi.mesh.surface_get_arrays(0), mname, custom_albedo, surface)
 	var r := rig(mname)
 	if r.is_empty():
 		root_3d.add_child(mi); mi.owner = root_3d; return root_3d
@@ -712,7 +716,15 @@ static func material(n: String, lod: int) -> Material:
 	if key in mats: return mats[key]
 	if n.begins_with("custom_"):
 		mesh(n); var got: Dictionary = custom_meta[n]; var own := _find_unit_file(str(_custom_unit_def(n).get("custom_texture", ""))); var pic := Image.load_from_file(own) if own else null
-		var r := rig(n); mats[key] = mats.get(n + ":0", smat("model", {"tex_a": mipped(masked(pic)) if pic else got.get("albedo", load(DIR + base(n) + "_a.png")), "tex_n": got.get("normal", load(DIR + base(n) + "_n.png")), "bones": tables[n] if n in tables else bones_for(base(n), r[0]), "nb": int(not got.get("rigid", false)), "pivot": r[1], "spin_bone": r[2]})); return mats[key]
+		var surface := _find_unit_file(str(_custom_unit_def(n).get("custom_surface", "")))
+		var normal := Image.load_from_file(surface) if surface else null
+		var r := rig(n)
+		var params := {"tex_a": mipped(pic) if pic else got.get("albedo", load(DIR + base(n) + "_a.png")),
+			"tex_n": mipped(normal) if normal else got.get("normal", load(DIR + base(n) + "_n.png"))}
+		if r and not got.get("rigid", false):
+			params.merge({"bones": tables[n] if n in tables else bones_for(base(n), r[0]), "nb": 1, "pivot": r[1], "spin_bone": r[2]})
+		mats[key] = mats.get(n + ":0", smat("model", params))
+		return mats[key]
 	var m: ShaderMaterial
 	if leaf:
 		var conif := n in ["tree3_f", "tree6_f", "tree8_f"]
@@ -734,7 +746,7 @@ static func names() -> Array:
 		if f.ends_with("_a.png"): l.append(f.trim_suffix("_a.png"))
 	for i in [0, 1, 2, 3, 5, 6, 7, 8, 9]: l.append("tree%d_f" % i)
 	for u in Rules.units:
-		if u.get("custom", false) and str(u.get("custom_mesh", "")) + str(u.get("custom_texture", "")) != "": l.append("custom_" + str(u.id))
+		if u.get("custom", false) and str(u.get("custom_mesh", "")) + str(u.get("custom_texture", "")) + str(u.get("custom_surface", "")) != "": l.append("custom_" + str(u.id))
 	return l
 
 ## Crée tous les MultiMesh sous `root`.
@@ -742,7 +754,7 @@ static func batches(core: Object, root: Node, detail: float) -> void:
 	bones("foot"); core.drop_batches(); core.set_tables(FileAccess.get_file_as_string(DIR + "anims.json"))  # texte brut : JSON.stringify changerait les entiers en flottants
 	for n: String in names():
 		if n.begins_with("grass"): continue
-		var ms: Array = mesh(n)[0]; var r := rig(n); var unit := not r.is_empty() or n.begins_with("mortar") or n.begins_with("hmg"); var d := []
+		var ms: Array = mesh(n)[0]; var r := rig(n); var unit := not r.is_empty() or base(n).begins_with("mortar") or base(n).begins_with("hmg"); var d := []
 		if n.begins_with("tree"): d = [85., 190., World3.END]
 		elif n in ["mine", "grenade", "bomb"]: d = [140., 140.]
 		elif unit: d = [30., 90., 200., World3.END] if ms.size() > 3 else [90., 200., World3.END] if r.is_empty() or r[0] in ["foot", "horse"] else [130., 260., World3.END]
