@@ -387,7 +387,7 @@ func _build() -> void:
 	var w1_custom := CheckBox.new(); w1_custom.text = "Réglage fin Arme 1"; w1_custom.toggled.connect(func(v): controls["w1_box"].visible = v; _on_edit()); t_wep.add_child(w1_custom); controls["w1_custom"] = w1_custom
 	var w1_box := VBoxContainer.new(); w1_box.visible = false; t_wep.add_child(w1_box); controls["w1_box"] = w1_box
 	add_spin.call(w1_box, "w1_range", "Portée (cm)", 150, 14000, 1, 5000)
-	add_spin.call(w1_box, "w1_dmg", "Dégâts", 5, 600, 1, 58)
+	add_spin.call(w1_box, "w1_dmg", "Dégâts", 5, 1000, 1, 58)
 	add_spin.call(w1_box, "w1_pen", "Pénétration", 1, 200, 1, 12)
 	add_spin.call(w1_box, "w1_reload", "Recharge (tics)", 4, 400, 1, 70)
 	add_spin.call(w1_box, "w1_acc", "Précision", 1, 100, 1, 14)
@@ -399,7 +399,7 @@ func _build() -> void:
 	var w2_custom := CheckBox.new(); w2_custom.text = "Réglage fin Arme 2"; w2_custom.toggled.connect(func(v): controls["w2_box"].visible = v; _on_edit()); t_wep.add_child(w2_custom); controls["w2_custom"] = w2_custom
 	var w2_box := VBoxContainer.new(); w2_box.visible = false; t_wep.add_child(w2_box); controls["w2_box"] = w2_box
 	add_spin.call(w2_box, "w2_range", "Portée (cm)", 150, 14000, 1, 2200)
-	add_spin.call(w2_box, "w2_dmg", "Dégâts", 5, 600, 1, 38)
+	add_spin.call(w2_box, "w2_dmg", "Dégâts", 5, 1000, 1, 38)
 	add_spin.call(w2_box, "w2_pen", "Pénétration", 1, 200, 1, 7)
 	add_spin.call(w2_box, "w2_reload", "Recharge (tics)", 4, 400, 1, 26)
 	add_spin.call(w2_box, "w2_acc", "Précision", 1, 100, 1, 20)
