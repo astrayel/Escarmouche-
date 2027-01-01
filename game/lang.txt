@@ -757,3 +757,15 @@ MASS_RESET|Rejouer|Restart
 MASS_END|Terminé|Finished
 MASS_HELP|Espace · pause     Molette · zoom     Bouton central · déplacement     Clic droit · rotation     Échap · retour|Space · pause     Wheel · zoom     Middle button · move     Right button · rotate     Esc · back
 MASS_PREPARE|Préparer la bataille|Prepare battle
+MASS_A|Camp A|Side A
+MASS_B|Camp B|Side B
+MASS_SPACING|Espacement|Spacing
+MASS_FLIP|Inverser|Reverse
+MASS_ADVANCE|Avancer au combat|Attack move
+MASS_UNDO|Annuler|Undo
+MASS_DEFAULT|Position initiale|Default position
+MASS_DRAW|Glissez le bouton gauche pour tracer le premier rang dans votre moitié de carte. A à gauche, B à droite en vue générale.|Drag the left button to draw the front rank in your half. A on the left, B on the right in overview.
+MASS_RANKS|%d de front · %d rangs|%d across · %d ranks
+MASS_REDRAW|Glissez pour retracer · Ctrl + Z pour annuler|Drag to redraw · Ctrl + Z to undo
+MASS_OUT|Formation hors zone. Allongez le trait ou éloignez-le du bord, du pont ou du camp adverse.|Outside deployment area. Draw a longer line or move away from the edge, bridge or enemy side.
+MASS_SHORT|Tracez une ligne plus longue.|Draw a longer line.

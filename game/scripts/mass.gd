@@ -14,6 +14,8 @@ var finished := false
 var pause_button: Button
 var stats: Label
 var last_tick := -1
+var plans := [PackedInt32Array([0]),PackedInt32Array([1])]
+var deploy := preload("res://scripts/mass_deploy.gd").new()
 
 func _init(m: Node, index: int, n: int, s: int) -> void:
 	main = m
@@ -27,6 +29,8 @@ func _ready() -> void:
 		set_process(false)
 		main.menu.call_deferred("ERR_START")
 		return
+	for spec in plans:
+		if spec.size() > 1: main.core.mass_place(spec)
 	world = World3.new(main.core)
 	add_child(world)
 	world.rebuild()
@@ -35,6 +39,8 @@ func _ready() -> void:
 	add_child(overlay)
 	var panel := PanelContainer.new()
 	panel.theme = App.theme
+	overlay.add_child(deploy)
+	deploy.setup(main.core,world,plans,scenario == 0)
 	overlay.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -71,18 +77,31 @@ func _closeup() -> void:
 	var x := 384.0
 	if scenario == 0: x -= 12
 	if scenario == 1: x -= maxf(40,120-main.core.mass_tick()*.145)
-	world.snap_cam(Vector3(x,0,192))
+	if scenario == 0 and not deploy.saved[0].is_empty():
+		var p: Dictionary = deploy.saved[0]
+		var a: Array = p.corners[0]
+		var b: Array = p.corners[1]
+		var f := Vector2(p.forward[0],p.forward[1]).normalized()
+		world.yaw = atan2(-f.x,-f.y)+.25
+		world.snap_cam(Vector3((a[0]+b[0])*.005+f.x*4,0,(a[1]+b[1])*.005+f.y*4))
+	else:
+		world.snap_cam(Vector3(x,0,192))
 
 func _speed(i: int) -> void:
 	main.core.set_speed([.25,.5,1.,2.,4.][i])
 
 func _toggle() -> void:
 	if finished: return
+	if deploy.visible:
+		deploy.cancel()
+		deploy.hide()
 	paused = not paused
 	pause_button.text = "RESUME" if paused else "MASS_PAUSE"
 
 func _restart() -> void:
-	main.swap(get_script().new(main,scenario,count,battle_seed))
+	var next: Node = get_script().new(main,scenario,count,battle_seed)
+	next.plans = plans.duplicate(true)
+	main.swap(next)
 
 func _back() -> void:
 	main.menu()
@@ -91,7 +110,8 @@ func _back() -> void:
 func _input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_SPACE]:
 		get_viewport().set_input_as_handled()
-		if e.keycode == KEY_ESCAPE: _back()
+		if deploy.visible and deploy.start.is_finite(): deploy.cancel()
+		elif e.keycode == KEY_ESCAPE: _back()
 		else: _toggle()
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -104,7 +124,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func _process(dt: float) -> void:
 	var core: Object = main.core
 	if not paused: core.advance(dt)
-	world.steer(dt,true,false)
+	if not deploy.start.is_finite(): world.steer(dt,true,false)
 	world.frame(dt,[] if paused else core.events())
 	var tick: int = core.mass_tick()
 	if tick == last_tick: return

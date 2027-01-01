@@ -1,5 +1,7 @@
 # Première campagne de mesures des batailles massives
 
+Ces résultats correspondent au commit `876172d`. Pour les déplacements et les collisions actuels, voir la [deuxième campagne](mesures-deplacements.md).
+
 Le [prototype](batailles-massives.md) est issu de la base Git `222e6dd`. Les mesures portent sur des fusiliers à pied. La profondeur augmente avec le nombre d’unités, la ligne de front garde la même largeur. Les soldats éloignés ont donc moins d’ennemis à portée que ceux des premiers rangs.
 
 ## Décision

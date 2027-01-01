@@ -33,12 +33,13 @@ fn main() {
             samples.sort_unstable_by(f64::total_cmp);
             let avg = |x: f64| (x*1000./ticks as f64).round()/1000.;
             let bytes = w.save().len();
+            let pairs = overlaps(&mut w);
             println!("{}",json!({"case":case,"units":n,"ticks":ticks,"seed":seed,
                 "mean_ms":avg(samples.iter().sum()),"p95_ms":samples[(95*ticks).div_ceil(100)-1],
                 "max_ms":samples[ticks-1],"late_ms":late,"peak_late_ms":peak,
                 "index_ms":avg(phases[0]),"units_ms":avg(phases[1]),"effects_ms":avg(phases[2]),
                 "vision_zones_ms":avg(phases[3]),"alive":w.units.iter().filter(|u|u.alive).count(),
-                "crossed":crossed(&w),"save_bytes":bytes,"hash":format!("{:016x}",w.hash())}));
+                "overlaps":pairs,"crossed":crossed(&w),"save_bytes":bytes,"hash":format!("{:016x}",w.hash())}));
         }
     }
 }

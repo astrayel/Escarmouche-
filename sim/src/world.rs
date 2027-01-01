@@ -11,6 +11,7 @@ pub const MODE_SIEGE: u8 = 2; // siège
 pub const MODE_CTF: u8 = 3; // capture du drapeau
 pub const MODE_ASSAULT: u8 = 4; // assaut par secteurs
 pub const MODE_WAVES: u8 = 5; // défense par vagues
+pub const MASS: u8 = 253; // prototype local de fusiliers, sans base ni victoire automatique
 pub const DRILL: u8 = 254; // mode exercice : ni armée ni base au départ, ni fin de partie
 pub const DRAFT: u8 = 255; // carte sans partie : navigation non calculée avant `ready`
 pub const CTF_GOAL: u8 = 3;
@@ -309,7 +310,7 @@ impl World {
     fn add_prop(&mut self, k: u8, x: i32, y: i32, rot: u16) { self.props.push(Prop { k, x, y, rot, hp: toughness(k), up: vec![] }); }
     // ---------------------------------------------------------------- création
     fn deploy(&mut self, p: u8, s: &PSetup) {
-        if self.setup.mode == DRILL { return; }
+        if matches!(self.setup.mode, DRILL | MASS) { return; }
         let st = self.map.starts.get(s.start as usize).copied().unwrap_or((self.w * 50, self.h * 50)); let (sx, sy) = (cm(st.0), cm(st.1)); let dir = heading(self.w * M / 2 - sx, self.h * M / 2 - sy);
         if self.setup.mode == MODE_WAVES && s.team != 0 { return; } // vagues : l'ennemi arrive par vagues successives
         let water = self.has_water();
@@ -709,6 +710,13 @@ impl World {
             if d <= tol.max(8 * M) { u.wx = x; u.wy = y; return true; }
             self.fly(u, x, y, false); return false;
         }
+        if self.setup.mode == MASS {
+            let d = dist(u.x,u.y,x,y);
+            if d <= tol { return true; }
+            let (wx,wy) = mass::waypoint(self,u,x,y);
+            self.drive(u,heading(wx-u.x,wy-u.y),d);
+            return false;
+        }
         let d = dist(u.x, u.y, x, y); if d <= tol || u.stuck > 60 && d < 9 * M { return true; } if u.stuck > 220 { u.stuck = 0; return true; }
         let cl = ci(unit(u.kind).class);
         if u.wt <= self.tick || d2(u.x, u.y, u.wx, u.wy) < (M as i64 * 5 / 4).pow(2) { let (tx, ty) = if d > 15 * M && d2(x, y, gx, gy) < (40 * M as i64).pow(2) { (gx, gy) } else { (x, y) }; match self.nav.way(cl, u.x, u.y, tx, ty, self.tick) { Some(p) => { u.wx = p.0; u.wy = p.1; } None => return true } u.wt = self.tick + 8 + (u.id % 5); }
@@ -722,7 +730,13 @@ impl World {
             if d.class.rolls() { let (ax, ay) = polar(u.dir, 2 * M); let up = (self.foot_z(u.x + ax, u.y + ay) - self.foot_z(u.x, u.y)) / 2; /* pente en % */ v = v * (100 - up.clamp(-12, 40) * 5 / 4) / 100; }
             let m = if off > 12000 { 0 } else if off > 5000 { v / 3 } else { v }; let m = m.min(left / 6 + 14); u.spd += (m - u.spd).clamp(-4, 2); v = u.spd;
         } else if off > 14000 { v /= 3; }
-        let (dx, dy) = polar(u.dir, v); self.shift(u, dx, dy); u.moving = v > 3; u.still = 0;
+        let (dx, dy) = polar(u.dir, v);
+        if self.setup.mode == MASS {
+            u.moving = mass::advance(self,u,dx,dy);
+            if u.moving { u.still = 0; }
+            return;
+        }
+        self.shift(u, dx, dy); u.moving = v > 3; u.still = 0;
     }
     fn shift(&mut self, u: &mut Unit, dx: i32, dy: i32) {
         if unit(u.kind).class.air() { u.x = (u.x + dx).clamp(2 * M, (self.w - 2) * M); u.y = (u.y + dy).clamp(2 * M, (self.h - 2) * M); return; }
@@ -785,7 +799,7 @@ impl World {
         }
         if d.class == Class::Track && u.moving { self.crush(&u); }
         if d.turret { let point = matches!(od.k, Ok_::Ground | Ok_::AttackB | Ok_::Smoke) && !u.q.is_empty(); let want = if let Some(q) = self.get(u.tgt).filter(|_| !point || d.w.iter().all(|w| w.splash == 0)) { heading(q.x - u.x, q.y - u.y) } else if point { heading(od.x - u.x, od.y - u.y) } else { u.dir }; u.tdir = turn(u.tdir, want, 650); } else { u.tdir = u.dir; }
-        if u.in_b == 0 { // écartement par domaine (sol / eau / air)
+        if self.setup.mode != MASS && u.in_b == 0 { // écartement par domaine (sol / eau / air)
             let (mut px, mut py) = (0, 0); let ra = cm(d.radius); self.near(u.x, u.y, ra + cm(230), |_, q, dd| { if q.in_b != 0 { return; } let qd = unit(q.kind); if d.class.air() != qd.class.air() || d.class.boat() != qd.class.boat() { return; } let s = ra + cm(qd.radius); if dd >= (s as i64).pow(2) { return; } if d.class.rolls() && !qd.class.rolls() { return; } let l = isqrt(dd) as i32; let push = ((s - l) / 3).min(if qd.class.rolls() && !d.class.rolls() { 160 } else { 70 }); let (dx, dy) = if l < 8 { polar((u.id.wrapping_mul(40503) >> 3) as u16, push) } else { (((u.x - q.x) as i64 * push as i64 / l as i64) as i32, ((u.y - q.y) as i64 * push as i64 / l as i64) as i32) }; px += dx; py += dy; });
             if px != 0 || py != 0 { let s = u.stuck; self.shift(&mut u, px.clamp(-170, 170), py.clamp(-170, 170)); u.stuck = s; }
         }
@@ -1352,7 +1366,7 @@ impl World {
     }
     fn defeat(&mut self, p: u8) { if !self.players[p as usize].alive { return; } self.players[p as usize].alive = false; self.ev.push(Ev::Defeat { p }); for i in 0..self.units.len() { if self.units[i].alive && self.units[i].owner == p { let id = self.units[i].id; self.hits.push((id, 9999, 0, NONE, false)); } } for b in &mut self.buildings { if b.owner == p && b.def != 255 { b.queue.clear(); b.owner = NONE; } } }
     fn check_end(&mut self) {
-        if self.winner != NONE || self.setup.mode == DRILL || self.begun == 0 || self.tick < 40 { return; }
+        if self.winner != NONE || matches!(self.setup.mode, DRILL | MASS) || self.begun == 0 || self.tick < 40 { return; }
         let mode = self.setup.mode;
         for p in 0..self.players.len() as u8 {
             if !self.players[p as usize].alive { continue; }

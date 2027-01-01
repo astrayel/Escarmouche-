@@ -188,6 +188,23 @@ impl Core {
         true
     }
     #[func]
+    fn mass_outline(&self, spec: PackedInt32Array) -> GString {
+        let Some(world) = &self.world else { return js(json!({})) };
+        let w = world.lock().unwrap();
+        let Some(f) = sim::world::mass::formation(&w,spec.as_slice()) else { return js(json!({})) };
+        js(json!({"cols":f.columns,"rows":f.rows,"corners":f.outline,"forward":f.forward,"valid":f.valid}))
+    }
+    #[func]
+    fn mass_place(&mut self, spec: PackedInt32Array) -> bool {
+        if self.tick != 0 || !matches!(&self.play,Some((_,_,0))) { return false; }
+        let Some(world) = &self.world else { return false };
+        let mut w = world.lock().unwrap();
+        if !sim::world::mass::place(&mut w,spec.as_slice()) { return false; }
+        self.cur = snap(&w,self.team);
+        self.prev.clone_from(&self.cur);
+        true
+    }
+    #[func]
     fn mass_counts(&self) -> PackedInt32Array {
         let mut alive = [0i32; 3];
         for u in self.cur.iter().filter(|u| u.id != 0 && u.owner < 2) {

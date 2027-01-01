@@ -15,15 +15,25 @@ Dans le menu principal, ouvrir **Batailles massives · prototype**, choisir l’
 | Rejouer | Recréer les positions et la graine initiales |
 | Échap | Revenir aux réglages |
 
-Le compteur suit les pertes et les survivants de chaque camp. Sur le pont, il donne aussi le nombre de soldats du camp A vivants au-delà de la sortie. Les trois scénarios utilisent une carte de 768 × 384 m sans décor construit, des lignes de 200 fusiliers et un espacement de 1,5 m. Le brouillard est actif dans la simulation. Le spectateur voit les deux camps.
+### Dessiner les formations
 
-- **Choc des lignes** place les premiers rangs à 32 m et laisse agir le ciblage individuel et le moral.
-- **Marche en plaine** donne aux deux armées un déplacement de 80 m hors de portée adverse.
-- **Franchissement du pont** envoie le camp A vers un point de ralliement sur l’autre rive, par un unique passage de 6 m de large. Le camp B reste en réserve.
+Pendant la pause initiale, sélectionner le camp A ou B. Maintenir le bouton gauche et tracer le premier rang sur le terrain. La longueur du segment et l’espacement (0,80 à 3 m) déterminent le nombre de fusiliers de front. Les autres remplissent les rangs derrière eux. La flèche indique leur orientation. **Inverser** change le côté du segment où les rangs se forment.
 
-Le prototype utilise les ordres prédéfinis du scénario et le lecteur de tours local. Le bouton Rejouer relance le scénario dans la version courante. Il ne crée pas de fichier de replay classique. La composition libre, le dessin des formations et les cartes personnalisées restent à développer.
+Relâcher pour placer le camp entier. Le rectangle doit tenir dans sa moitié de terrain et rester en retrait de la rivière. Un tracé rouge conserve le placement précédent. Le clic droit annule le trait en cours, **Ctrl+Z** annule la dernière modification et **Position initiale** rétablit le camp sélectionné. Un nouveau trait remplace la formation de ce camp.
 
-Voir les [mesures, les limites et le protocole de reproduction](mesures-batailles.md).
+Le lancement verrouille les deux formations, même en pause. **Rejouer** reprend les tracés et permet de les modifier avant le nouveau départ.
+
+### Scénarios
+
+Le compteur suit les pertes et les survivants de chaque camp. Sur le pont, il donne aussi le nombre de soldats du camp A vivants au-delà de la sortie. Les trois scénarios utilisent une carte de 768 × 384 m sans décor construit, par défaut des lignes de 200 fusiliers et un espacement de 1,5 m. Le brouillard est actif dans la simulation. Le spectateur voit les deux camps.
+
+- **Choc des lignes** place les premiers rangs à 32 m par défaut et laisse agir le ciblage individuel et le moral. Pour chaque formation dessinée, **Avancer au combat** donne un ordre d’avance de 80 m dans le sens de la flèche.
+- **Marche en plaine** donne aux deux armées un déplacement de 80 m dans le sens de leurs flèches, limité au bord de la carte.
+- **Franchissement du pont** envoie le camp A vers des destinations individuelles sur l’autre rive, par un unique passage de 6 m de large. Le camp B reste en réserve.
+
+Le prototype utilise les ordres prédéfinis du scénario et le lecteur de tours local. Le bouton Rejouer relance le scénario dans la version courante. Il ne crée pas de fichier de replay classique. La composition libre, les formations multiples par camp et les cartes personnalisées restent à développer.
+
+Voir les [mesures des déplacements et des collisions](mesures-deplacements.md) et la [première campagne](mesures-batailles.md).
 
 ## Ce que ferait le joueur
 
