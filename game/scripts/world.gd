@@ -152,7 +152,12 @@ func refresh_ground() -> void:
 	t_g.update(core.ground_image())
 	_lakes()
 func refresh_fog(k := .3) -> void:
-	var f: Image = core.fog_image(k); if f == null: return
+	var f: Image = core.fog_image(k)
+	if f == null:
+		# La carte et la minicarte partagent la dernière texture du brouillard.
+		if t_f.get_width() == 4: return
+		f = Image.create(4, 4, false, Image.FORMAT_R8)
+		f.fill(Color.WHITE)
 	if t_f.get_size() != Vector2(f.get_size()): t_f = ImageTexture.create_from_image(f); gset("g_fog", t_f)
 	else: t_f.update(f)
 ## Limite de déploiement tracée au sol, étendue `edge` pour 64 caps ; rayon nul : effacée.

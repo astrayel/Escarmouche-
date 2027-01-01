@@ -78,8 +78,42 @@ pub struct World {
     pub setup: Setup, pub map: MapData, pub w: i32, pub h: i32, pub height: Vec<i16>, pub tick: u32, pub rng: Rng, pub units: Vec<Unit>, pub free: Vec<u32>, pub buildings: Vec<Building>, pub trees: Vec<Tree>, pub props: Vec<Prop>, pub bridges: Vec<Bridge>, pub shells: Vec<Shell>, pub mines: Vec<Mine>, pub charges: Vec<Charge>, pub strikes: Vec<Strike>, pub falls: Vec<Fall>, pub smokes: Vec<Smoke>, pub zones: Vec<Zone>, pub players: Vec<Player>,
     pub cover: Vec<u8>, pub vis: Vec<Vec<u8>>, pub winner: u8, pub next_squad: u32, pub hold: (u8, u32), /* tic du début des combats, 0 pendant le déploiement */ pub begun: u32, /* fin forcée du déploiement */ pub limit: u32,
     #[serde(default)] pub ctf_flags: Vec<CtfFlag>, #[serde(default)] pub ctf_score: [u8; 8], #[serde(default)] pub assault_stage: u8, #[serde(default)] pub assault_order: Vec<u8>, #[serde(default)] pub assault_tickets: i32, #[serde(default)] pub mode_end: u32, #[serde(default)] pub wave: u8, #[serde(default)] pub wave_at: u32, #[serde(default)] pub wave_left: u32,
+    #[serde(skip)] auto_bridger: bool,
     #[serde(skip)] pub nav: Nav, #[serde(skip)] raw: [Vec<u8>; 5], #[serde(skip)] pub bcell: Vec<u16>, #[serde(skip)] towers: Vec<u16>, #[serde(skip)] tcell: Vec<u32>, #[serde(skip)] pcell: Vec<u32>, #[serde(skip)] deck: Vec<u16>, #[serde(skip)] pub ev: Vec<Ev>, /* par maille de 4 m : sol, sommet opaque, bâtiment, arbres */ #[serde(skip)] block: Vec<(i16, i16, u16, u8)>, #[serde(skip)] gs: Vec<u32>, #[serde(skip)] gi: Vec<u32>, #[serde(skip)] gt: Vec<u8>, #[serde(skip)] hits: Vec<(u32, i32, i32, u8, bool)>, pub ai_cmds: Vec<(u8, Cmd)>,
 }
+const BRIDGE_MAX: i32 = 20; // portée en mètres du char poseur de pont
+
+// Écarter les bassins de l’éditeur. Pour les autres cases d’eau, la carte
+// ne précise pas s’il s’agit d’un cours d’eau.
+// Chercher deux berges à portée sur un tronçon continu plus long que la
+// portée du pont. Un petit bassin ou un grand lac ne suffit pas.
+fn bridgeable_river(map: &MapData) -> bool {
+    if !map.ground.iter().any(|&v| matches!(v, g::DEEP | g::FORD)) { return false; }
+    let (w, h) = (map.w as usize, map.h as usize);
+    for (width, height, dx, dy) in [(w, h, 1, w), (h, w, w, 1)] {
+        let mut lengths = vec![0; width];
+        for y in 0..height {
+            let wet = |x: usize| matches!(map.ground[y * dy + x * dx], g::DEEP | g::FORD);
+            let mut x = 0;
+            while x < width {
+                if !wet(x) { lengths[x] = 0; x += 1; continue; }
+                let start = x;
+                while x < width && wet(x) { x += 1; }
+                let run = &mut lengths[start..x];
+                if start == 0 || x == width || run.len() > BRIDGE_MAX as usize
+                    || (!map.lakes.is_empty() && (start..x).any(|i| map.lakes.contains_key(&((y * dy + i * dx) as u32)))) {
+                    run.fill(0);
+                    continue;
+                }
+                let length = 1 + *run.iter().max().unwrap();
+                if length > BRIDGE_MAX { return true; }
+                run.fill(length);
+            }
+        }
+    }
+    false
+}
+
 const G: i32 = 4 * M; // maille du voisinage et de la vision
 const B: i32 = 4; // maille grossière : B mailles de voisinage
 const WOOD: i32 = 7; // arbres traversés avant de masquer la vue
@@ -103,8 +137,13 @@ impl World {
     pub fn has_econ(&self) -> bool { matches!(self.setup.mode, MODE_RES | MODE_WAVES) }
     pub fn fixed_army(&self) -> bool { matches!(self.setup.mode, MODE_FIXED | MODE_SIEGE | MODE_CTF | MODE_ASSAULT) }
     pub fn new(setup: Setup, map: MapData) -> Self {
+        Self::with_deployment(setup, map, false)
+    }
+    /// Les anciens replays doivent retrouver les mêmes unités et identifiants.
+    pub fn with_deployment(setup: Setup, map: MapData, legacy: bool) -> Self {
+        let auto_bridger = legacy || (!setup.players.is_empty() && bridgeable_river(&map));
         let (w, h) = (map.w, map.h); let n = (w * h) as usize;
-        let mut s = Self { w, h, height: map.height.clone(), tick: 0, rng: Rng(setup.seed ^ 0x5DEECE66D), units: vec![], free: vec![], buildings: vec![], trees: vec![], props: vec![], bridges: vec![], shells: vec![], mines: vec![], charges: vec![], strikes: vec![], falls: vec![], smokes: vec![], zones: vec![], players: vec![], cover: vec![0; n], vis: vec![vec![0; ((w / 4 + 1) * (h / 4 + 1)) as usize]; 8], winner: NONE, next_squad: 1, hold: (NONE, 0), begun: 0, limit: 0, ctf_flags: vec![], ctf_score: [0; 8], assault_stage: 0, assault_order: vec![], assault_tickets: 0, mode_end: 0, wave: 0, wave_at: 0, wave_left: 0, nav: Nav::default(), raw: Default::default(), bcell: vec![], towers: vec![], tcell: vec![], pcell: vec![], deck: vec![], ev: vec![], block: vec![], gs: vec![], gi: vec![], gt: vec![], hits: vec![], ai_cmds: vec![], setup, map };
+        let mut s = Self { auto_bridger, w, h, height: map.height.clone(), tick: 0, rng: Rng(setup.seed ^ 0x5DEECE66D), units: vec![], free: vec![], buildings: vec![], trees: vec![], props: vec![], bridges: vec![], shells: vec![], mines: vec![], charges: vec![], strikes: vec![], falls: vec![], smokes: vec![], zones: vec![], players: vec![], cover: vec![0; n], vis: vec![vec![0; ((w / 4 + 1) * (h / 4 + 1)) as usize]; 8], winner: NONE, next_squad: 1, hold: (NONE, 0), begun: 0, limit: 0, ctf_flags: vec![], ctf_score: [0; 8], assault_stage: 0, assault_order: vec![], assault_tickets: 0, mode_end: 0, wave: 0, wave_at: 0, wave_left: 0, nav: Nav::default(), raw: Default::default(), bcell: vec![], towers: vec![], tcell: vec![], pcell: vec![], deck: vec![], ev: vec![], block: vec![], gs: vec![], gi: vec![], gt: vec![], hits: vec![], ai_cmds: vec![], setup, map };
         let mut piles = std::collections::BTreeMap::new();
         for ob in s.map.objs.clone() { let (x, y) = (cm(ob.x), cm(ob.y)); match ob.k {
             k if o::is_tree(k) => s.trees.push(Tree { x, y, k: o::tree(k).unwrap(), hp: 60, fall: 0, down: 0 }), o::LOGS..=o::FUEL | o::WHEEL..=33 | o::QUAY..=o::LIGHTHOUSE => match piles.get(&(ob.x, ob.y)).filter(|_| ob.v == 1 && o::tall(ob.k) > 0) { Some(&i) => { let p: &mut Prop = &mut s.props[i]; if p.up.len() + 1 < o::ROWS { p.up.push((ob.k, toughness(ob.k))); } } None => { if o::tall(ob.k) > 0 { piles.insert((ob.x, ob.y), s.props.len()); } s.add_prop(ob.k, x, y, ob.rot); } },
@@ -181,7 +220,11 @@ impl World {
     pub fn bare(m: MapData) -> Self { Self::new(Setup { mode: DRAFT, players: vec![], size: 20, fog: false, res: [0, 0], seed: 1, minutes: 0, deploy: false, share: 0 }, m) }
     /// Calcule la navigation d'une carte ouverte par `draft`.
     pub fn ready(&mut self) { if self.setup.mode == DRAFT { self.setup.mode = 0; self.renav(0, 0, self.w - 1, self.h - 1); } }
-    pub fn load(mut self) -> Self { self.rebuild(); self }
+    pub fn load(mut self) -> Self {
+        self.auto_bridger = self.begun == 0 && bridgeable_river(&self.map);
+        self.rebuild();
+        self
+    }
     pub fn cell(&self, x: i32, y: i32) -> Option<usize> { let (cx, cy) = (x.div_euclid(M), y.div_euclid(M)); (cx >= 0 && cy >= 0 && cx < self.w && cy < self.h).then(|| (cy * self.w + cx) as usize) }
     /// Altitude du sol en cm (bilinéaire).
     pub fn z(&self, x: i32, y: i32) -> i32 {
@@ -280,7 +323,7 @@ impl World {
         if self.fixed_army() {
             let eff = if self.setup.mode == MODE_SIEGE { if s.team == 0 { self.setup.size as i32 * 85 / 100 } else { self.setup.size as i32 * 135 / 100 } } else { self.setup.size as i32 };
             for (k, share) in ARMIES[s.army as usize % ARMIES.len()].iter().enumerate() {
-                if unit(k as u8).class.boat() && !water { continue; }
+                if (k == k::BRIDGER as usize && !self.auto_bridger) || (unit(k as u8).class.boat() && !water) { continue; }
                 let q = unit(k as u8).squad; let n = (share * eff / 100 + q / 2) / q;
                 for _ in 0..n.max((*share > 0 && eff >= 60) as i32) { squads.push(k as u8); }
             }
@@ -313,7 +356,7 @@ impl World {
     /// Dépense le reste en suivant les proportions d'un modèle, recrues présentes comprises.
     fn muster(&mut self, p: u8, army: u8) {
         let mut n = vec![0; rules().units.len()]; for u in &self.units { if u.alive && u.owner == p { n[u.kind as usize] += 1; } }
-        while let Some(k) = ARMIES[army as usize % ARMIES.len()].iter().enumerate().filter(|(k, s)| **s > 0 && self.affords(p, *k as u8)).min_by_key(|(k, s)| ((n[*k] + unit(*k as u8).squad) * 1000 / **s, *k)).map(|q| q.0) { n[k] += unit(k as u8).squad; self.recruit(p, k as u8); }
+        while let Some(k) = ARMIES[army as usize % ARMIES.len()].iter().enumerate().filter(|(k, s)| **s > 0 && (*k != k::BRIDGER as usize || self.auto_bridger) && self.affords(p, *k as u8)).min_by_key(|(k, s)| ((n[*k] + unit(*k as u8).squad) * 1000 / **s, *k)).map(|q| q.0) { n[k] += unit(k as u8).squad; self.recruit(p, k as u8); }
     }
     /// Renvoie et rembourse les escouades des unités données, sauf celles qui ont déjà posé des mines ou des charges.
     fn dismiss(&mut self, p: u8, ids: &[u32]) {
@@ -873,7 +916,7 @@ impl World {
         // Cherche l'eau devant le point visé et pose une travée temporaire dans l'axe dominant.
         let near = self.nav.snap(ci(Class::Track), od.x, od.y); if dist(u.x, u.y, near.0, near.1) > 6 * M { return self.go(u, near.0, near.1, near.0, near.1, M) && dist(u.x, u.y, near.0, near.1) > 9 * M; }
         let mut best: Option<(i32, i32, i32, u8, i32)> = None; let wet = |s: &Self, x: i32, y: i32| s.cell(x, y).is_none_or(|c| matches!(s.map.ground[c], g::DEEP | g::FORD) && s.deck_at(x, y).is_none());
-        for r in 0..2u8 { let st = |k: i32| if r == 0 { (od.x + k * M, od.y) } else { (od.x, od.y + k * M) }; let mut c = None; for k in 0..9 { for s in [k, -k] { let p = st(s); if wet(self, p.0, p.1) { c = Some(s); break; } } if c.is_some() { break; } } let Some(c) = c else { continue }; let (mut a, mut b) = (c, c); while a > c - 26 && { let p = st(a - 1); wet(self, p.0, p.1) } { a -= 1; } while b < c + 26 && { let p = st(b + 1); wet(self, p.0, p.1) } { b += 1; } let len = b - a + 1; if len <= 20 && best.is_none_or(|q| len < q.4) { let m = st((a + b) / 2); best = Some((m.0, m.1, len, r, len)); } }
+        for r in 0..2u8 { let st = |k: i32| if r == 0 { (od.x + k * M, od.y) } else { (od.x, od.y + k * M) }; let mut c = None; for k in 0..9 { for s in [k, -k] { let p = st(s); if wet(self, p.0, p.1) { c = Some(s); break; } } if c.is_some() { break; } } let Some(c) = c else { continue }; let (mut a, mut b) = (c, c); while a > c - 26 && { let p = st(a - 1); wet(self, p.0, p.1) } { a -= 1; } while b < c + 26 && { let p = st(b + 1); wet(self, p.0, p.1) } { b += 1; } let len = b - a + 1; if len <= BRIDGE_MAX && best.is_none_or(|q| len < q.4) { let m = st((a + b) / 2); best = Some((m.0, m.1, len, r, len)); } }
         let Some((x, y, len, r, _)) = best else { self.ev.push(Ev::Msg { p: u.owner, k: 2 }); return true }; u.work += 1; if u.work < 120 { return false; }
         let n = ((len + 6) / 4).max(1); let l = n * 2 * M; let (dx, dy) = if r == 0 { (l, 0) } else { (0, l) }; let z = ((self.z(x - dx, y - dy) + self.z(x + dx, y + dy)) / 2).max(self.map.water_at(x, y) + 70); self.bridges.push(Bridge { x: x / M * M, y: y / M * M, rot: r, z, spans: vec![420; n as usize], temp: true }); let i = self.bridges.len() - 1; self.mark_bridge(i); self.renav_at(x, y, l + 3 * M); u.mines = 99; self.ev.push(Ev::Obj { k: 2 }); true
     }
@@ -1266,20 +1309,17 @@ impl World {
         for p in 0..self.players.len() as u8 {
             if !self.players[p as usize].alive { continue; }
             if mode == MODE_WAVES && self.players[p as usize].team != 0 { continue; } // l'IA des vagues ne peut perdre que vague 10 achevée
-            let has_units = self.units.iter().any(|u| u.alive && u.owner == p && !unit(u.kind).w.is_empty());
+            // Les survivants comptent aussi en transport, en garnison ou sans arme.
+            let has_units = self.units.iter().any(|u| u.alive && u.owner == p);
             let has_prod = self.buildings.iter().any(|b| b.owner == p && !b.down && rules().buildings.get(b.def as usize).is_some_and(|d| d.pop > 0));
             let has_hq = self.buildings.iter().any(|b| b.owner == p && !b.down && b.def == 0);
             let ok = match mode {
                 MODE_FIXED | MODE_CTF => has_units,
                 MODE_SIEGE => if self.players[p as usize].team == 0 { has_hq } else { has_units },
                 MODE_ASSAULT => if self.players[p as usize].team == 0 { has_units } else { has_units || self.assault_tickets > 0 },
-                MODE_WAVES => has_prod || has_units,
-                _ => has_prod,
+                _ => has_prod || has_units,
             };
-            let me = &self.players[p as usize]; let foe: i32 = self.players.iter().filter(|q| q.alive && q.team != me.team).map(|q| q.pop).sum(); let mates: i32 = self.players.iter().filter(|q| q.alive && q.team == me.team).map(|q| q.pop).sum();
-            /* déroute : moins de 8 % de l'armée face à un ennemi moitié plus nombreux, ou moins de 4 % sans supériorité */
-            let left = me.pop * 100 / (me.made as i32).max(1);
-            if !ok || mode == MODE_FIXED && me.made > 20 && (left < 8 && foe * 2 > mates * 3 || left < 4 && foe >= mates) { self.defeat(p); }
+            if !ok { self.defeat(p); }
         }
         let mut t: Vec<u8> = self.players.iter().filter(|p| p.alive).map(|p| p.team).collect(); t.sort_unstable(); t.dedup(); let teams = { let mut a: Vec<u8> = self.players.iter().map(|p| p.team).collect(); a.sort_unstable(); a.dedup(); a.len() };
         if t.len() == 1 && teams > 1 { self.winner = t[0]; return; } if t.is_empty() { self.winner = 254; return; }

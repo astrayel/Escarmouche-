@@ -635,6 +635,27 @@ static func bones(t: String) -> ImageTexture:
 		tables[t] = ImageTexture.create_from_image(Image.create_from_data(int(info[t].bones) * 3, int(info[t].frames), false, Image.FORMAT_RGBAF, FileAccess.get_file_as_bytes(DIR + t + ".bones")))
 	return tables[t]
 
+## Les plages et références doivent toutes tomber dans la texture du modèle.
+static func valid_table(desc: Variant, rname: String) -> bool:
+	if desc is not Dictionary or desc.get("table") != rname or desc.get("rig") != rig_stamp(rname): return false
+	var nb: int = info[rname].bones; var nf: Variant = desc.get("frames")
+	if desc.get("bones") != nb or (nf is not int and nf is not float) or nf != floorf(nf) or nf < 1 or nf > 16384: return false
+	var clips: Variant = desc.get("clips"); var sets: Variant = desc.get("sets"); var weights: Variant = desc.get("poids", {})
+	if clips is not Dictionary or clips.is_empty() or sets is not Dictionary or weights is not Dictionary: return false
+	for c in clips.values():
+		if c is not Array or c.size() != 4: return false
+		for v in c:
+			if (v is not float and v is not int) or not is_finite(v): return false
+		if c[0] != floorf(c[0]) or c[1] != floorf(c[1]) or c[2] != floorf(c[2]) or c[0] < 0 or c[1] < 1 or c[0] + c[1] > nf or c[2] < 0 or c[2] > c[1] or c[3] <= 0 or c[3] > 1e6: return false
+	for l in sets.values():
+		if l is not Array or l.is_empty() or l.size() > 255: return false
+		for name in l:
+			if name is not String or name not in clips: return false
+	for name in weights:
+		var w: Variant = weights[name]
+		if name not in clips or (w is not float and w is not int) or not is_finite(w) or w <= 0 or w > 1e30: return false
+	return true
+
 ## Description d'une table propre (`<mname>.propre.json`) si présente et à l'empreinte `rig` valide.
 static func propre_info(mname: String, rname: String) -> Dictionary:
 	if mname in propre_meta: return propre_meta[mname]
@@ -643,8 +664,8 @@ static func propre_info(mname: String, rname: String) -> Dictionary:
 	if not FileAccess.file_exists(jp):
 		push_warning("%s : table propre sans .json (à réintégrer), repli sur %s" % [mname, rname])
 		propre_meta[mname] = {}; return {}
-	bones(rname); var inf: Dictionary = info[rname]; var raw := FileAccess.get_file_as_string(jp); var d: Variant = JSON.parse_string(raw)
-	if d is Dictionary and str(d.get("table", "")) == rname and str(d.get("rig", "")) == rig_stamp(rname) and int(d.get("bones", 0)) == int(inf.bones) and int(d.get("frames", 0)) > 0 and int(d.get("frames", 0)) <= 16384:
+	bones(rname); var raw := FileAccess.get_file_as_string(jp); var d: Variant = JSON.parse_string(raw)
+	if valid_table(d, rname):
 		var blen := FileAccess.get_file_as_bytes(bp).size()
 		if blen == int(d.bones) * int(d.frames) * 48:
 			propre_meta[mname] = {"raw": raw, "info": d}; return propre_meta[mname]

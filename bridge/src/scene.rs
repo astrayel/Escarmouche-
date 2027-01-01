@@ -83,7 +83,7 @@ impl ClipSet {
 #[derive(Clone)]
 pub struct SignText { pub m: [f32; 12], pub text: String, pub col: [f32; 3] }
 #[derive(Default)]
-pub struct Scene { pub batches: Vec<Batch>, pub names: HashMap<String, u16>, /* nombre de variantes d'un modèle : nom, nom-1, nom-2… */ alts: HashMap<String, u32>, pub tabs: HashMap<String, Table>, tab_clips: HashMap<String, Arc<ClipSet>>, own_clips: HashMap<String, Arc<ClipSet>>, batch_clips: Vec<Arc<ClipSet>>, default_clips: Arc<ClipSet>, /* TREES, PROPS, BUILDS, SPANS, RAILS */ pub fixed: [Vec<Vec<Inst>>; 5], /* écriteaux libres par bâtiment */ pub sign_texts: Vec<Vec<SignText>>, /* porteurs de drapeaux CTF : (couleur, id unité) */ pub ctf_carriers: Vec<(u8, u32)>, /* mailles de CELL m */ grid: Vec<Vec<(u8, u32)>>, gw: usize, nk: u32, frame: u32, beasts: Vec<Beast>, rng: Option<Rng>, pub extra: Vec<Inst>, falling: Vec<(usize, f32)>, bodies: Vec<Body>, /* solides en chute admis à la fois */ pub debris: usize, pub thuds: Vec<Thud>, /* souffles et tirs (cible, cap, arme) du tic */ pub blasts: Vec<Blast>, pub shots: Vec<(f32, f32, f32, Wk)>, pending_hits: HashMap<u32, (Set, u32)>, pending_casts: HashMap<u32, u32>, pub trails: Vec<f32>, corpses: Vec<Corpse>, an: Vec<An>, pub drawn: usize, pub time: f32 }
+pub struct Scene { pub hidden_bases: std::collections::HashSet<u32>, pub batches: Vec<Batch>, pub names: HashMap<String, u16>, /* nombre de variantes d'un modèle : nom, nom-1, nom-2… */ alts: HashMap<String, u32>, pub tabs: HashMap<String, Table>, tab_clips: HashMap<String, Arc<ClipSet>>, own_clips: HashMap<String, Arc<ClipSet>>, batch_clips: Vec<Arc<ClipSet>>, default_clips: Arc<ClipSet>, /* TREES, PROPS, BUILDS, SPANS, RAILS */ pub fixed: [Vec<Vec<Inst>>; 5], /* écriteaux libres par bâtiment */ pub sign_texts: Vec<Vec<SignText>>, /* porteurs de drapeaux CTF : (couleur, id unité) */ pub ctf_carriers: Vec<(u8, u32)>, /* mailles de CELL m */ grid: Vec<Vec<(u8, u32)>>, gw: usize, nk: u32, frame: u32, beasts: Vec<Beast>, rng: Option<Rng>, pub extra: Vec<Inst>, falling: Vec<(usize, f32)>, bodies: Vec<Body>, /* solides en chute admis à la fois */ pub debris: usize, pub thuds: Vec<Thud>, /* souffles et tirs (cible, cap, arme) du tic */ pub blasts: Vec<Blast>, pub shots: Vec<(f32, f32, f32, Wk)>, pending_hits: HashMap<u32, (Set, u32)>, pending_casts: HashMap<u32, u32>, pub trails: Vec<f32>, corpses: Vec<Corpse>, an: Vec<An>, pub drawn: usize, pub time: f32 }
 /// Jeux de variantes, dans l'ordre de `SETS` (35 anciens puis 29 nouveaux).
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 #[repr(u8)]
@@ -317,7 +317,7 @@ const SHOP: [[f32; 3]; 8] = [[0.13, 0.25, 0.18], [0.36, 0.09, 0.08], [0.12, 0.18
 fn turret(kind: u8) -> Option<f32> { match kind { k::TANK => Some(1.52), k::LTANK => Some(1.27), k::HTANK => Some(1.95), k::ACAR => Some(1.7), k::GUNBOAT => Some(1.35), k::MONITOR => Some(1.75), _ => None } }
 const LIE: f32 = std::f32::consts::FRAC_PI_2;
 impl Scene {
-    pub fn reset(&mut self) { self.fixed.iter_mut().for_each(|f| f.clear()); self.sign_texts.clear(); self.ctf_carriers.clear(); self.grid.clear(); self.beasts.clear(); self.extra.clear(); self.falling.clear(); self.bodies.clear(); self.thuds.clear(); self.corpses.clear(); self.an.clear(); self.pending_hits.clear(); self.pending_casts.clear(); }
+    pub fn reset(&mut self) { self.hidden_bases.clear(); self.fixed.iter_mut().for_each(|f| f.clear()); self.sign_texts.clear(); self.ctf_carriers.clear(); self.grid.clear(); self.beasts.clear(); self.extra.clear(); self.falling.clear(); self.bodies.clear(); self.thuds.clear(); self.corpses.clear(); self.an.clear(); self.pending_hits.clear(); self.pending_casts.clear(); }
     /// Détecte les coups reçus (sans mort) et les lancements de pouvoirs sur un tic consommé.
     pub fn note_tick(&mut self, prev: &[Us], cur: &[Us], ev: &[Ev], tick: u32) {
         let near_hit = |tx: f32, ty: f32, p: &Us, c: &Us| (tx - c.x).hypot(ty - c.z) < 0.6 || (tx - p.x).hypot(ty - p.z) < 0.6;
@@ -391,7 +391,8 @@ impl Scene {
     fn key(&mut self) -> u32 { self.nk += 1; self.nk }
     /// Remplace un objet fixe ; le premier passage le range dans sa maille.
     pub fn set(&mut self, k: usize, i: usize, x: f32, z: f32, mut v: Vec<Inst>) { for q in &mut v { q.key = self.key(); } if self.fixed[k].len() <= i { self.fixed[k].resize(i + 1, vec![]); let c = (z / CELL).max(0.0) as usize * self.gw + ((x / CELL).max(0.0) as usize).min(self.gw - 1); if let Some(c) = self.grid.get_mut(c) { c.push((k as u8, i as u32)); } } self.fixed[k][i] = v; }
-    pub fn build_all(&mut self, w: &World) { self.reset(); self.gw = (w.w as f32 / CELL) as usize + 1; self.grid = vec![vec![]; self.gw * ((w.h as f32 / CELL) as usize + 1)]; for i in 0..w.trees.len() { self.tree(w, i, 9.0); } for i in 0..w.props.len() { self.prop(w, i); } for i in 0..w.buildings.len() { self.building(w, i); } for i in 0..w.bridges.len() { self.bridge(w, i); } for (i, q) in w.map.objs.iter().filter(|q| q.k == o::RAIL).enumerate() { self.rail(w, i, q); } self.extras(w); self.stock(w); }
+    pub fn build_all(&mut self, w: &World) { self.build_for(w, NONE); }
+    pub fn build_for(&mut self, w: &World, team: u8) { self.reset(); self.gw = (w.w as f32 / CELL) as usize + 1; self.grid = vec![vec![]; self.gw * ((w.h as f32 / CELL) as usize + 1)]; for i in 0..w.trees.len() { self.tree(w, i, 9.0); } for i in 0..w.props.len() { self.prop(w, i); } for i in 0..w.buildings.len() { self.building(w, i, team); } for i in 0..w.bridges.len() { self.bridge(w, i); } for (i, q) in w.map.objs.iter().filter(|q| q.k == o::RAIL).enumerate() { self.rail(w, i, q); } self.extras(w); self.stock(w); }
     pub fn tree(&mut self, w: &World, i: usize, t: f32) {
         let q = &w.trees[i]; let (x, z) = (q.x as f32 * F, q.y as f32 * F); let y = w.z(q.x, q.y) as f32 / 100.0; let h = hash(i as u32); let s = 0.82 + 0.4 * h; let base = xf([x, y, z], h * 6.28, [s; 3]); let mut v = vec![];
         let m = if q.hp > 0 { base } else { let k = (t / 1.5).min(1.0); let a = (k * k * 1.2).min(1.0) * 1.42 + if k >= 1.0 { 0.0 } else { (k * 9.0).sin() * 0.02 }; let mut r = tilt(q.fall as f32 * ANG, a); r[3] = x; r[7] = y + 0.12 * k; r[11] = z; mul(r, xf([0.0; 3], h * 6.28, [s; 3])) };
@@ -455,7 +456,14 @@ impl Scene {
             if e.st < 2 { v.extend(self.inst(q.name, mul(turn, xf(q.p, (q.deg as f32).to_radians(), [q.s[0], q.s[1], 1.0])), [1.0, 1.0, 1.0, e.st as f32 * 0.35]).map(|i| Inst { src: n as u32 + 1, ..i })); continue; }
             let (id, wide) = (n as u32 * 7 + b.id, if q.name.starts_with("bas_tour") { 1.6 } else { 1.0 }); for k in 0..if wide > 1.0 { 4 } else { 2 } { let [r, t] = [0, 1].map(|j| hash(id * 5 + k * 2 + j)); v.extend(self.vary("ruin_stone", id + k, mul(root, xf([e.lx as f32 / 100.0 + (r - 0.5) * 6.0 * wide, -0.1, e.lz as f32 / 100.0 + (t - 0.5) * 6.0 * wide], r * 6.28, [1.3 * wide, (1.2 + t) * wide, 1.3 * wide])), [1.0, 1.0, 1.0, 0.15])); } } v
     }
-    pub fn building(&mut self, w: &World, i: usize) {
+    pub fn building(&mut self, w: &World, i: usize, team: u8) {
+        let base = &w.buildings[i];
+        if base.def != 255 && crate::hidden_deployment(w, team, base.owner) {
+            // Réserver son emplacement dans la grille pour le début du combat.
+            self.hidden_bases.insert(base.id);
+            self.set(BUILDS, i, base.x as f32 * F, base.y as f32 * F, vec![]);
+            return;
+        }
         let b = &w.buildings[i]; let yaw = b.rot as f32 * ANG; let (bx, bz) = (b.x as f32 * F, b.y as f32 * F); let by = w.bz(b) as f32 / 100.0; let root = xf([bx, by, bz], yaw, [1.0; 3]); let mut v = vec![]; let fh = b.fh() as f32 / 100.0;
         if let Some(p) = b.free.as_ref().filter(|p| p.monument()) { v = self.monument(b, p, root); self.shed(b, i, &v); self.set(BUILDS, i, bx, bz, v); return; } let church = Church::of(b); let real = b.free.is_some(); let fit = b.free.as_ref().map(|p| Self::fit(b, p, &root)).or_else(|| (b.shape == 1).then(|| Church::chevet(b, &root))); let ang = |e: &Elem| if real { b.dirs[e.side as usize] as f32 * ANG } else { e.side as f32 * std::f32::consts::FRAC_PI_2 };
         let flue = Self::flue(b); let mat = match b.roof { 1 => "slate", 2 => "iron", 3 => "flat", 4 => "shed", 5 => "mans", _ => "tile" }; let hv = hash(b.id * 31); let coated = |code: u8| { let c = hue(code).map(|v| v * (0.92 + 0.16 * hv)); [c[0], c[1], c[2], (b.soot as f32 / 90.0).min(1.0) * 0.45] }; let col = coated(b.skin); let tone = |i: usize| coated(b.coat(i)); let own = if b.owner != 255 && b.def != 255 { let c = rgb(w.setup.players[b.owner as usize].color); [c[0], c[1], c[2], 0.0] } else { [1.0, 1.0, 1.0, 0.0] };
@@ -821,6 +829,14 @@ fn clips_par_modele() {
     assert!(Arc::ptr_eq(&foot_cs, &foot_cs2));
     let horse_cs = s.clip_set_for("cav_rifle_b");
     assert!(!Arc::ptr_eq(&foot_cs, &horse_cs));
+    for model in ["rifle", "sabre", "smg", "lmg", "sniper", "grenadier", "sapper", "flamer", "officer", "medic", "crew", "cav_sabre", "cav_rifle"] {
+        let expected = if model.starts_with("cav_") { &horse_cs } else { &foot_cs };
+        for camp in ["b", "r"] {
+            let name = format!("{model}_{camp}");
+            s.add_batch(name.clone(), std::iter::empty(), 1.0);
+            assert!(Arc::ptr_eq(&s.batch_clips[s.names[&name] as usize], expected), "{name}");
+        }
+    }
     for (i, &n) in SETS[..OLD_SETS].iter().enumerate() {
         let set = Set::from_u8(i as u8).unwrap();
         if let Some(names) = t["foot"].sets.get(n) {
@@ -845,7 +861,10 @@ fn clips_par_modele() {
         "poids": { "run.a": 5.0, "run.b": 1.0 }
     }"#;
     s.set_model_table("rifle_b", propre).unwrap();
+    s.reset();
     let rb = s.clip_set_for("rifle_b");
+    assert!(Arc::ptr_eq(&s.batch_clips[s.names["rifle_b"] as usize], &rb));
+    assert!(Arc::ptr_eq(&s.batch_clips[s.names["rifle_r"] as usize], &foot_cs));
     let rr = s.clip_set_for("rifle_r");
     assert_eq!(rb.get(Set::Run).len(), 7);
     assert_eq!(rb.get(Set::Run)[4].0, Clip(72.0, 30.0, 30.0, 1.7));
@@ -853,6 +872,7 @@ fn clips_par_modele() {
     // `pick` tient compte des poids (poids 5 pour run.a sur total 11 -> h=0.4 reste sur 0).
     assert_eq!(pick(rb.get(Set::Run), 0.4), 0);
     assert_eq!(pick(rb.get(Set::Run), 0.99), 6);
+    assert_eq!(pick(rb.get(Set::Run), 1.0), 6);
 }
 #[test]
 fn etats_29_cascade() {

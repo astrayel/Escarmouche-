@@ -9,6 +9,7 @@ fn arena() -> World { let mut s = setup(2, 0, 0, 0, 5); s.fog = false; World::ne
 }
 #[test] fn cartes_valides() {
     for p in official() { let m = generate(&p); assert!(MapData::from_bytes(&m.to_bytes()).is_some()); let mut w = World::new(setup(p.players, 0, 100, 0, 1), m.clone());
+        assert_eq!(w.units.iter().any(|u| u.kind == k::BRIDGER), p.rivers > 0, "poseurs de pont sur {}", p.name);
         for cl in 0..4 { for i in 1..p.players { let (a, b) = (m.starts[0], m.starts[i]); let a = w.nav.snap(cl, cm(a.0), cm(a.1)); let b = w.nav.snap(cl, cm(b.0), cm(b.1)); assert!(w.nav.reachable(cl, a.0, a.1, b.0, b.1, 1), "{} classe {cl} joueur {i}", p.name); } }
         assert!(m.objs.iter().filter(|o| o::built(o.k)).count() >= 5, "{}", p.name); assert!(m.zones.len() >= 5); }
 }
@@ -259,3 +260,61 @@ fn walled(rows: u8) -> World { let mut m = flat(); for i in 0..63 { sim::edit::P
     assert_eq!(sim::magic::SECRET_CODE, "ARCANA1914");
 }
 
+
+#[test]
+fn survie_jusqu_a_la_derniere_unite() {
+    for (mode, kind) in [(MODE_FIXED, k::RIFLE), (MODE_FIXED, k::TRUCK), (MODE_RES, k::TRUCK), (MODE_CTF, k::TRUCK), (MODE_SIEGE, k::RIFLE)] {
+        let mut w = arena();
+        w.setup.mode = mode;
+        w.squad(kind, 0, 20 * M, 64 * M, 0);
+        w.squad(k::RIFLE, 1, 108 * M, 64 * M, 0);
+        w.players[0].made = 1000;
+        for _ in 0..60 { w.step(&[]); }
+        if mode == MODE_SIEGE {
+            assert_eq!(w.winner, 1, "QG absent");
+            continue;
+        }
+        assert!(w.players[0].alive, "survivants de type {kind}, mode {mode}");
+        assert_eq!(w.winner, NONE);
+        for u in &mut w.units { if u.owner == 0 { u.alive = false; } }
+        for _ in 0..20 { w.step(&[]); }
+        assert!(!w.players[0].alive);
+        assert_eq!(w.winner, 1);
+    }
+}
+
+#[test]
+fn poseurs_de_pont_selon_le_terrain() {
+    let count = |w: &World, p| w.units.iter().filter(|u| u.alive && u.owner == p && u.kind == k::BRIDGER).count();
+    let mut setup = setup(2, MODE_FIXED, 200, 0, 5);
+    for army in 0..RECRUIT {
+        setup.players[0].army = army;
+        assert_eq!(count(&World::new(setup.clone(), flat()), 0), 0);
+    }
+    assert!(count(&World::with_deployment(setup.clone(), flat(), true), 0) > 0);
+    for (width, length, expected) in [(8, 8, false), (30, 128, false), (8, 128, true), (20, 128, true)] {
+        let mut m = flat();
+        for y in 0..length { for x in 50..50 + width { m.ground[y * 128 + x] = g::DEEP; } }
+        let w = World::new(setup.clone(), m);
+        assert_eq!(count(&w, 0) > 0, expected, "{width} × {length}");
+    }
+    let mut basin = flat();
+    basin.height.fill(500);
+    for y in 40..86 { for x in 60..70 { basin.height[y * 129 + x] = 200; } }
+    assert!(basin.fill_basin(64, 64));
+    assert_eq!(count(&World::new(setup.clone(), basin), 0), 0);
+    for p in &mut setup.players { p.army = RECRUIT; }
+    setup.players[1].ai = 5;
+    let mut w = World::new(setup.clone(), flat());
+    assert_eq!(count(&w, 1), 0);
+    w.apply(0, Cmd::Muster { army: 0 });
+    assert_eq!(count(&w, 0), 0);
+    let mut manual = World::new(setup.clone(), flat());
+    manual.apply(0, Cmd::Recruit { kind: k::BRIDGER, n: 1 });
+    assert_eq!(count(&manual, 0), 1);
+    let mut m = flat();
+    m.ground[60 * 128..68 * 128].fill(g::FORD);
+    let mut w = World::restore(&World::new(setup, m).save()).unwrap();
+    w.apply(0, Cmd::Muster { army: 0 });
+    assert!(count(&w, 0) > 0);
+}
