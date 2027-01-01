@@ -100,6 +100,11 @@ func spectateur() -> void:
 	main.game()
 	var g: Game = main.screen
 	ok(await until(func(): return tick() > 5 and g.w.t_f.get_width() > 4), "brouillard actif")
+	var initial: PackedFloat32Array = c.blips()
+	var own_only := not initial.is_empty()
+	for i in range(2, initial.size(), 4):
+		if initial[i] != g.hud.players[int(g.hud.me)].color: own_only = false
+	ok(own_only, "minicarte sans adversaire au déploiement")
 	g.ready_btn.pressed.emit()
 	ok(await until(func(): return g.hud.begun), "combat lancé")
 	g.sel = c.gather(Game.ANY, 2, 0)
