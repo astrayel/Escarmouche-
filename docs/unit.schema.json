@@ -16,6 +16,7 @@
       "properties": { "fr": { "type": "string" }, "en": { "type": "string" } }
     },
     "at": { "type": "string", "enum": ["hq", "barracks", "stable", "factory", "shipyard", "airfield"], "default": "barracks" },
+    "class": { "enum": ["air", "boat", "foot", "gun", "horse", "track", "wheel"] },
     "squad": { "type": "integer", "minimum": 1, "maximum": 12, "default": 6 },
     "cost": {
       "type": "array",
@@ -28,7 +29,7 @@
     "appearance": {
       "type": "object",
       "properties": {
-        "costume": { "type": "string", "enum": ["rifle", "sabre", "smg", "lmg", "sniper", "grenadier", "sapper", "flamer", "officer", "medic", "cav_sabre", "cav_rifle"] },
+        "costume": { "type": "string", "enum": ["sabre", "rifle", "smg", "lmg", "sniper", "grenadier", "sapper", "cav_sabre", "cav_rifle", "tank", "acar", "truck", "bridger", "mortar", "gun", "atgun", "hmg", "flamer", "officer", "medic", "ltank", "htank", "sidecar", "flak", "assault_boat", "gunboat", "monitor", "recon_plane", "fighter", "bomber"] },
         "helmet": { "type": "string", "enum": ["adrian", "stahlhelm"], "default": "adrian" },
         "tint": { "type": "string", "pattern": "^(#?[0-9a-fA-F]{6})?$" },
         "tint_strength": { "type": "number", "minimum": 0.05, "maximum": 1.0, "default": 0.65 },
@@ -45,6 +46,7 @@
           "pattern": "^([^/\\\\]+\\.(glb|gltf))?$",
           "description": "Fichier .glb/.gltf placé dans units/ (contrat d'animation : docs/contrat-glb.md)"
         },
+        "custom_surface": { "type": "string", "pattern": "^([^/\\\\]+\\.png)?$" },
         "custom_texture": {
           "type": "string",
           "pattern": "^([^/\\\\]+\\.(png|jpg|jpeg|webp))?$",
@@ -66,26 +68,32 @@
       "properties": {
         "hp": { "type": "integer", "minimum": 40, "maximum": 5000, "default": 220 },
         "armor": { "type": "integer", "minimum": 0, "maximum": 120, "default": 0 },
-        "speed": { "type": "integer", "minimum": 100, "maximum": 1200, "default": 290 },
+        "speed": { "type": "integer", "minimum": 100, "maximum": 3000, "default": 290 },
         "sight": { "type": "integer", "minimum": 25, "maximum": 140, "default": 55 },
         "aura": { "type": "integer", "minimum": 0, "maximum": 4000, "default": 0 },
         "heal": { "type": "integer", "minimum": 0, "maximum": 30, "default": 0 },
         "mines": { "type": "integer", "minimum": 0, "maximum": 12, "default": 0 },
         "smoke": { "type": "integer", "minimum": 0, "maximum": 6, "default": 0 },
+        "turret": { "type": "boolean" },
+        "radius": { "type": "integer", "minimum": 24, "maximum": 300 },
+        "setup": { "type": "integer", "minimum": 0, "maximum": 1200 },
+        "crew": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "cargo": { "type": "integer", "minimum": 0, "maximum": 60 },
+        "smoke_range": { "type": "integer", "minimum": 0, "maximum": 12000 },
         "aa": { "type": "integer", "minimum": 0, "maximum": 60, "default": 0 },
         "aa_range": { "type": "integer", "minimum": 0, "maximum": 12000, "default": 0 }
       }
     },
     "weapon1": {
       "oneOf": [
-        { "type": "string", "enum": ["rifle_std", "carbine", "sniper_rifle", "at_rifle", "sabre", "bayonet", "trench_spade", "assault_axe", "revolver", "semi_pistol", "smg_std", "frag_grenade", "at_grenade", "dynamite", "lmg_std", "flamer_std"] },
+        { "type": "string", "enum": ["none", "rifle_std", "carbine", "sniper_rifle", "at_rifle", "sabre", "bayonet", "trench_spade", "assault_axe", "revolver", "semi_pistol", "smg_std", "frag_grenade", "at_grenade", "dynamite", "lmg_std", "flamer_std", "native_sabre_0", "native_rifle_0", "native_smg_0", "native_lmg_0", "native_sniper_0", "native_grenadier_0", "native_grenadier_1", "native_sapper_0", "native_cav_sabre_0", "native_cav_rifle_0", "native_tank_0", "native_tank_1", "native_acar_0", "native_mortar_0", "native_gun_0", "native_atgun_0", "native_hmg_0", "native_flamer_0", "native_officer_0", "native_medic_0", "native_ltank_0", "native_ltank_1", "native_htank_0", "native_htank_1", "native_sidecar_0", "native_flak_0", "native_assault_boat_0", "native_gunboat_0", "native_gunboat_1", "native_monitor_0", "native_monitor_1", "native_recon_plane_0", "native_fighter_0", "native_bomber_0", "native_bomber_1"] },
         { "type": "object" }
       ]
     },
     "weapon2": {
       "oneOf": [
         { "type": "null" },
-        { "type": "string", "enum": ["", "none", "rifle_std", "carbine", "sniper_rifle", "at_rifle", "sabre", "bayonet", "trench_spade", "assault_axe", "revolver", "semi_pistol", "smg_std", "frag_grenade", "at_grenade", "dynamite", "lmg_std", "flamer_std"] },
+        { "type": "string", "enum": ["", "none", "rifle_std", "carbine", "sniper_rifle", "at_rifle", "sabre", "bayonet", "trench_spade", "assault_axe", "revolver", "semi_pistol", "smg_std", "frag_grenade", "at_grenade", "dynamite", "lmg_std", "flamer_std", "native_sabre_0", "native_rifle_0", "native_smg_0", "native_lmg_0", "native_sniper_0", "native_grenadier_0", "native_grenadier_1", "native_sapper_0", "native_cav_sabre_0", "native_cav_rifle_0", "native_tank_0", "native_tank_1", "native_acar_0", "native_mortar_0", "native_gun_0", "native_atgun_0", "native_hmg_0", "native_flamer_0", "native_officer_0", "native_medic_0", "native_ltank_0", "native_ltank_1", "native_htank_0", "native_htank_1", "native_sidecar_0", "native_flak_0", "native_assault_boat_0", "native_gunboat_0", "native_gunboat_1", "native_monitor_0", "native_monitor_1", "native_recon_plane_0", "native_fighter_0", "native_bomber_0", "native_bomber_1"] },
         { "type": "object" }
       ]
     },

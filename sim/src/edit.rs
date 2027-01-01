@@ -61,14 +61,14 @@ impl Put {
         match self.k { kind::QUARTER => return quarter_fits(m, self.v as usize, x / 100, y / 100, self.turn()), kind::START => return true, kind::ZONE.. => return m.zones.len() < 72, _ => {} }
         let (b, p) = self.obj();
         if o::WHEELS.contains(&b.k) {
-            return [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|d| m.hv(x / 100 + d.0, y / 100 + d.1) <= WATER - 25)
+            return [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|d| m.hv(x / 100 + d.0, y / 100 + d.1) <= m.water_at(cm(x) + d.0 * M, cm(y) + d.1 * M) - 25)
                 && !m.objs.iter().any(|q| o::WHEELS.contains(&q.k) && (q.x - x).abs() < 400 && (q.y - y).abs() < 400 || under(m, q, x, y));
         }
         if o::PORTS.contains(&b.k) {
             return match b.k {
                 o::BARGE | o::BUOY => {
                     let r = if b.k == o::BARGE { 2 } else { 1 };
-                    [(0, 0), (r, 0), (-r, 0), (0, r), (0, -r)].iter().all(|d| m.hv(x / 100 + d.0, y / 100 + d.1) <= WATER - 20)
+                    [(0, 0), (r, 0), (-r, 0), (0, r), (0, -r)].iter().all(|d| m.hv(x / 100 + d.0, y / 100 + d.1) <= m.water_at(cm(x) + d.0 * M, cm(y) + d.1 * M) - 20)
                         && !m.objs.iter().any(|q| (o::BARGE == q.k || o::BUOY == q.k || o::WHEELS.contains(&q.k)) && (q.x - x).abs() < (if b.k == o::BARGE { 350 } else { 150 }) && (q.y - y).abs() < (if b.k == o::BARGE { 350 } else { 150 }) || under(m, q, x, y))
                 }
                 o::QUAY | o::PIER => {
@@ -76,7 +76,7 @@ impl Put {
                     !m.objs.iter().filter(|q| o::built(q.k) || o::deck_prop(q.k)).filter(|q| near(&b, q)).any(|q| a.hits(&box_of(m, q)))
                 }
                 _ => {
-                    let dry = m.hv(x / 100, y / 100) > WATER - 15 || on_deck(m, x, y);
+                    let dry = m.hv(x / 100, y / 100) > m.water_at(cm(x), cm(y)) - 15 || on_deck(m, x, y);
                     let gap = if b.k == o::BOLLARD { 65 } else if b.k == o::CARGO { 140 } else { 220 };
                     dry && !m.objs.iter().any(|q| (o::PORTS.contains(&q.k) && !o::deck_prop(q.k) || q.k < o::HOUSE) && (q.x - x).abs() < gap && (q.y - y).abs() < gap || under(m, q, x, y))
                 }

@@ -2,12 +2,13 @@
 //! Escarmouche — Lanceur natif du Studio d'Unités 3D + Serveur MCP (JSON-RPC 2.0) + CLI.
 //! Aucun Python, aucune application web :
 //!   - Double-clic / sans option : ouvre directement la vraie fenêtre Windows 3D native (sans fenêtre CLI).
-//!   - `--mcp` : serveur MCP JSON-RPC 2.0 sur stdio pour les IA (11 outils).
+//!   - `--mcp` : serveur MCP JSON-RPC 2.0 sur stdio pour les IA.
 //!   - `list` | `validate <fichier>` | `export <dest> [--id <id>]` : outils CLI natifs.
 
 use serde_json::{json, Map, Value};
 use sim::magic::{MAGIC_POWERS, SECRET_CODE};
-use sim::rules::weapon_presets;
+use sim::rules::{templates, prototype, weapon_catalog};
+mod textures;
 use std::env;
 use std::fs;
 use std::io::{self, BufRead, Write};
@@ -35,20 +36,8 @@ const ANIM_STATES: &[&str] = &[
 ];
 
 fn costumes_json() -> Value {
-    json!([
-        {"id": "rifle", "class": "foot", "fr": "Fusilier", "en": "Rifleman"},
-        {"id": "sabre", "class": "foot", "fr": "Sabreur", "en": "Sabre infantry"},
-        {"id": "smg", "class": "foot", "fr": "Pistolet-mitrailleur", "en": "Submachine gunner"},
-        {"id": "lmg", "class": "foot", "fr": "Mitrailleur léger", "en": "Light machine gunner"},
-        {"id": "sniper", "class": "foot", "fr": "Tireur d'élite (ghillie)", "en": "Sniper (ghillie)"},
-        {"id": "grenadier", "class": "foot", "fr": "Grenadier (musette)", "en": "Grenadier (satchel)"},
-        {"id": "sapper", "class": "foot", "fr": "Sapeur (pelle)", "en": "Sapper (spade)"},
-        {"id": "flamer", "class": "foot", "fr": "Lance-flammes (réservoirs)", "en": "Flamethrower (tanks)"},
-        {"id": "officer", "class": "foot", "fr": "Officier (képi)", "en": "Officer (cap)"},
-        {"id": "medic", "class": "foot", "fr": "Médecin (croix)", "en": "Medic (cross)"},
-        {"id": "cav_sabre", "class": "horse", "fr": "Cavalier sabre", "en": "Sabre cavalry"},
-        {"id": "cav_rifle", "class": "horse", "fr": "Cavalier fusil", "en": "Rifle cavalry"}
-    ])
+    Value::Array(templates().iter().map(|t| json!({"id":t["appearance"]["costume"],
+        "class":t["class"],"fr":t["name"]["fr"],"en":t["name"]["en"]})).collect())
 }
 
 fn glb_contract_json() -> Value {
@@ -178,6 +167,7 @@ impl UnitStore {
         if !is_valid_id(uid) {
             errs.push("id invalide (minuscules, chiffres, _ ou -, 1-48 caractères)".into());
         }
+        if prototype(uid).is_some() { errs.push("Identifiant réservé à une unité du jeu".into()); }
         let costumes = costumes_json();
         let costume_ok = |c: &str| {
             costumes.as_array().map_or(false, |a| a.iter().any(|x| x["id"].as_str() == Some(c)))
@@ -195,6 +185,10 @@ impl UnitStore {
             if !is_safe_asset_file(cm, &[".glb", ".gltf"]) {
                 errs.push("appearance.custom_mesh doit être un nom de fichier .glb ou .gltf sans chemin".into());
             }
+            let surface = ap.get("custom_surface").and_then(Value::as_str).unwrap_or("");
+            if !surface.is_empty() && !is_safe_asset_file(surface, &[".png"]) {
+                errs.push("custom_surface doit être un fichier PNG sans chemin".into());
+            }
             let ct = ap.get("custom_texture").and_then(|v| v.as_str()).unwrap_or("");
             if !is_safe_asset_file(ct, &[".png", ".jpg", ".jpeg", ".webp"]) {
                 errs.push("appearance.custom_texture doit être un nom de fichier image (.png/.jpg/.webp) sans chemin".into());
@@ -202,8 +196,8 @@ impl UnitStore {
         }
         let at = u.get("at").and_then(|v| v.as_str()).unwrap_or("barracks");
         if !BUILDINGS.contains(&at) { errs.push(format!("at doit être parmi {:?}", BUILDINGS)); }
-        let wp = weapon_presets();
-        let has_w = |id: &str| wp.iter().any(|w| w.id == id);
+        let wp = weapon_catalog();
+        let has_w = |id: &str| wp.iter().any(|w| w["id"] == id);
         if let Some(w1) = u.get("weapon1") {
             if let Some(s) = w1.as_str() { if !has_w(s) { errs.push(format!("weapon1 inconnu : {s}")); } }
             else if let Some(p) = w1.get("preset").and_then(|v| v.as_str()) { if !has_w(p) { errs.push(format!("weapon1.preset inconnu : {p}")); } }
@@ -251,6 +245,8 @@ impl UnitStore {
             let v = ap.and_then(|x| x.get("scale_xyz")).and_then(|a| a.get(i)).and_then(|n| n.as_f64()).unwrap_or(1.0);
             (v.clamp(0.7, 1.5) * 100.0).round() / 100.0
         });
+        let model = gs(ap, "costume", "rifle");
+        let base = prototype(&model).unwrap_or_else(|| prototype("rifle").unwrap());
         let w2 = match u.get("weapon2") {
             None | Some(Value::Null) => Value::Null,
             Some(Value::String(s)) if s.is_empty() || s == "none" => Value::Null,
@@ -277,7 +273,7 @@ impl UnitStore {
             }
         };
         json!({
-            "format": FORMAT_VERSION, "id": uid,
+            "format": FORMAT_VERSION, "id": uid, "class": base.class,
             "name": {"fr": gs(nm, "fr", &uid), "en": gs(nm, "en", &uid)},
             "description": {"fr": gs(ds, "fr", ""), "en": gs(ds, "en", "")},
             "at": u.get("at").and_then(|v| v.as_str()).unwrap_or("barracks"),
@@ -290,6 +286,13 @@ impl UnitStore {
                 "scale": scale, "scale_xyz": sxyz,
                 "custom_mesh": gs(ap, "custom_mesh", ""),
                 "custom_texture": gs(ap, "custom_texture", ""),
+                "custom_surface": gs(ap, "custom_surface", ""),
+                "roughness": u.pointer("/appearance/roughness").and_then(Value::as_f64).unwrap_or(0.78),
+                "metallic": u.pointer("/appearance/metallic").and_then(Value::as_f64).unwrap_or(0.05),
+                "offset_y": u.pointer("/appearance/offset_y").and_then(Value::as_f64).unwrap_or(0.0),
+                "pitch": u.pointer("/appearance/pitch").and_then(Value::as_f64).unwrap_or(0.0),
+                "roll": u.pointer("/appearance/roll").and_then(Value::as_f64).unwrap_or(0.0),
+                "anim_speed": u.pointer("/appearance/anim_speed").and_then(Value::as_f64).unwrap_or(1.0),
                 "vfx": {
                     "muzzle_color": gs(vfx, "muzzle_color", "#ffd27a"),
                     "aura_color": gs(vfx, "aura_color", "#e0a94a"),
@@ -298,7 +301,13 @@ impl UnitStore {
             },
             "stats": {
                 "hp": gi(st, "hp", 220, 40, 5000), "armor": gi(st, "armor", 0, 0, 120),
-                "speed": gi(st, "speed", 290, 100, 1200), "sight": gi(st, "sight", 55, 25, 140),
+                "radius": gi(st, "radius", base.radius as i64, 24, 300),
+                "cargo": gi(st, "cargo", base.cargo as i64, 0, 60),
+                "crew": gi(st, "crew", base.crew as i64, 0, 3),
+                "setup": gi(st, "setup", base.setup as i64, 0, 1200),
+                "turret": u.pointer("/stats/turret").and_then(Value::as_bool).unwrap_or(base.turret),
+                "smoke_range": gi(st, "smoke_range", base.smoke_range as i64, 0, 12000),
+                "speed": gi(st, "speed", 290, 100, 3000), "sight": gi(st, "sight", 55, 25, 140),
                 "aura": gi(st, "aura", 0, 0, 4000), "heal": gi(st, "heal", 0, 0, 30),
                 "mines": gi(st, "mines", 0, 0, 12), "smoke": gi(st, "smoke", 0, 0, 6),
                 "aa": gi(st, "aa", 0, 0, 60), "aa_range": gi(st, "aa_range", 0, 0, 12000),
@@ -344,7 +353,7 @@ impl UnitStore {
         let Ok(raw) = fs::read_to_string(json_path) else { return Ok(()); };
         let Ok(val) = serde_json::from_str::<Value>(&raw) else { return Ok(()); };
         let Some(ap) = val.get("appearance").and_then(|v| v.as_object()) else { return Ok(()); };
-        for (k, exts) in [("custom_mesh", &[".glb", ".gltf"][..]), ("custom_texture", &[".png", ".jpg", ".jpeg", ".webp"][..])] {
+        for (k, exts) in [("custom_mesh", &[".glb", ".gltf"][..]), ("custom_texture", &[".png", ".jpg", ".jpeg", ".webp"][..]), ("custom_surface", &[".png"][..])] {
             let fname = ap.get(k).and_then(|v| v.as_str()).unwrap_or("");
             if !fname.is_empty() && is_safe_asset_file(fname, exts) {
                 let src = self.dir.join(fname);
@@ -385,7 +394,7 @@ impl UnitStore {
 // ------------------------------------------------------------------ Serveur MCP (JSON-RPC 2.0)
 
 fn mcp_tools() -> Value {
-    json!([
+    let mut list = json!([
         {"name": "get_format_spec", "description": "Retourne la spécification complète du format escarmouche-unit-v1 (costumes 3D, casques, bâtiments, catalogue d'armes, contrat .glb et 64 états d'animation).", "inputSchema": {"type": "object", "properties": {}}},
         {"name": "list_units", "description": "Liste toutes les unités personnalisées présentes dans le dossier de travail.", "inputSchema": {"type": "object", "properties": {}}},
         {"name": "get_unit", "description": "Lit une unité personnalisée par son id.", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
@@ -397,7 +406,9 @@ fn mcp_tools() -> Value {
         {"name": "list_magic_powers", "description": "Liste tous les pouvoirs magiques disponibles (nécessite unlock_magic ou secret_code).", "inputSchema": {"type": "object", "properties": {"school": {"type": "string"}, "secret_code": {"type": "string"}}}},
         {"name": "create_magic_power", "description": "Crée ou modifie un pouvoir magique personnalisé (nécessite unlock_magic ou secret_code).", "inputSchema": {"type": "object", "properties": {"power": {"type": "object"}, "secret_code": {"type": "string"}}, "required": ["power"]}},
         {"name": "export_to_game", "description": "Copie une ou toutes les unités créées (et leurs fichiers custom_mesh/custom_texture associés) dans le sous-répertoire units/ du jeu.", "inputSchema": {"type": "object", "properties": {"game_units_dir": {"type": "string"}, "id": {"type": "string"}}, "required": ["game_units_dir"]}}
-    ])
+    ]);
+    list.as_array_mut().unwrap().extend(textures::schemas());
+    list
 }
 
 fn need_magic(store: &mut UnitStore, args: &Value) -> Result<(), String> {
@@ -412,10 +423,22 @@ fn mcp_call(store: &mut UnitStore, name: &str, args: &Value) -> Result<Value, St
     match name {
         "get_format_spec" => Ok(json!({
             "format": FORMAT_VERSION, "costumes": costumes_json(),
-            "helmets": HELMETS, "buildings": BUILDINGS, "weapons": weapon_presets(),
+            "helmets": HELMETS, "buildings": BUILDINGS, "weapons": weapon_catalog(),
             "glb_contract": glb_contract_json(),
             "magic_unlocked": store.magic_unlocked,
         })),
+        "list_unit_templates" => Ok(costumes_json()),
+        "get_unit_template" | "create_from_template" => {
+            let model = args["model"].as_str().ok_or("model manquant")?;
+            let mut u = templates().into_iter().find(|t| t["appearance"]["costume"] == model).ok_or("Modèle inconnu")?;
+            if name == "get_unit_template" { return Ok(u); }
+            let id = args["id"].as_str().filter(|s| is_valid_id(s)).ok_or("id invalide")?;
+            if store.dir.join(format!("{id}.json")).exists() { return Err("Cet identifiant existe déjà".into()); }
+            u["id"] = json!(id);
+            if args["camp"] == "r" { u["appearance"]["helmet"] = json!("stahlhelm"); }
+            store.save_unit(&u)
+        }
+        "inspect_texture" | "paint_texture" | "preview_texture" => textures::run(store, name, args),
         "list_units" => Ok(Value::Array(store.list_units())),
         "get_unit" => {
             let id = args.get("id").and_then(|v| v.as_str()).ok_or("id manquant")?;
@@ -492,13 +515,16 @@ fn run_mcp(store: &mut UnitStore) {
             "initialize" => Ok(json!({
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "escarmouche-unit-editor", "version": "2.0.0"}
+                "serverInfo": {"name": "escarmouche-unit-editor", "version": "2.1.0"}
             })),
             "tools/list" => Ok(json!({"tools": mcp_tools()})),
             "tools/call" => {
                 let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
                 let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
                 mcp_call(store, name, &args).map(|data| {
+                    if let Some(png) = data["preview_png"].as_str() {
+                        return json!({"content":[{"type":"image","mimeType":"image/png","data":png}]});
+                    }
                     let txt = serde_json::to_string_pretty(&data).unwrap_or_else(|_| "{}".into());
                     json!({"content": [{"type": "text", "text": txt}]})
                 })

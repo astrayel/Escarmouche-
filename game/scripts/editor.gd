@@ -6,7 +6,7 @@ const BASILICA := 7  # rang du monument, voir plan::kind
 const SQUARE := PI / 2  # ponts et quartiers suivent la trame ; le reste tourne au degré
 const LINES := [10, 11, 12, 14]  # se posent en ligne, au glisser
 const PILES := [11, 12, 14]  # s'empilent, voir map::o::tall
-const T := {"ROADS": [["TAR", 0], ["SETT", 1], ["MACADAM", 2]], "RELIEF": [["RAISE", 0], ["LOWER", 1], ["SMOOTH", 2], ["FLAT", 3], ["WATER", 6]], "NATURE": [["TREE0", 0], ["TREE1", 1], ["TREE2", 2], ["TREE3", 3], ["TREE4", 4], ["TREE5", 51], ["TREE6", 52], ["TREE7", 53], ["TREE8", 54], ["TREE9", 55], ["BOULDER", 16], ["HAY", 15]], "BUILDINGS": [["HOUSE", 20], ["NAVE", 21], ["TOWER", 22], ["FACTORY", 23], ["BUNKER", 24], ["STACK", 25], ["WATERTOWER", 26], ["MILL", 27], ["BASILICA", 29]], "TOWN": [["maison", 200], ["ouvrier", 201], ["immeuble", 202], ["commerce", 203], ["ecole", 204], ["public", 205], ["industrie", 206], ["fonderie", 207], ["scierie", 208], ["ferme", 209], ["fort", 210], ["quarters", 120]], "FACADES": [["FACADE", 130]], "WORKS": [["BRIDGE", 40], ["WALL", 12], ["WIRE", 10], ["SANDBAG", 11], ["HEDGEHOG", 13], ["FENCE", 14], ["LAMP", 17], ["CART", 18], ["FUEL", 19], ["LOGS", 5], ["PLANKS", 6], ["COAL", 7], ["CASTINGS", 8], ["STALL", 9], ["WHEEL0", 31], ["WHEEL1", 32], ["WHEEL2", 33], ["CRATER", 50]], "PORT": [["QUAY", 60], ["PIER", 61], ["CRANE", 62], ["BOLLARD", 63], ["CARGO", 64], ["BARGE", 65], ["BUOY", 66], ["LIGHTHOUSE", 67]], "RULES": [["ZONE0", 100], ["ZONE1", 101], ["ZONE2", 102], ["START", 110]]}
+const T := {"ROADS": [["TAR", 0], ["SETT", 1], ["MACADAM", 2]], "RELIEF": [["RAISE", 0], ["LOWER", 1], ["SMOOTH", 2], ["FLAT", 3], ["WATER", 6], ["LAKE", 7], ["DRAIN", 8]], "NATURE": [["TREE0", 0], ["TREE1", 1], ["TREE2", 2], ["TREE3", 3], ["TREE4", 4], ["TREE5", 51], ["TREE6", 52], ["TREE7", 53], ["TREE8", 54], ["TREE9", 55], ["BOULDER", 16], ["HAY", 15]], "BUILDINGS": [["HOUSE", 20], ["NAVE", 21], ["TOWER", 22], ["FACTORY", 23], ["BUNKER", 24], ["STACK", 25], ["WATERTOWER", 26], ["MILL", 27], ["BASILICA", 29]], "TOWN": [["maison", 200], ["ouvrier", 201], ["immeuble", 202], ["commerce", 203], ["ecole", 204], ["public", 205], ["industrie", 206], ["fonderie", 207], ["scierie", 208], ["ferme", 209], ["fort", 210], ["quarters", 120]], "FACADES": [["FACADE", 130]], "WORKS": [["BRIDGE", 40], ["WALL", 12], ["WIRE", 10], ["SANDBAG", 11], ["HEDGEHOG", 13], ["FENCE", 14], ["LAMP", 17], ["CART", 18], ["FUEL", 19], ["LOGS", 5], ["PLANKS", 6], ["COAL", 7], ["CASTINGS", 8], ["STALL", 9], ["WHEEL0", 31], ["WHEEL1", 32], ["WHEEL2", 33], ["CRATER", 50]], "PORT": [["QUAY", 60], ["PIER", 61], ["CRANE", 62], ["BOLLARD", 63], ["CARGO", 64], ["BARGE", 65], ["BUOY", 66], ["LIGHTHOUSE", 67]], "RULES": [["ZONE0", 100], ["ZONE1", 101], ["ZONE2", 102], ["START", 110]]}
 const TABS := [["TERRAIN", ["RELIEF", "SOIL"], "ed_terrain"], ["ROADS", ["ROADS"], "ed_roads"], ["NATURE", ["NATURE"], "ed_nature"], ["BUILD", ["BUILDINGS", "FACADES"], "ed_build"], ["TOWN", ["TOWN"], "ed_town"], ["WORKS", ["WORKS"], "ed_works"], ["PORT", ["PORT"], "ed_port"], ["RULES", ["RULES"], "ed_rules"]]
 var cat: Dictionary = JSON.parse_string(ClassDB.class_call_static("Core", "catalog"))  ## modèles par catégorie, noms des quartiers
 const EdPreview := preload("res://scripts/ed_preview.gd")
@@ -127,9 +127,9 @@ func _props() -> void:
 	var grid := GridContainer.new(); grid.columns = 2; grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 14); grid.add_theme_constant_override("v_separation", 5)
 	props.add_child(grid)
-	if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] or (tool[0] == "WORKS" and tool[1] == 50):
+	if (tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] and not _basin()) or (tool[0] == "WORKS" and tool[1] == 50):
 		grid.add_child(_slider(1.5, 30., .5, radius, func(x): radius = x, tr("ED_RADIUS") + " %d m"))
-	if tool[0] == "RELIEF":
+	if tool[0] == "RELIEF" and not _basin():
 		grid.add_child(_slider(2., 160., 2., force, func(x): force = x, tr("ED_FORCE") + " %d"))
 	if tool[0] == "NATURE":
 		grid.add_child(_slider(.1, 1., .05, opt.dens, func(x): opt.dens = x, tr("ED_DENS") + " %d%%", 100.))
@@ -215,8 +215,8 @@ func _refresh_preview() -> void:
 		title = tr("QRT_" + m[0]) if tool[1] == 120 else str(m[2 if App.opt.lang == "en" else 1])
 	prev_title.text = title
 	var parts := []
-	if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] or (tool[0] == "WORKS" and tool[1] == 50): parts.append("%s %d m" % [tr("ED_RADIUS"), roundi(radius)])
-	if tool[0] == "RELIEF": parts.append("%s %d" % [tr("ED_FORCE"), roundi(force)])
+	if (tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] and not _basin()) or (tool[0] == "WORKS" and tool[1] == 50): parts.append("%s %d m" % [tr("ED_RADIUS"), roundi(radius)])
+	if tool[0] == "RELIEF" and not _basin(): parts.append("%s %d" % [tr("ED_FORCE"), roundi(force)])
 	elif tool[0] == "NATURE": parts.append("%d%%" % roundi(opt.dens * 100.))
 	elif tool[0] == "ROADS":
 		parts.append("%.1f m" % opt.wide)
@@ -327,11 +327,14 @@ func _process(dt: float) -> void:
 	core.events(); w.frame(dt, [])
 ## Montre l'objet à poser sous le curseur, sauf sur celui qui vient d'être posé.
 func _ghost(g: Vector3) -> void:
-	var r: float = radius if tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] or (tool[0] == "WORKS" and tool[1] == 50) else opt.wide / 2. if tool[0] == "ROADS" else 3.; brush.visible = g.y > -100. and tool[0] != "FACADES"; brush.position = Vector3(g.x, maxf(g.y, -1.05) + .2, g.z); brush.scale = Vector3(r, 1, r)
+	var r: float = 0.8 if _basin() else radius if (tool[0] in ["RELIEF", "SOIL", "NATURE", "ERASE"] and not _basin()) or (tool[0] == "WORKS" and tool[1] == 50) else opt.wide / 2. if tool[0] == "ROADS" else 3.; brush.visible = g.y > -100. and tool[0] != "FACADES"; brush.position = Vector3(g.x, maxf(g.y, core.ed_water_y(g.x, g.z)) + .2, g.z); brush.scale = Vector3(r, 1, r)
 	ghost.visible = brush.visible and _placing() and g.distance_to(laid) > 1.5 and get_viewport().gui_get_hovered_control() == null; if not ghost.visible: return
 	laid = Vector3.INF; var i := _item(g, rot); ghost.pick(i[0], i[4], i[5]); brush.visible = false; g = Vector3(i[1], 0, i[2]); var p := Ghost.snap(g, i[3] if i[0] < 29 else 0.) if (i[0] in range(20, 29) or i[0] == 40 or i[0] == 29) or i[0] == 120 else g
-	var gy := -1.1 if i[0] in [31, 32, 33, 60, 61, 65, 66] else maxf(core.ground_y(p.x, p.z) + lift, 0.15 if i[0] in [62, 63, 64, 67] else -100.)
+	var gy: float = core.ed_water_y(p.x, p.z) if i[0] in [31, 32, 33, 60, 61, 65, 66] else maxf(core.ground_y(p.x, p.z) + lift, 0.15 if i[0] in [62, 63, 64, 67] else -100.)
 	ghost.put([[Vector3(p.x, gy, p.z), i[3]]], core.callv("ed_can", i))
+func _basin() -> bool:
+	return tool[0] == "RELIEF" and tool[1] in [7, 8]
+
 func _paint(g: Vector3) -> void:
 	if g.y < -100.: return
 	match tool[0]:
@@ -378,10 +381,15 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.button_index == MOUSE_BUTTON_LEFT and tool[0] == "FACADES":
 			if e.pressed: get_viewport().gui_release_focus(); _aim(e.position)
 		elif e.button_index == MOUSE_BUTTON_LEFT:
-			painting = e.pressed; last = Vector3.INF; tick = .05
+			painting = e.pressed and not _basin(); last = Vector3.INF; tick = .05
 			if e.pressed and tool[0] == "ROADS": get_viewport().gui_release_focus(); _trace(w.ground(e.position))
 			elif e.pressed: get_viewport().gui_release_focus(); _push(); _paint(w.ground(e.position))
-			elif tool[0] == "RELIEF": core.ed_refresh(); _marks()
+			elif tool[0] == "RELIEF":
+				if not _basin():
+					core.ed_reflood()
+					w.refresh_ground()
+				core.ed_refresh()
+				_marks()
 		elif e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			if e.shift_pressed: _turn(1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1, e.ctrl_pressed)
 			else: w.wheel(e)
