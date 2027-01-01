@@ -774,6 +774,14 @@ fn clips_par_modele() {
     assert!(Arc::ptr_eq(&foot_cs, &foot_cs2));
     let horse_cs = s.clip_set_for("cav_rifle_b");
     assert!(!Arc::ptr_eq(&foot_cs, &horse_cs));
+    for model in ["rifle", "sabre", "smg", "lmg", "sniper", "grenadier", "sapper", "flamer", "officer", "medic", "crew", "cav_sabre", "cav_rifle"] {
+        let expected = if model.starts_with("cav_") { &horse_cs } else { &foot_cs };
+        for camp in ["b", "r"] {
+            let name = format!("{model}_{camp}");
+            s.add_batch(name.clone(), std::iter::empty(), 1.0);
+            assert!(Arc::ptr_eq(&s.batch_clips[s.names[&name] as usize], expected), "{name}");
+        }
+    }
     for (i, &n) in SETS[..OLD_SETS].iter().enumerate() {
         let set = Set::from_u8(i as u8).unwrap();
         if let Some(names) = t["foot"].sets.get(n) {
@@ -798,7 +806,10 @@ fn clips_par_modele() {
         "poids": { "run.a": 5.0, "run.b": 1.0 }
     }"#;
     s.set_model_table("rifle_b", propre).unwrap();
+    s.reset();
     let rb = s.clip_set_for("rifle_b");
+    assert!(Arc::ptr_eq(&s.batch_clips[s.names["rifle_b"] as usize], &rb));
+    assert!(Arc::ptr_eq(&s.batch_clips[s.names["rifle_r"] as usize], &foot_cs));
     let rr = s.clip_set_for("rifle_r");
     assert_eq!(rb.get(Set::Run).len(), 7);
     assert_eq!(rb.get(Set::Run)[4].0, Clip(72.0, 30.0, 30.0, 1.7));
@@ -806,6 +817,7 @@ fn clips_par_modele() {
     // `pick` tient compte des poids (poids 5 pour run.a sur total 11 -> h=0.4 reste sur 0).
     assert_eq!(pick(rb.get(Set::Run), 0.4), 0);
     assert_eq!(pick(rb.get(Set::Run), 0.99), 6);
+    assert_eq!(pick(rb.get(Set::Run), 1.0), 6);
 }
 #[test]
 fn etats_29_cascade() {
