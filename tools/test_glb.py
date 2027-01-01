@@ -80,7 +80,7 @@ def read_msh(path: Path):
 def backup_model(mname: str, bdir: Path) -> None:
     for p in list(MODELS.glob(f"{mname}.msh")) + list(MODELS.glob(f"{mname}_a*.png")) + list(MODELS.glob(f"{mname}_n*.png")):
         shutil.copy2(p, bdir / p.name)
-    for extra in (MODELS / f"{mname}.propre.bones", MODELS / f"{mname}.propre.json", MODELS / "remplaces.txt"):
+    for extra in [*MODELS.glob(f"{mname}.propre.*"), MODELS / "remplaces.txt"]:
         if extra.exists():
             shutil.copy2(extra, bdir / extra.name)
 
@@ -88,7 +88,7 @@ def backup_model(mname: str, bdir: Path) -> None:
 def restore_model(mname: str, bdir: Path) -> None:
     for p in bdir.iterdir():
         shutil.copy2(p, MODELS / p.name)
-    for extra in (MODELS / f"{mname}.propre.bones", MODELS / f"{mname}.propre.json", MODELS / f"{mname}.propre.sha256", MODELS / "remplaces.txt"):
+    for extra in [*MODELS.glob(f"{mname}.propre.*"), MODELS / "remplaces.txt"]:
         if extra.exists() and not (bdir / extra.name).exists():
             extra.unlink()
 
@@ -104,8 +104,8 @@ def main() -> int:
         backup_model(mname, bdir)
         try:
             # Le modèle livré peut avoir sa table propre : on part de la table commune, `restore_model` la remet.
-            for ext in ("bones", "json"):
-                (MODELS / f"{mname}.propre.{ext}").unlink(missing_ok=True)
+            for path in MODELS.glob(f"{mname}.propre.*"):
+                path.unlink()
 
             orig_lods = read_msh(MODELS / f"{mname}.msh")
             orig_a = np.asarray(Image.open(MODELS / f"{mname}_a.png").convert("RGBA"))

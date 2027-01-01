@@ -358,6 +358,7 @@ static func read_gltf_table(st: GLTFState, rname: String) -> Dictionary:
 		return {"ok": false, "refusals": refusals, "warnings": warnings, "unattached": unattached, "blender_dups": blender_dups, "has_propre": false, "changed": []}
 
 	# 2. Échantillonnage de chaque action unique rencontrée
+	var sampled_frames := 0
 	var sampled := {}   # clip_id -> {buf, n, loop, rate, poids, changed, is_gait, mode, orig, act, cycle_break}
 	var non_finite := false
 	for st_name: String in state_acts:
@@ -445,6 +446,11 @@ static func read_gltf_table(st: GLTFState, rname: String) -> Dictionary:
 				if n < 1 or loop_n < 0 or loop_n > n or rate_v <= 0.0:
 					refusals.append("%s : découpage invalide (n=%d, boucle=%d, cadence=%.3f)" % [entry.act, n, loop_n, rate_v])
 					continue
+				# Éviter d'allouer les pistes hors budget avant le contrôle de la table finale.
+				sampled_frames += n
+				if sampled_frames > 16384:
+					refusals.append("trop d'images à échantillonner (> 16384)")
+					break
 				clip_buf.resize(n * nb * 12)
 				var cyc := loop_n == n
 				var resp_t := float(extras.get("respiration", -1.0))
