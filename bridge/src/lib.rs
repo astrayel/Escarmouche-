@@ -165,7 +165,7 @@ impl Core {
     /// Joue la solution de la consigne ; renvoie les ordres donnés : unités, x, z.
     #[func] fn drill_solve(&mut self) -> GString { let Some(w) = self.world.clone() else { return GString::from("[]") }; let l = self.drill.as_ref().map_or(vec![], |d| d.solve(&w.lock().unwrap())); let v: Vec<_> = l.iter().filter_map(|c| if let Cmd::Order { units, x, y, .. } = c { Some(json!([units, *x as f32 * F, *y as f32 * F])) } else { None }).collect(); if let Some(s) = &mut self.ses { for c in l { s.send(c); } } js(json!(v)) }
     /// À appeler après l'événement « start ».
-    #[func] fn begin(&mut self) -> bool { let Some(s) = &mut self.ses else { return false }; let (Some(st), Some(m)) = (s.setup.clone(), s.map.clone()) else { return false }; self.me = s.player(); let w = s.world.take(); s.loaded(); self.rep = if w.is_some() { Replay::default() } else { Replay { ver: net::VERSION, setup: Some(st.clone()), map: m.clone(), turns: vec![], len: 0 } }; self.launch(w.unwrap_or_else(|| World::new(st, m))); true }
+    #[func] fn begin(&mut self) -> bool { let Some(s) = &mut self.ses else { return false }; let (Some(st), Some(m)) = (s.setup.clone(), s.map.clone()) else { return false }; self.me = s.player(); let w = s.world.take(); s.loaded(); self.rep = if w.is_some() { Replay::default() } else { Replay { ver: net::REPLAY_VERSION, setup: Some(st.clone()), map: m.clone(), turns: vec![], len: 0 } }; self.launch(w.unwrap_or_else(|| World::new(st, m))); true }
     #[func] fn save(&self, marks: PackedByteArray) -> PackedByteArray { let Some(w) = &self.world else { return PackedByteArray::new() }; PackedByteArray::from(postcard::to_stdvec(&Save { ver: net::VERSION, world: w.lock().unwrap().save(), marks: marks.to_vec(), me: self.me }).unwrap().as_slice()) }
     #[func] fn load(&mut self, b: PackedByteArray) -> bool { let Some((s, w)) = open(&b) else { return false }; self.enter(w, s.me); self.marks = s.marks; true }
     /// Ouvre une sauvegarde dans le salon LAN déjà hébergé.
@@ -173,7 +173,7 @@ impl Core {
     #[func] fn saved_marks(&mut self) -> PackedByteArray { PackedByteArray::from(std::mem::take(&mut self.marks).as_slice()) }
     /// Tous les tours simulés, y compris ceux en avance sur l'affichage : la victoire s'y trouve.
     #[func] fn replay(&self) -> PackedByteArray { if self.rep.setup.is_none() { return PackedByteArray::new(); } PackedByteArray::from(self.rep.to_bytes().as_slice()) }
-    #[func] fn watch(&mut self, b: PackedByteArray) -> bool { let Some(r) = Replay::from_bytes(b.as_slice()) else { return false }; self.quit(); self.me = 254; let w = World::new(r.setup.clone().unwrap(), r.map.clone()); self.launch(w); self.play = Some((r, 0, 0)); true }
+    #[func] fn watch(&mut self, b: PackedByteArray) -> bool { let Some(r) = Replay::from_bytes(b.as_slice()) else { return false }; self.quit(); self.me = 254; let w = World::with_deployment(r.setup.clone().unwrap(), r.map.clone(), r.ver == 18); self.launch(w); self.play = Some((r, 0, 0)); true }
     #[func] fn watching(&self) -> bool { self.play.is_some() }
     /// Avance réseau et simulation ; renvoie les événements réseau.
     #[func] fn advance(&mut self, dt: f32) -> VarArray {

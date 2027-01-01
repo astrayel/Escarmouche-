@@ -5,8 +5,9 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sim::{map::MapData, rules::LEVEL, world::*};
 use std::{collections::{HashMap, VecDeque}, io::{ErrorKind, Read, Write}, net::*, time::{Duration, Instant}};
 pub const VERSION: u32 = 18;
+pub const REPLAY_VERSION: u32 = 19;
 // Les fichiers contiennent déjà les départs. Seul le réseau exige le même calcul.
-const LAN_VERSION: u32 = 19;
+const LAN_VERSION: u32 = 20;
 pub const PORT: u16 = 47800;
 /// Trame reçue : l'hôte n'attend que des ordres, le client peut recevoir une partie entière.
 const MAX_FRAME: [usize; 2] = [1 << 20, 160 << 20];
@@ -180,7 +181,7 @@ impl Finder {
 pub struct Replay { pub ver: u32, pub setup: Option<Setup>, pub map: MapData, pub turns: Vec<(u32, Vec<(u8, Cmd)>)>, pub len: u32 }
 impl Replay {
     pub fn to_bytes(&self) -> Vec<u8> { postcard::to_stdvec(self).unwrap() }
-    pub fn from_bytes(b: &[u8]) -> Option<Self> { dec::<Self>(b).filter(|r| r.ver == VERSION && r.setup.is_some() && MapData::from_bytes(&r.map.to_bytes()).is_some()) }
+    pub fn from_bytes(b: &[u8]) -> Option<Self> { dec::<Self>(b).filter(|r| matches!(r.ver, 18 | REPLAY_VERSION) && r.setup.is_some() && MapData::from_bytes(&r.map.to_bytes()).is_some()) }
 }
 #[cfg(test)]
 mod t {
