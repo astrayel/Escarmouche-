@@ -148,7 +148,7 @@ Mesures sur la carte la plus chargée (2 304 m, tous les réglages au maximum, 8
 
 ## Animations
 
-`assetgen/soldat.py` sculpte les fantassins (squelette `BONES` de 18 os, posture `solve`, 4 niveaux de détail dans `MEN`) ; `python3 assetgen/build.py rifle` régénère un modèle. Les allures (`gait`) tirent la pose des pieds de la vitesse au sol : pas de glissement. `assetgen/anim.py` décrit les clips (`FOOT_CLIPS`, `CAV_CLIPS`) et les jeux de variantes (`FOOT_SETS`, `CAV_SETS`). Le rendu (`bridge/src/scene.rs`) y pioche par soldat, sans effet sur la simulation. Pour ajouter une variante : écrire le clip, le citer dans son jeu, lancer `python3 assetgen/anim.py`. Contrôle sans moteur : `python3 assetgen/preview.py rifle_b rest,slope sortie.png`.
+`assetgen/soldat.py` sculpte les fantassins (squelette `BONES` de 18 os, posture `solve`, 4 niveaux de détail dans `MEN`) ; `python3 assetgen/build.py rifle` régénère un modèle. Les allures (`gait`) tirent la pose des pieds de la vitesse au sol : pas de glissement. `assetgen/anim.py` décrit les tables communes (`foot.bones`, `horse.bones`, `anims.json`). Le moteur (`bridge/src/scene.rs`) gère 64 états d'animation avec une table propre facultative par modèle (`<modèle>.propre.bones` + `<modèle>.propre.json`, déjà livrée pour les 26 modèles à pied et à cheval), en repli sur les tables communes, sans effet sur la simulation. Pour ajouter ou remplacer des variantes via `.glb`, voir [docs/contrat-glb.md](docs/contrat-glb.md) et `tools/glb.py`. Contrôle sans moteur : `python3 assetgen/preview.py rifle_b rest,slope sortie.png`.
 
 ## Cartes de lieux réels
 
@@ -203,5 +203,5 @@ Champs ajoutés au format d'Overpass : `cap` (orientation imposée, en degrés),
 - Sons : déposer un fichier du même nom que ceux de `game/assets/audio` (`ogg`, `wav`, `mp3`) dans le dossier `sons` des données utilisateur (Options > Son).
 - Cartes : dossier `maps` des données utilisateur. L'hôte les transmet aux autres joueurs.
 - Modèles `.glb` (remplacement en masse) : `python3 tools/glb.py <exporter|verifier|integrer> <dossier> [filtres...]`.
-  - Contrat : `<modèle>.glb` (1 unité = 1 m, sol à Y = 0), un maillage, un matériau PBR, un jeu d'UV, albedo RGBA avec masque d'équipe dans l'alpha, normales tangentes, rugosité dans le canal vert, triangles ≤ 1,5 × le premier niveau d'origine, squelette reconnu par nom d'os (mêmes parents et pose de repos à 2 cm près).
-  - Les modèles et leurs actions suivent le [contrat GLB](docs/contrat-glb.md). Les modèles remplacés sont inscrits dans `game/assets/models/remplaces.txt` et sautés par `assetgen/build.py` (sauf `--force`).
+  - Contrat détaillé (maillage, squelette, 64 états `état.variante`, durées libres, propriétés `extras`) : [docs/contrat-glb.md](docs/contrat-glb.md).
+  - Si un modèle modifie ou ajoute des animations, `integrer` écrit une table autonome `<modèle>.propre.bones` + `<modèle>.propre.json` (empreinte `rig`), les tables communes (`foot.bones`, `horse.bones`, `anims.json`) restant intactes. Les modèles remplacés sont inscrits dans `game/assets/models/remplaces.txt` et sautés par `assetgen/build.py` (sauf `--force`).

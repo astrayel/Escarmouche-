@@ -1,15 +1,15 @@
-## Contrat commun entre le pipeline et le jeu (v1, 2026-12-31)
+# Contrat commun entre le pipeline et le jeu (v1, 2026-12-31)
 
-### Fichier, maillage et textures
+## Fichier, maillage et textures
 
-- Un fichier par modèle et par camp : `<modèle>_b.glb` et `<modèle>_r.glb`. Modèles : `rifle sabre smg lmg sniper grenadier sapper flamer officer medic crew cav_sabre cav_rifle`, soit 26 fichiers.
+- Un fichier par modèle et par camp : `<modèle>_b.glb` et `<modèle>_r.glb`. Modèles couverts par ce contrat : `rifle sabre smg lmg sniper grenadier sapper flamer officer medic crew cav_sabre cav_rifle`, soit 26 fichiers (étape 1). Les modèles rigides sans os (`mortar`, `hmg`) et les véhicules, pièces, bateaux et avions suivent des règles distinctes (étapes 2 et 3).
 - 1 unité = 1 m. Dans le `.glb`, Y vers le haut, sol à Y = 0, regard vers +Z. Dans Blender : sol à Z = 0, regard vers -Y.
 - Un seul maillage, un seul matériau, un seul jeu d'UV. Ni clé de forme, ni objet annexe.
 - Triangles : au plus 1,5 fois l'original, qui en a environ 9 500 à pied et 10 200 à cheval. Le jeu calcule les niveaux lointains.
 - Textures de 1024 × 1024 : couleur avec le **masque d'équipe dans l'alpha** (opaque sur le tissu à teinter, transparent ailleurs), normales tangentes, rugosité dans le canal vert.
 - Deux os au plus par sommet ; au-delà, seuls les deux plus lourds sont gardés.
 
-### Squelette
+## Squelette
 
 Mêmes noms, mêmes parents, même pose de repos (2 cm près) que le modèle exporté par le jeu. L'ordre des os est libre. Aucun os ajouté ni retiré. `R` est la droite du soldat.
 
@@ -17,23 +17,24 @@ Mêmes noms, mêmes parents, même pose de repos (2 cm près) que le modèle exp
 - **À cheval, 34 os** : les mêmes, avec `bassin` enfant de `corps` (racine) ; `corps` → `encolure` → `tete_ch` ; `corps` → `queue` ; quatre jambes `cuisse…` → `canon…` → `sabot…`, suffixes `AVD AVG ARD ARG`.
 - La racine reste sur place : elle peut osciller, jamais avancer. Le jeu déplace l'unité.
 
-### Actions
+## Actions
 
 - **Nom** : `état.variante`, minuscules sans accent. L'état est le texte avant le premier point. Les 64 états sont listés plus bas ; tout autre nom est signalé et ignoré.
 - **Remplacement** : dès qu'un modèle a une action pour un état, seules les siennes servent. Sans action pour un état, le jeu garde son affichage actuel.
 - **Parents** : sans action pour `aimb`, `kneelb`, `proneb`, `idle_short`, `idle_lead` ou `run_fight`, le modèle prend ses propres `aim`, `kneel`, `prone`, `idle`, `idle` ou `run`, avant les clips du jeu.
 - **Première variante** : `état` seul ou `état.base`, sinon la première par ordre alphabétique. Le jeu commence tout repos par elle. 255 variantes au plus par état.
 - **Doublons** : `idle.fume.001`, renommé par Blender, compte comme une variante de plus, avec avertissement.
-- **Anciens noms** : un export de `glb.py` contient les clips d'origine du jeu (`run`, `trail`, `kneelb1`…), un export du Studio en contient 13 sous des noms français (`Course`, `Repos`…). Les deux restent acceptés et alimentent les états qui les utilisent aujourd'hui, donc s'ajoutent aux nouvelles actions du même état tant qu'ils sont dans le fichier. Si toutes les actions d'un état sont identiques à celles du jeu, l'état est considéré comme non fourni.
+- **Anciens noms** : un export de `glb.py` ou du Studio contient tous les clips du modèle sous leur nom (`run`, `trail`, `kneelb1`… ou `état.variante` pour une table propre). Les 13 anciens noms français du Studio (`Course`, `Repos`…) restent acceptés comme alias. Ces anciens noms alimentent les états qui les utilisent aujourd'hui, donc s'ajoutent aux nouvelles actions du même état tant qu'ils sont dans le fichier. Si toutes les actions d'un état sont identiques à celles du jeu, l'état est considéré comme non fourni.
 
-### Clés
+## Clés et refus
 
-- Translation, rotation (quaternion) et échelle des os, **interpolation linéaire uniquement**. Des clés de Bézier sortent en `CUBICSPLINE`, que le lecteur du jeu ne sait pas lire.
+- Translation, rotation (quaternion) et échelle des os, **interpolation linéaire (`LINEAR`) ou paliers (`STEP`) uniquement**. Des clés de Bézier sortent en `CUBICSPLINE`, refusées par l'outil (et ignorées avec avertissement pour une unité personnalisée dans `units/`).
 - Contraintes et IK cuites en clés avant l'export. Première clé à 0 s, 30 clés par seconde en mouvement rapide.
 - Dans un cycle, la dernière clé est identique à la première.
-- Aucune valeur non finie, aucun os qui tourne de plus de 90° entre deux images, aucun sommet à plus de 2 cm sous le sol.
+- **Refus** : interpolation `CUBICSPLINE`, valeurs non finies dans les pistes, table propre dépassant 16 384 images (avertissement au-delà de 4 000 images), plus de 255 variantes pour un état.
+- **Avertissements** : os qui tourne de plus de 90° entre deux images, sommet à plus de 2 cm sous le sol, racine qui avance au lieu de rester sur place, cycle non bouclé, doublon `.001`, action non rattachée à un état connu.
 
-### Propriétés facultatives d'une action
+## Propriétés facultatives d'une action
 
 Propriétés personnalisées Blender, exportées dans `animations[i].extras` :
 
@@ -46,7 +47,7 @@ Propriétés personnalisées Blender, exportées dans `animations[i].extras` :
 
 Pour un ancien nom, les défauts sont ceux du clip d'origine.
 
-### Export Blender 5.3.0
+## Export Blender 5.3.0
 
 ```python
 for a in bpy.data.actions:
@@ -58,7 +59,7 @@ bpy.ops.export_scene.gltf(filepath=..., export_format="GLB",
 
 Essayé avec `bpy` 5.3.0 : noms, propriétés et clés linéaires arrivent intacts, y compris après enregistrement et relecture du `.blend`. `export_force_sampling=True` (défaut) recalcule les clés et modifie les durées.
 
-### Lecture d'un état
+## Lecture d'un état
 
 | Lecture | Règle |
 |---|---|
@@ -70,7 +71,7 @@ Essayé avec `bpy` 5.3.0 : noms, propriétés et clés linéaires arrivent intac
 
 La simulation décide de tout le reste : cadence, vitesse, mort. Une animation ne retarde jamais une action ; un tir coupe la précédente.
 
-### Les 64 états
+## Les 64 états
 
 Une ligne en gras est un état nouveau. « Fantassins » désigne les dix modèles à pied hors `crew`.
 

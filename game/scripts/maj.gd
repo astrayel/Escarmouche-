@@ -14,7 +14,7 @@ func check() -> void:
 	if not _safe(url): return _say("MAJ_URL")
 	if not await _fetch(LIST): return _say("MAJ_NET")
 	raw = part; var n := _parse(raw.get_string_from_utf8()); if n.is_empty(): return _say("MAJ_BAD")
-	var old := _parse(FileAccess.get_file_as_string(dir.path_join(LIST)) if FileAccess.file_exists(dir.path_join(LIST)) else "")
+	var old := _local()
 	if n.build > old.get("build", 0):
 		news = n; todo = n.files.keys().filter(func(f): return not FileAccess.file_exists(dir.path_join(f)) or old.get("files", {}).get(f, {}).get("sha256") != n.files[f].sha256)
 		for f in todo:
@@ -83,6 +83,11 @@ func _thread(f: Callable) -> Variant:
 	while t.is_alive(): await get_tree().process_frame
 	return t.wait_to_finish()
 
+func _local() -> Dictionary: var p := dir.path_join(LIST); return _parse(FileAccess.get_file_as_string(p)) if FileAccess.file_exists(p) else {}
+## Version affichée au menu, suivie de la date du commit compilé (heure locale) si le jeu est exporté.
+func label() -> String:
+	var v := "v" + str(ProjectSettings.get_setting("application/config/version")); var d := _local()
+	return v + " · " + Time.get_datetime_string_from_unix_time(int(d.build) + Time.get_time_zone_from_system().bias * 60, true).left(16) if d else v
 ## Manifeste contrôlé, ou vide. Un nom de fichier ne peut ni sortir du dossier du jeu, ni viser la configuration.
 func _parse(t: String) -> Dictionary:
 	var j := JSON.new(); if j.parse(t) != OK or not j.data is Dictionary: return {}

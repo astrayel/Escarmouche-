@@ -211,12 +211,15 @@ def build_and_install_model(mname: str, mdir: Path, has_propre: bool) -> list[in
         atomic_install(out_stage / f"{mname}_n{sfx}.png", MODELS_DIR / f"{mname}_n{sfx}.png")
 
     pb = MODELS_DIR / f"{mname}.propre.bones"
-    ps = MODELS_DIR / f"{mname}.propre.sha256"
+    pj = MODELS_DIR / f"{mname}.propre.json"
+    old_ps = MODELS_DIR / f"{mname}.propre.sha256"
     if has_propre:
         atomic_install(mdir / "propre.bones", pb)
-        atomic_install(mdir / "propre.sha256", ps)
+        atomic_install(mdir / "propre.json", pj)
+        if old_ps.exists():
+            old_ps.unlink()
     else:
-        for p in (pb, ps):
+        for p in (pb, pj, old_ps):
             if p.exists():
                 p.unlink()
 
@@ -233,12 +236,15 @@ def record_replaced(names: list[str]) -> None:
     os.replace(tmp, REPLACED_FILE)
 
 
-def table_stamp(inf: dict) -> str:
+def rig_stamp(inf: dict) -> str:
     import hashlib
-    parts = [f"{int(inf['bones'])}:{int(inf['frames'])}"]
-    for k in sorted(inf["clips"].keys()):
-        c = inf["clips"][k]
-        parts.append(f"{k}={int(c[0])},{int(c[1])},{int(c[2])},{float(c[3]):.4f}")
+    if "rig" not in inf:
+        return hashlib.sha256(str(int(inf["bones"])).encode()).hexdigest()
+    r = inf["rig"]
+    parts = [
+        f"{r['names'][i]}:{int(r['parents'][i])}:{float(r['rest'][i][0]):.4f},{float(r['rest'][i][1]):.4f},{float(r['rest'][i][2]):.4f}"
+        for i in range(len(r["names"]))
+    ]
     return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
@@ -252,7 +258,7 @@ def rig_name_for(mname: str) -> str:
 
 
 def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
-    """Injecte toutes les animations avec leurs clés exactes (sans rééchantillonnage 30 Hz) dans le .glb."""
+    """Injecte toutes les animations avec leurs clés exactes et extras dans le .glb."""
     rname = rig_name_for(mname)
     if not rname:
         return 0
@@ -265,10 +271,28 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
         return 0
 
     nb = int(inf["bones"]); nf = int(inf["frames"])
+    clips_meta = inf["clips"]
+    gait = set(inf.get("gait", []))
+    poids_map = {}
     pb = MODELS_DIR / f"{mname}.propre.bones"
-    ps = MODELS_DIR / f"{mname}.propre.sha256"
-    if pb.exists() and ps.exists() and ps.read_text().strip() == table_stamp(inf) and pb.stat().st_size == nb * nf * 48:
-        bones_path = pb
+    pj = MODELS_DIR / f"{mname}.propre.json"
+    if pb.exists() and pj.exists():
+        try:
+            pd = json.loads(pj.read_text())
+            if pd.get("table") == rname and pd.get("rig") == rig_stamp(inf) and int(pd.get("bones", 0)) == nb:
+                pnf = int(pd.get("frames", 0))
+                if pnf > 0 and pb.stat().st_size == nb * pnf * 48:
+                    nf = pnf
+                    clips_meta = pd["clips"]
+                    gait = set(pd.get("gait", []))
+                    poids_map = pd.get("poids", {})
+                    bones_path = pb
+                else:
+                    bones_path = MODELS_DIR / f"{rname}.bones"
+            else:
+                bones_path = MODELS_DIR / f"{rname}.bones"
+        except Exception:
+            bones_path = MODELS_DIR / f"{rname}.bones"
     else:
         bones_path = MODELS_DIR / f"{rname}.bones"
     data = np.fromfile(bones_path, "<f4").reshape(nf, nb, 3, 4)
@@ -276,11 +300,16 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
     names = inf["rig"]["names"]
     par = [int(p) for p in inf["rig"]["parents"]]
     rests = [np.vstack([np.array(r, dtype=np.float64).reshape(3, 4), [0, 0, 0, 1]]) for r in inf["rig"]["rest"]]
-    gait = set(inf.get("gait", []))
+
+    gait_speed = {"crawl": 0.9, "walk": 1.5, "walk_hurt": 1.3, "cwalk": 1.6, "flee": 3.3, "run": 2.9, "run_fight": 2.9, "srun": 2.9, "haul": 2.0, "cgallop_s": 7.8, "cgallop_r": 7.8, "cgstrike": 7.8, "cgaim": 7.8, "cflee": 8.4}
 
     def clip_rate(cname: str) -> float:
-        c = inf["clips"][cname]; m = float(c[3])
-        return m if cname not in gait else float(c[1]) * (1.5 if m < 1.5 else (2.9 if m < 3.0 else 7.8)) / m
+        c = clips_meta[cname]; m = float(c[3])
+        if cname not in gait:
+            return m
+        st = cname.split(".", 1)[0]
+        spd = gait_speed.get(st, 1.5 if m < 1.5 else (2.9 if m < 3.0 else 7.8))
+        return float(c[1]) * spd / max(m, 0.05)
 
     raw = glb_path.read_bytes()
     jlen = struct.unpack_from("<I", raw, 12)[0]
@@ -309,9 +338,9 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
         accs.append(acc)
         return acc_idx
 
-    for cname in sorted(inf["clips"].keys()):
-        f0, n, loop, _ = inf["clips"][cname]
-        f0, n, loop = int(f0), int(n), int(loop)
+    for cname in sorted(clips_meta.keys()):
+        f0, n, loop, rate_v = clips_meta[cname]
+        f0, n, loop, rate_v = int(f0), int(n), int(loop), float(rate_v)
         cyc = loop == n
         fps = clip_rate(cname)
         nk = n + (1 if cyc else 0)
@@ -366,7 +395,20 @@ def write_exact_glb_animations(glb_path: Path, mname: str) -> int:
                 s_idx = len(samplers); samplers.append({"input": t_acc, "interpolation": "LINEAR", "output": sc_acc})
                 channels.append({"sampler": s_idx, "target": {"node": nidx, "path": "scale"}})
 
-        gl["animations"].append({"name": cname, "channels": channels, "samplers": samplers})
+        anim_obj = {"name": cname, "channels": channels, "samplers": samplers}
+        extras = {}
+        if cname in gait:
+            extras["metres"] = round(rate_v, 4)
+        else:
+            extras["ips"] = round(rate_v, 4)
+            if 0 < loop < n and rate_v > 0.0:
+                extras["respiration"] = round((n - loop) / rate_v, 4)
+        pw = float(poids_map.get(cname, 1.0))
+        if abs(pw - 1.0) > 1e-4:
+            extras["poids"] = round(pw, 4)
+        if extras:
+            anim_obj["extras"] = extras
+        gl["animations"].append(anim_obj)
 
     while len(bin_buf) % 4:
         bin_buf.append(0)
@@ -456,21 +498,28 @@ def main() -> int:
                     print(f"REFUS {mname} : {r}")
                 continue
 
+            st = entry.get("stats", {})
             if action == "exporter":
                 nclips = write_exact_glb_animations(target_dir / f"{mname}.glb", mname)
                 print(f"OK {mname} : exporté ({nclips} clips)")
             elif action == "verifier":
-                st = entry.get("stats", {})
-                chg = entry.get("changed", [])
-                act_txt = f", actions {st.get('actions_received', 0)}/{st.get('actions_expected', 0)}" if "actions_expected" in st else ""
-                chg_txt = f", modifiés: {','.join(chg)}" if chg else ", table commune"
-                print(f"OK {mname} : {st.get('tris', 0)}/{st.get('orig_tris', 0)} tris{act_txt}{chg_txt}")
+                prov = st.get("provided", {})
+                inh = st.get("inherited", {})
+                nmiss = st.get("new_missing", [])
+                frames = st.get("frames", 0)
+                mib = st.get("mib", 0.0)
+                prov_txt = ", ".join(f"{k}({v})" for k, v in sorted(prov.items())) if prov else "aucun (table commune)"
+                inh_txt = f", hérités: {','.join(f'{k}<-{v}' for k, v in sorted(inh.items()))}" if inh else ""
+                miss_txt = f", nouveaux absents: {len(nmiss)}" if nmiss else ""
+                print(f"OK {mname} : {st.get('tris', 0)}/{st.get('orig_tris', 0)} tris, {frames} images ({mib:.2f} Mio), fournis: {prov_txt}{inh_txt}{miss_txt}")
             elif action == "integrer":
                 try:
                     lods_tris = build_and_install_model(mname, stage_dir / mname, bool(entry.get("has_propre")))
                     integrated.append(mname)
-                    chg = entry.get("changed", [])
-                    tbl_txt = f"table propre ({len(chg)} clips)" if entry.get("has_propre") else "table commune"
+                    frames = st.get("frames", 0)
+                    mib = st.get("mib", 0.0)
+                    prov = st.get("provided", {})
+                    tbl_txt = f"table propre ({len(prov)} états, {frames} images, {mib:.2f} Mio)" if entry.get("has_propre") else "table commune"
                     print(f"OK {mname} : intégré {lods_tris} tris, {tbl_txt}")
                 except Exception as exc:
                     had_refusal = True

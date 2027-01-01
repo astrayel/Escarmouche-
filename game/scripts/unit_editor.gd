@@ -56,6 +56,8 @@ var custom_root: Node3D
 var custom_mesh: Mesh = null
 var custom_glb_path := ""
 var custom_mesh_file := ""
+var custom_baked := {}
+var custom_baked_key := ""
 var custom_anim_players: Array = []
 var preview_cam: Camera3D
 var preview_sun: DirectionalLight3D
@@ -85,7 +87,12 @@ var squad_form := 0
 var show_ranges := false
 var ground_mode := 0
 var light_mode := 0
-var preview_anim := "idle"
+var model_anims: Array = []
+var preview_state := ""
+var preview_clip_name := ""
+var anim_grid: GridContainer
+var anim_filter: LineEdit
+var anim_count_lbl: Label
 var anim_paused := false
 var anim_loop := true
 var anim_speed := 1.0
@@ -149,7 +156,7 @@ func _load_custom_powers() -> void:
 		if not replaced: powers.append(cp)
 
 func _reset_cur() -> void:
-	custom_mesh = null; custom_mesh_file = ""; custom_tex_file = ""; tex_dirty = false; tex_model_key = ""
+	custom_mesh = null; custom_mesh_file = ""; custom_glb_path = ""; custom_baked = {}; custom_baked_key = ""; custom_tex_file = ""; tex_dirty = false; tex_model_key = ""
 	cur = {
 		"format": "escarmouche-unit-v1",
 		"id": "unite_" + str(int(Time.get_unix_time_from_system()) % 10000),
@@ -218,12 +225,13 @@ func _build() -> void:
 	vp = SubViewport.new(); vp.own_world_3d = true; vp.msaa_3d = Viewport.MSAA_4X; vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS; vpc.add_child(vp)
 	_init_3d_stage()
 
-	# Barre rapide d'animations (sélecteur des 13 animations + lecture/pause + VFX)
+	# Barre rapide d'animations (états et variantes du modèle affiché + lecture/pause + VFX)
 	var anim_row := HBoxContainer.new(); anim_row.add_theme_constant_override("separation", 5); mid.add_child(anim_row)
-	var anim_opt := App.choice(ANIMS.map(func(a): return a[0]), 0, func(i): preview_anim = ANIMS[i][1]; anim_paused = false; _update_preview_mesh(), 155)
+	var anim_opt := App.choice([], 0, func(i): _select_model_anim(i), 185)
 	anim_row.add_child(anim_opt); controls["anim_opt"] = anim_opt
-	for qa in [["Repos", 0], ["Marche", 2], ["Course", 3], ["Visée", 5], ["Rech.", 7], ["Assaut", 8], ["Mort", 11]]:
-		var b := App.button(qa[0], func(): anim_opt.selected = qa[1]; preview_anim = ANIMS[qa[1]][1]; anim_paused = false; _update_preview_mesh(), 60)
+	for qa in [["Repos", ["idle", "idle_short", "idle_lead", "sidle", "cidle_r", "cidle_s"]], ["Marche", ["walk", "cwalk"]], ["Course", ["run", "run_fight", "srun", "cgallop_r", "cgallop_s"]], ["Visée", ["aim", "aimb", "caim"]], ["Rech.", ["reload", "reload_kneel", "reload_prone"]], ["Assaut", ["sstrike", "cstrike", "cgstrike"]], ["Mort", ["deathb", "deathf", "cdeath"]]]:
+		var states: Array = qa[1]
+		var b := App.button(qa[0], func(): _select_first_state(states), 60)
 		b.custom_minimum_size.y = 32; anim_row.add_child(b)
 	var pause_b := App.button("❚❚", func(): anim_paused = not anim_paused, 34); pause_b.custom_minimum_size.y = 32; anim_row.add_child(pause_b)
 	var sp_v := Control.new(); sp_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; anim_row.add_child(sp_v)
@@ -333,14 +341,8 @@ func _build() -> void:
 	tex_btns.add_child(App.button("Importer PNG", _import_png_dialog))
 	tex_btns.add_child(App.button("Réinitialiser", _reset_texture))
 
-	# Onglet 4 : Éditeur simple d'Animations (13 animations + timeline + vitesse)
-	t_anim.add_child(App.text("Bibliothèque d'animations", 14, App.GOLD, true))
-	var ag := GridContainer.new(); ag.columns = 3; t_anim.add_child(ag)
-	for i in ANIMS.size():
-		var ab := App.button(ANIMS[i][0], func():
-			controls.anim_opt.selected = i; preview_anim = ANIMS[i][1]; anim_paused = false; _update_preview_mesh()
-		, 132); ab.custom_minimum_size.y = 32; ag.add_child(ab)
-	t_anim.add_child(HSeparator.new()); t_anim.add_child(App.text("Contrôle & Timeline", 14, App.GOLD, true))
+	# Onglet 4 : Animations du modèle affiché (timeline, vitesse, filtre, tous les états et variantes)
+	t_anim.add_child(App.text("Contrôle & Timeline", 14, App.GOLD, true))
 	timeline_lbl = App.text("Image : 0 / 1", 13, App.DIM); t_anim.add_child(timeline_lbl)
 	timeline_slider = HSlider.new(); timeline_slider.min_value = 0; timeline_slider.max_value = 1; timeline_slider.step = 1
 	timeline_slider.value_changed.connect(func(v):
@@ -354,6 +356,12 @@ func _build() -> void:
 	t_anim.add_child(App.row("Vitesse d'animation (×)", aspd)); controls["anim_speed"] = aspd
 	var aloop := CheckButton.new(); aloop.text = "Lecture en boucle"; aloop.button_pressed = true; aloop.toggled.connect(func(v): anim_loop = v); t_anim.add_child(aloop)
 	var apause := CheckButton.new(); apause.text = "Mode image par image (Pause)"; apause.toggled.connect(func(v): anim_paused = v); t_anim.add_child(apause)
+	t_anim.add_child(HSeparator.new())
+	anim_count_lbl = App.text("États et variantes du modèle", 14, App.GOLD, true); t_anim.add_child(anim_count_lbl)
+	anim_filter = LineEdit.new(); anim_filter.placeholder_text = "Filtrer (ex : crawl, reload, death, run…)"
+	anim_filter.text_changed.connect(func(_s): _rebuild_anim_grid()); t_anim.add_child(anim_filter)
+	var asc := ScrollContainer.new(); asc.custom_minimum_size.y = 360; asc.size_flags_vertical = Control.SIZE_EXPAND_FILL; asc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; t_anim.add_child(asc)
+	anim_grid = GridContainer.new(); anim_grid.columns = 2; anim_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL; asc.add_child(anim_grid)
 
 	# Onglet 5 : Armes + Réglage fin
 	var w_labels := weapons.map(func(w): return "%s (%d dmg, %d m)" % [w[_lang()], int(w.w.dmg), int(w.w.range / 100)])
@@ -663,9 +671,7 @@ func _build_rigged_export_scene(data: Dictionary, mname: String) -> Node3D:
 		if controls.tint_on.button_pressed: mat.albedo_color = controls.tint_col.color
 		var mi := MeshInstance3D.new(); mi.name = "UnitMesh"; mi.material_override = mat; mi.mesh = custom_mesh
 		root_3d.add_child(mi); mi.owner = root_3d; place.call(mi); return root_3d
-	var horse := mname.begins_with("cav_")
-	var pairs := ANIMS.map(func(a): return [_anim_name(a), a[3] if horse else a[2]])
-	var root_3d := Assets.build_export_scene(mname, pairs, tex_work_img, {"escarmouche_unit": data})
+	var root_3d := Assets.build_export_scene(mname, [], tex_work_img, {"escarmouche_unit": data})
 	root_3d.name = str(data.id)
 	var skel := root_3d.get_node_or_null("Armature") as Node3D
 	if skel: place.call(skel)
@@ -689,7 +695,10 @@ func _export_glb_dialog() -> void:
 	fd.current_file = str(_collect_form().id) + ".glb"
 	fd.file_selected.connect(func(p: String):
 		var data := _collect_form()
-		var root_3d := _build_rigged_export_scene(data, _current_model_name())
+		var mname := _current_model_name()
+		var root_3d := _build_rigged_export_scene(data, mname)
+		var ap := _find_anim_player(root_3d)
+		var n_anims := ap.get_animation_list().size() if ap != null else 0
 		var doc := GLTFDocument.new(); var st := GLTFState.new()
 		var err := doc.append_from_scene(root_3d, st)
 		if err == OK: err = doc.write_to_filesystem(st, p)
@@ -698,7 +707,7 @@ func _export_glb_dialog() -> void:
 		var jf := FileAccess.open(json_path, FileAccess.WRITE)
 		if jf: jf.store_string(JSON.stringify(data, "\t")); jf.close()
 		if err == OK:
-			note.modulate = Color("86efac"); note.text = "Export 3D riggé + %d animations réussi : %s + %s" % [ANIMS.size(), p.get_file(), json_path.get_file()]
+			note.modulate = Color("86efac"); note.text = "Export 3D riggé + %d animations réussi : %s + %s" % [n_anims, p.get_file(), json_path.get_file()]
 		else:
 			note.modulate = Color("ff8a5a"); note.text = "Erreur export 3D (code %d)" % err
 		fd.queue_free()
@@ -766,20 +775,110 @@ func _load_custom_glb(path: String, copy_to_units: bool) -> bool:
 	else:
 		custom_mesh_file = path.get_file()
 		custom_glb_path = path
+	custom_baked = {}; custom_baked_key = ""
 	if "mesh_lbl" in controls: controls.mesh_lbl.text = "Modèle 3D personnalisé : " + custom_mesh_file
 	_update_preview_mesh()
 	return true
 
 func _clear_custom_mesh() -> void:
-	custom_mesh = null; custom_mesh_file = ""; custom_glb_path = ""; custom_anim_players.clear()
+	custom_mesh = null; custom_mesh_file = ""; custom_glb_path = ""; custom_baked = {}; custom_baked_key = ""; custom_anim_players.clear()
 	if "mesh_lbl" in controls: controls.mesh_lbl.text = "Modèle natif du jeu"
 	tex_model_key = ""; _ensure_texture_loaded(); _update_preview_mesh()
 
+func _ensure_custom_baked(mname: String) -> void:
+	if custom_glb_path == "" or not FileAccess.file_exists(custom_glb_path):
+		custom_baked = {}; custom_baked_key = ""; return
+	var key := custom_glb_path + "|" + mname
+	if custom_baked_key == key: return
+	custom_baked_key = key
+	custom_baked = Assets.bake_glb_to_game_mesh(custom_glb_path, mname)
+
+func _active_anim_table(mname: String) -> Dictionary:
+	if not custom_baked.is_empty() and custom_baked.has("propre_dict") and not custom_baked.propre_dict.is_empty():
+		return custom_baked.propre_dict
+	return Assets.table_info(mname)
+
+func _select_model_anim(idx: int) -> void:
+	if idx < 0 or idx >= model_anims.size(): return
+	preview_state = str(model_anims[idx][1]); preview_clip_name = str(model_anims[idx][2])
+	if "anim_opt" in controls and controls.anim_opt.selected != idx: controls.anim_opt.selected = idx
+	anim_paused = false; _update_preview_mesh()
+
+func _select_first_state(states: Array) -> void:
+	for st in states:
+		for i in model_anims.size():
+			if str(model_anims[i][1]) == str(st):
+				_select_model_anim(i); return
+
+func _rebuild_anim_grid() -> void:
+	if anim_grid == null: return
+	for c in anim_grid.get_children(): anim_grid.remove_child(c); c.queue_free()
+	var q := anim_filter.text.strip_edges().to_lower() if anim_filter else ""
+	for i in model_anims.size():
+		var lbl := str(model_anims[i][0])
+		if q != "" and not lbl.to_lower().contains(q): continue
+		var idx := i
+		var ab := App.button(lbl, func(): _select_model_anim(idx), 196)
+		ab.custom_minimum_size.y = 30; anim_grid.add_child(ab)
+
+func _refresh_model_anims(mname: String) -> void:
+	_ensure_custom_baked(mname)
+	var info := _active_anim_table(mname)
+	var sets_d: Dictionary = info.get("sets", {})
+	var clips_d: Dictionary = info.get("clips", {})
+	var states := sets_d.keys(); states.sort()
+	var entries: Array = []
+	var seen_clips := {}
+	for st in states:
+		var variants: Array = sets_d[st]
+		for cn in variants:
+			var s_st := str(st); var s_cn := str(cn)
+			seen_clips[s_cn] = true
+			entries.append([s_st if s_cn == s_st else "%s · %s" % [s_st, s_cn], s_st, s_cn])
+	var extra_clips := clips_d.keys(); extra_clips.sort()
+	for cn in extra_clips:
+		var s_cn := str(cn)
+		if s_cn not in seen_clips:
+			entries.append([s_cn, s_cn.get_slice(".", 0), s_cn])
+	var same := entries.size() == model_anims.size()
+	if same:
+		for i in entries.size():
+			if entries[i][1] != model_anims[i][1] or entries[i][2] != model_anims[i][2]: same = false; break
+	if not same or ("anim_opt" in controls and controls.anim_opt.item_count == 0 and entries.size() > 0):
+		model_anims = entries
+		if anim_count_lbl: anim_count_lbl.text = "États et variantes (%d animations · %d états)" % [model_anims.size(), states.size()]
+		var opt: OptionButton = controls.get("anim_opt")
+		if opt:
+			opt.clear()
+			for e in model_anims: opt.add_item(str(e[0]))
+		_rebuild_anim_grid()
+		var pick := -1
+		for i in model_anims.size():
+			if model_anims[i][1] == preview_state and model_anims[i][2] == preview_clip_name: pick = i; break
+		if pick < 0:
+			for st in ["idle", "idle_short", "idle_lead", "sidle", "cidle_r", "cidle_s"]:
+				for i in model_anims.size():
+					if model_anims[i][1] == st: pick = i; break
+				if pick >= 0: break
+		if pick < 0 and model_anims.size() > 0: pick = 0
+		if pick >= 0:
+			preview_state = str(model_anims[pick][1]); preview_clip_name = str(model_anims[pick][2])
+			if opt: opt.selected = pick
+
 # ---------------------------------------------------------------- RENDU 3D PREVIEW
 func _update_preview_mesh() -> void:
-	if DisplayServer.get_name() == "headless" or preview_mi == null or not ("costume" in controls): return
-	_ensure_texture_loaded()
+	if not ("costume" in controls): return
 	var mname := _current_model_name()
+	_refresh_model_anims(mname)
+	var info := _active_anim_table(mname)
+	var clips: Dictionary = info.get("clips", {})
+	if not clips.is_empty():
+		var cname := preview_clip_name if clips.has(preview_clip_name) else str(clips.keys()[0])
+		var c: Array = clips[cname]
+		preview_clip = Vector4(float(c[0]), float(c[1]), float(c[2]), Assets.rate_in(info, cname, preview_state) / maxf(1.0, float(c[1])))
+		if timeline_slider: timeline_slider.max_value = maxf(0.0, float(c[1]) - 1.0)
+	if DisplayServer.get_name() == "headless" or preview_mi == null: return
+	_ensure_texture_loaded()
 	var horse: bool = str(COSTUMES[controls.costume.selected]).begins_with("cav_")
 	var n := int(controls.squad.value) if show_squad else 1
 	var sc := clampf(float(controls.scale.value), 0.75, 1.45)
@@ -799,7 +898,8 @@ func _update_preview_mesh() -> void:
 
 	for ch in custom_root.get_children(): ch.queue_free()
 	custom_anim_players.clear()
-	if custom_mesh != null:
+	var use_baked_rig: bool = custom_mesh != null and not custom_baked.is_empty() and not bool(custom_baked.get("rigid", true))
+	if custom_mesh != null and not use_baked_rig:
 		preview_mi.visible = false
 		var mat := StandardMaterial3D.new()
 		mat.roughness = float(controls.roughness.value); mat.metallic = float(controls.metallic.value)
@@ -821,19 +921,14 @@ func _update_preview_mesh() -> void:
 					custom_anim_players.append(ap)
 					var al := ap.get_animation_list()
 					if al.size() > 0:
-						var wanted := ""
-						for a in ANIMS:
-							if a[1] == preview_anim: wanted = _anim_name(a)
-							var cl: Array = Assets.info["horse" if horse else "foot"].clips[a[3] if horse else a[2]]  # glTF ne transporte pas les boucles : celles du jeu font foi
-							if _anim_name(a) in al and int(cl[2]) == int(cl[1]): ap.get_animation(_anim_name(a)).loop_mode = Animation.LOOP_LINEAR
 						ap.speed_scale = anim_speed
-						ap.play(wanted if wanted in al else al[0])
+						ap.play(preview_clip_name if preview_clip_name in al else al[0])
 			else:
 				var mi := MeshInstance3D.new(); mi.mesh = custom_mesh; mi.material_override = mat
 				mi.transform = Transform3D(rot_b, calc_pos.call(i)); custom_root.add_child(mi)
 	else:
 		preview_mi.visible = true
-		var ms: ArrayMesh = Assets.mesh(mname)[0][0]
+		var ms: ArrayMesh = custom_baked.mesh if use_baked_rig else Assets.mesh(mname)[0][0]
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true; mm.mesh = ms; mm.instance_count = n
 		var base := _tint_color(); base.a = clampf(float(controls.wear.value), 0.0, 0.65)
 		for i in n:
@@ -841,21 +936,14 @@ func _update_preview_mesh() -> void:
 			mm.set_instance_color(i, base)
 		preview_mi.multimesh = mm
 		var mat := Assets.material(mname, 0).duplicate() as ShaderMaterial
+		if use_baked_rig:
+			if "albedo" in custom_baked: mat.set_shader_parameter("tex_a", custom_baked.albedo)
+			if "normal" in custom_baked: mat.set_shader_parameter("tex_n", custom_baked.normal)
+			if "table" in custom_baked: mat.set_shader_parameter("bones", custom_baked.table)
 		if tex_dirty and tex_work_img != null:
 			mat.set_shader_parameter("tex_a", ImageTexture.create_from_image(tex_work_img))
 		preview_mi.material_override = mat
 
-	var clips: Dictionary = Assets.info.horse.clips if horse else Assets.info.foot.clips
-	var cname := "ridle" if horse else "idle"
-	for a in ANIMS:
-		if a[1] == preview_anim:
-			var wanted: String = a[3] if horse else a[2]
-			if clips.has(wanted): cname = wanted
-			break
-	var c: Array = clips.get(cname, clips.values()[0])
-	preview_clip = Vector4(float(c[0]), float(c[1]), float(c[2]), Assets.rate("horse" if horse else "foot", cname) / maxf(1.0, float(c[1])))
-	if timeline_slider:
-		timeline_slider.max_value = maxf(0.0, float(c[1]) - 1.0)
 	_update_3d_rings()
 
 # ---------------------------------------------------------------- DONNÉES, BANC D'ESSAI & FORMULAIRE
@@ -1044,7 +1132,7 @@ func _sync_form() -> void:
 	if str(vfx.get("aura_color", "")).length() >= 6: controls.vfx_aura.color = Color(str(vfx.aura_color))
 	if str(vfx.get("magic_color", "")).length() >= 6: controls.vfx_magic.color = Color(str(vfx.magic_color))
 
-	custom_mesh = null; custom_mesh_file = str(ap.get("custom_mesh", ""))
+	custom_mesh = null; custom_glb_path = ""; custom_baked = {}; custom_baked_key = ""; custom_mesh_file = str(ap.get("custom_mesh", ""))
 	if custom_mesh_file != "" and FileAccess.file_exists(Rules.units_dir().path_join(custom_mesh_file)):
 		_load_custom_glb(Rules.units_dir().path_join(custom_mesh_file), false)
 	else:
