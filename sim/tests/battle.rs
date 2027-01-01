@@ -318,3 +318,32 @@ fn poseurs_de_pont_selon_le_terrain() {
     w.apply(0, Cmd::Muster { army: 0 });
     assert!(count(&w, 0) > 0);
 }
+
+#[test]
+fn crateres_impacts_repetes() {
+    let x = 64 * M;
+    let centre = 64 * 129 + 64;
+    let mut m = flat();
+    m.height.fill(500);
+    m.objs.push(Obj { k: o::CRATER, x: 3200, y: 3200, rot: 0, v: 20, w: 0 });
+    let mut w = World::new(setup(2, MODE_FIXED, 0, 0, 5), m);
+    assert_eq!(w.height[32 * 129 + 32], 330, "cratère de la carte inchangé");
+    for legacy in [false, true] {
+        w.legacy_craters = legacy;
+        for r in [cm(250), cm(300), cm(600), cm(1200)] {
+            w.height.fill(500);
+            w.ev.clear();
+            for _ in 0..10 {
+                w.explode(x, x, w.z(x, x), r, 100, 50, 0, 0);
+            }
+            let radius = if legacy { r * 2 / 3 } else { r * 2 / 3 * 85 / 100 };
+            assert!(w.ev.iter().any(|e| matches!(e, Ev::Boom { r: value, .. } if *value == r)));
+            assert!(w.ev.iter().any(|e| matches!(e, Ev::Crater { r: value, .. } if *value == radius)));
+            assert_eq!(500 - w.height[centre], if legacy { 170 } else { 136 });
+        }
+    }
+    let mut w = arena();
+    w.height[centre] = -95;
+    w.explode(x, x, -95, cm(300), 100, 50, 0, 0);
+    assert_eq!(w.height[centre], -95, "tranchée préservée");
+}

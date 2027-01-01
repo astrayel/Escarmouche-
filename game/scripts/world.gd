@@ -177,7 +177,13 @@ func frame(dt: float, evs: Array) -> void:
 	for e: PackedFloat32Array in evs:
 		match int(e[0]):
 			1:
-				if e[1] != 5: stamp(e[2], e[4], randf() * TAU, e[5] * 1.15, e[5] * 1.15, Color(0, .62, 0, 1)); for i in 7: var a := randf() * TAU; var r := e[5] * randf_range(.7, 1.7); stamp(e[2] + sin(a) * r, e[4] + cos(a) * r, a, .16 * e[5], e[5] * .42, Color(0, .3, 0, 1))
+				if e[1] != 5:
+					var mark_radius := float(e[5]) * .85
+					stamp(e[2], e[4], randf() * TAU, mark_radius * 1.15, mark_radius * 1.15, Color(0, .62, 0, 1))
+					for i in 7:
+						var a := randf() * TAU
+						var r := mark_radius * randf_range(.7, 1.7)
+						stamp(e[2] + sin(a) * r, e[4] + cos(a) * r, a, .16 * mark_radius, mark_radius * .42, Color(0, .3, 0, 1))
 				if e[6] > 0: shake = maxf(shake, clampf(e[5] * 9. / maxf(8., cam.position.distance_to(Vector3(e[2], e[3], e[4]))) - .25, 0., 1.4) * App.opt.shake)
 			3: refresh_signs()
 			7: _strike(e)

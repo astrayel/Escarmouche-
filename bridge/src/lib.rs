@@ -173,7 +173,7 @@ impl Core {
     #[func] fn saved_marks(&mut self) -> PackedByteArray { PackedByteArray::from(std::mem::take(&mut self.marks).as_slice()) }
     /// Tous les tours simulés, y compris ceux en avance sur l'affichage : la victoire s'y trouve.
     #[func] fn replay(&self) -> PackedByteArray { if self.rep.setup.is_none() { return PackedByteArray::new(); } PackedByteArray::from(self.rep.to_bytes().as_slice()) }
-    #[func] fn watch(&mut self, b: PackedByteArray) -> bool { let Some(r) = Replay::from_bytes(b.as_slice()) else { return false }; self.quit(); self.me = 254; let w = World::with_deployment(r.setup.clone().unwrap(), r.map.clone(), r.ver == 18); self.launch(w); self.play = Some((r, 0, 0)); true }
+    #[func] fn watch(&mut self, b: PackedByteArray) -> bool { let Some(r) = Replay::from_bytes(b.as_slice()) else { return false }; self.quit(); self.me = 254; let mut w = World::with_deployment(r.setup.clone().unwrap(), r.map.clone(), r.ver == 18); w.legacy_craters = r.ver < 20; self.launch(w); self.play = Some((r, 0, 0)); true }
     #[func] fn watching(&self) -> bool { self.play.is_some() }
     /// Avance réseau et simulation ; renvoie les événements réseau.
     #[func] fn advance(&mut self, dt: f32) -> VarArray {
