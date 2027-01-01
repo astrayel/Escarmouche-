@@ -28,7 +28,7 @@ fn visible_unit(w: &World, team: u8, u: &Unit) -> bool {
     team == NONE || (!hidden_deployment(w, team, u.owner) && w.spots(team, u))
 }
 fn snap(w: &World, team: u8) -> Vec<Us> {
-    w.units.iter().map(|u| { if !u.alive { return Us::default(); } let d = unit(u.kind); let z = w.unit_z(u) as f32 / 100.0; let slope = if d.class.foot() || d.class.craft() { [0.0; 2] } else { let l = cm(d.radius); let g = |a: u16| { let (dx, dy) = polar(u.dir.wrapping_add(a), l); (w.foot_z(u.x + dx, u.y + dy) - w.foot_z(u.x - dx, u.y - dy)) as f32 / (2.0 * d.radius as f32) }; [g(0).atan(), g(16384).atan()] };
+    w.units.iter().map(|u| { if !u.alive || hidden_deployment(w, team, u.owner) { return Us::default(); } let d = unit(u.kind); let z = w.unit_z(u) as f32 / 100.0; let slope = if d.class.foot() || d.class.craft() { [0.0; 2] } else { let l = cm(d.radius); let g = |a: u16| { let (dx, dy) = polar(u.dir.wrapping_add(a), l); (w.foot_z(u.x + dx, u.y + dy) - w.foot_z(u.x - dx, u.y - dy)) as f32 / (2.0 * d.radius as f32) }; [g(0).atan(), g(16384).atan()] };
         let q = (u.in_b != 0).then(|| &w.buildings[u.in_b as usize - 1]).filter(|b| u.post > 0 && b.shape < 4 || b.free.is_some()); let (ox, oy) = if q.is_some() { polar(u.dir, M / 5 * 2) } else { (0, 0) }; let z = q.map_or(z, |b| (w.bz(b) + b.elems[u.post as usize - 1].f as i32 * b.fh()) as f32 / 100.0 + 0.05);
         let tdir = if u.kind == k::FLAK {
             let air = w.strikes.iter().filter(|s| s.hp > 0 && w.foe(s.owner, u.owner)).map(|s| w.plane(s))
@@ -37,7 +37,7 @@ fn snap(w: &World, team: u8) -> Vec<Us> {
             air.map_or(u.dir, |p| heading(p.0 - u.x, p.1 - u.y))
         } else { u.tdir };
         let reload = d.w.iter().enumerate().find_map(|(i, w)| (w.mag > 0 && w.magreload > 0 && u.mag[i] == w.mag && u.cool[i] > 0).then(|| (1.0 - u.cool[i] as f32 / w.magreload as f32).clamp(0.0, 1.0))).unwrap_or(-1.0);
-        Us { id: u.id, kind: u.kind, owner: u.owner, x: (u.x + ox) as f32 * F, y: z, z: (u.y + oy) as f32 * F, post: q.is_some(), dir: u.dir, tdir, hp: u.hp as f32 / d.hp as f32, show: visible_unit(w, team, u), inside: u.in_b != 0 && q.is_none() || u.in_u != 0, moving: u.moving, still: u.still, fire: u.fire, fk: u.fk, ord: u.q.first().map_or(Ok_::Idle, |o| if matches!(o.k, Ok_::Mine | Ok_::Charge | Ok_::Dig | Ok_::Bridge) && u.moving { Ok_::Move } else { o.k }), mines: u.mines, tgt: u.tgt != 0, rout: u.rout, slope, supp: u.supp as f32, reload, magic_cd: u.magic_cd } }).collect()
+        Us { id: u.id, kind: u.kind, owner: u.owner, x: (u.x + ox) as f32 * F, y: z, z: (u.y + oy) as f32 * F, post: q.is_some(), dir: u.dir, tdir, hp: u.hp as f32 / d.hp as f32, show: team == NONE || w.spots(team, u), inside: u.in_b != 0 && q.is_none() || u.in_u != 0, moving: u.moving, still: u.still, fire: u.fire, fk: u.fk, ord: u.q.first().map_or(Ok_::Idle, |o| if matches!(o.k, Ok_::Mine | Ok_::Charge | Ok_::Dig | Ok_::Bridge) && u.moving { Ok_::Move } else { o.k }), mines: u.mines, tgt: u.tgt != 0, rout: u.rout, slope, supp: u.supp as f32, reload, magic_cd: u.magic_cd } }).collect()
 }
 // Le point de vue change sans remplacer le joueur de la session ni son équipe au bilan.
 fn vision(w: &World, me: u8) -> u8 {
@@ -152,7 +152,7 @@ impl Core {
     #[func] fn map_info(b: PackedByteArray) -> GString { js(MapData::from_bytes(b.as_slice()).map_or(Value::Null, |m| json!({"name": m.name, "w": m.w, "h": m.h, "players": m.starts.len(), "zones": m.zones.len(), "credit": m.credit}))) }
     #[func] fn preview(&self, b: PackedByteArray) -> Option<Gd<Image>> { let own; let m = if b.is_empty() { if let Some(m) = self.ses.as_ref().and_then(|s| s.map.as_ref()) { m } else { own = self.world.as_ref()?.lock().unwrap().map.clone(); &own } } else { own = MapData::from_bytes(b.as_slice())?; &own }; Some(paint(m)) }
     // ------------------------------------------------------------ partie
-    fn launch(&mut self, w: World) { self.colors = w.setup.players.iter().map(|p| p.color).collect(); if self.colors.is_empty() { self.colors = (0..8).collect(); } self.team = vision(&w, self.me); self.teams = w.players.iter().map(|p| p.team).collect(); self.pals = (0..w.players.len() as u8).map(|i| self.team != NONE && w.may(self.me, i)).collect(); self.land = Land::of(&w); self.cur = snap(&w, self.team); self.prev = self.cur.clone(); self.scene.build_all(&w, self.team); for s in &w.smokes { self.fx.screen([s.x as f32 * F, w.z(s.x, s.y) as f32 / 100.0, s.y as f32 * F], s.end.saturating_sub(w.tick) as f32 / TPS as f32); } self.memo = Default::default(); self.tick = w.tick; self.alpha = 0.0; self.acc = 0.0; self.ev.clear(); self.next.clear(); self.dirty = vec![[0, 0, w.w, w.h]]; let s: Shared = Arc::new(Mutex::new(w)); self.work = Some(spawn(s.clone(), self.me)); self.world = Some(s); }
+    fn launch(&mut self, w: World) { self.colors = w.setup.players.iter().map(|p| p.color).collect(); if self.colors.is_empty() { self.colors = (0..8).collect(); } self.team = vision(&w, self.me); self.teams = w.players.iter().map(|p| p.team).collect(); self.pals = (0..w.players.len() as u8).map(|i| self.team != NONE && w.may(self.me, i)).collect(); self.land = Land::of(&w); self.cur = snap(&w, self.team); self.prev = self.cur.clone(); self.scene.build_for(&w, self.team); for s in &w.smokes { self.fx.screen([s.x as f32 * F, w.z(s.x, s.y) as f32 / 100.0, s.y as f32 * F], s.end.saturating_sub(w.tick) as f32 / TPS as f32); } self.memo = Default::default(); self.tick = w.tick; self.alpha = 0.0; self.acc = 0.0; self.ev.clear(); self.next.clear(); self.dirty = vec![[0, 0, w.w, w.h]]; let s: Shared = Arc::new(Mutex::new(w)); self.work = Some(spawn(s.clone(), self.me)); self.world = Some(s); }
     /// Entre seul dans un monde déjà formé.
     fn enter(&mut self, w: World, me: u8) { self.solo(GString::from("")); let q = self.ses.as_mut().unwrap(); q.map = Some(w.map.clone()); q.me = w.setup.players.get(me as usize).map_or(254, |p| p.start); q.begin(w.setup.clone()); q.poll(); q.loaded(); self.me = me; self.rep = Replay::default(); self.launch(w); }
     /// Exercice `part` de l'unité `kind` (voir sim::drill).
@@ -241,7 +241,7 @@ impl Core {
         self.scene.flush();
     }
     /// Reconstruit les objets fixes ; à appeler une fois les modèles déclarés.
-    #[func] fn stage(&mut self) { if let Some(w) = self.world.clone() { self.scene.build_all(&w.lock().unwrap(), self.team); } }
+    #[func] fn stage(&mut self) { if let Some(w) = self.world.clone() { self.scene.build_for(&w.lock().unwrap(), self.team); } }
     #[func] fn fx_quality(&mut self, q: f32) { self.fx.quality = q; self.scene.debris = (q * 260.0) as usize; }
     /// Empreintes à imprimer au sol : [genre, x, y, z, cap, ...] ; soulève aussi la poussière.
     #[func] fn trails(&mut self) -> PackedFloat32Array { let v = std::mem::take(&mut self.scene.trails); for t in v.chunks(5) { if t[0] > 1.5 { self.fx.dust(t[1] - t[4].sin() * 1.8, t[2], t[3] - t[4].cos() * 1.8, 1.0); } else if t[0] > 0.5 && (t[1] * 7.0) as i32 % 3 == 0 { self.fx.dust(t[1], t[2], t[3], 0.6); } } PackedFloat32Array::from(v.as_slice()) }
@@ -351,7 +351,7 @@ impl Core {
     /// Catalogue pour l'éditeur : {cat: [[rang, fr, en, bloc], …]}, quartiers, matériaux, familles de chaque ouvrage, écriteaux [code, texte], lettres de panneau et gabarit maximal.
     #[func] fn catalog() -> GString { let mut c = std::collections::BTreeMap::<&str, Vec<(usize, &str, &str, u8)>>::new(); for (i, m) in catalog().iter().enumerate() { c.entry(&m.cat).or_default().push((i, &m.fr, &m.en, m.block)); } js(json!({"cats": c, "materials": materials(), "works": (0..12).map(works).collect::<Vec<_>>(), "signs": catalog().iter().enumerate().filter(|m| !m.1.sign.is_empty()).map(|(i, m)| (i + 1, &m.sign)).collect::<Vec<_>>(), "panels": LETTERS, "max": [LEN, FLOORS], "quarters": (0..sim::quarter::QUARTERS.len()).map(|i| (sim::quarter::QUARTERS[i].0, sim::quarter::half(i))).collect::<Vec<_>>()})) }
     #[func] fn ed_name(&mut self, n: GString) { if let Some(m) = &mut self.ed { m.name = n.to_string().chars().take(40).collect(); } }
-    #[func] fn ed_refresh(&mut self) { if let Some(m) = &self.ed { let w = World::bare(m.clone()); self.scene.build_all(&w, NONE); self.colors = (0..8).collect(); self.dirty = vec![[0, 0, w.w, w.h]]; self.land = Land::of(&w); self.world = Some(Arc::new(Mutex::new(w))); } }
+    #[func] fn ed_refresh(&mut self) { if let Some(m) = &self.ed { let w = World::bare(m.clone()); self.scene.build_all(&w); self.colors = (0..8).collect(); self.dirty = vec![[0, 0, w.w, w.h]]; self.land = Land::of(&w); self.world = Some(Arc::new(Mutex::new(w))); } }
     /// Pinceaux : 0 élever, 1 creuser, 2 lisser, 3 aplanir, 4 sol (v = type), 5 gomme, 6 eau.
     #[func] fn ed_brush(&mut self, k: i32, x: f32, z: f32, r: f32, v: f32) {
         let Some(m) = &mut self.ed else { return }; let (w, h) = (m.w, m.h); let mid = m.hv(x as i32, z as i32) as f32;
