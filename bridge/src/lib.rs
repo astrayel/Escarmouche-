@@ -188,11 +188,13 @@ impl Core {
         true
     }
     #[func]
-    fn mass_outline(&self, spec: PackedInt32Array) -> GString {
+    fn mass_outline(&self, spec: PackedInt32Array, group: i32) -> GString {
         let Some(world) = &self.world else { return js(json!({})) };
         let w = world.lock().unwrap();
-        let Some(f) = sim::world::mass::formation(&w,spec.as_slice()) else { return js(json!({})) };
-        js(json!({"cols":f.columns,"rows":f.rows,"corners":f.outline,"forward":f.forward,"valid":f.valid}))
+        let Some(plan) = sim::world::mass::deployment(&w,spec.as_slice()) else { return js(json!({})) };
+        let Some(f) = plan.groups.get(group as usize) else { return js(json!({})) };
+        js(json!({"cols":f.columns,"rows":f.rows,"corners":f.outline,"forward":f.forward,
+            "valid":plan.valid(),"conflict":plan.conflict,"size":f.size}))
     }
     #[func]
     fn mass_place(&mut self, spec: PackedInt32Array) -> bool {

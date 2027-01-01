@@ -17,13 +17,18 @@ var panel := PanelContainer.new()
 var start := Vector3.INF
 var end := Vector3.INF
 var preview := {}
-var saved := [{},{}]
+var saved := [[],[]]
+var active := [0,0]
+var division: OptionButton
+var group: OptionButton
+var scenario: int
 var camera_last := Transform3D()
 
-func setup(engine: Object, scene: World3, orders: Array, front: bool) -> void:
+func setup(engine: Object, scene: World3, orders: Array, mode: int) -> void:
 	core = engine
 	world = scene
 	plans = orders
+	scenario = mode
 	theme = App.theme
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -38,7 +43,21 @@ func setup(engine: Object, scene: World3, orders: Array, front: bool) -> void:
 	var row := HBoxContainer.new()
 	box.add_child(row)
 	team = App.choice(["MASS_A","MASS_B"],0,func(_i): _select(),128)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(team)
+	row.add_child(App.text("MASS_GROUPS",15,App.DIM))
+	division = App.choice(range(1,9),0,_split,70)
+	division.tooltip_text = "MASS_SPLIT_HELP"
+	row.add_child(division)
+	group = App.choice(["A1"],0,_pick,180)
+	row.add_child(group)
+	undo = App.button("MASS_UNDO",_undo)
+	row.add_child(undo)
+	reset = App.button("MASS_DEFAULT",_reset)
+	row.add_child(reset)
+	row = HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(row)
 	row.add_child(App.text("MASS_SPACING",15,App.DIM))
 	spacing = App.choice(PITCH.map(func(cm): return "%.2f m" % (cm*.01)),3,_change,105)
 	row.add_child(spacing)
@@ -46,27 +65,62 @@ func setup(engine: Object, scene: World3, orders: Array, front: bool) -> void:
 	row.add_child(flip)
 	attack = App.check("MASS_ADVANCE",false,_change)
 	row.add_child(attack)
-	attack.visible = front
-	undo = App.button("MASS_UNDO",_undo)
-	row.add_child(undo)
-	reset = App.button("MASS_DEFAULT",_reset)
-	row.add_child(reset)
+	attack.visible = scenario == 0
 	info = App.text("",15,App.INK)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(info)
-	for i in 2:
-		if plans[i].size() > 1: saved[i] = _outline(plans[i])
+	for i in 2: _refresh(i)
 	_select()
 
-func _outline(spec: PackedInt32Array) -> Dictionary:
-	return JSON.parse_string(core.mass_outline(spec))
+func _outline(spec: PackedInt32Array, index: int) -> Dictionary:
+	return JSON.parse_string(core.mass_outline(spec,index))
+
+func _refresh(t: int) -> void:
+	saved[t] = []
+	for i in range((plans[t].size()-1)/7):
+		saved[t].append(_outline(plans[t],i))
+
+func _pick(index: int) -> void:
+	active[team.selected] = index
+	_select()
+
+func _split(index: int) -> void:
+	var t := team.selected
+	if index == 0:
+		_reset()
+		return
+	var count := index+1
+	var spec := PackedInt32Array([t])
+	var x := 38400 + (1 if t else -1) * ([1600,12000,12000][scenario] as int)
+	if scenario == 2 and t == 0: x = 37400
+	for i in count:
+		var center := 4200+roundi((i+.5)*30000/count)
+		var half := (floori(200.0/count)-1)*75
+		spec.append_array(PackedInt32Array([x,center-half,x,center+half,150,0,0]))
+	if not _commit(spec,0):
+		_select()
+		_message("MASS_OUT",true)
+
+func _tag(t: int, i: int) -> String:
+	return ("B" if t else "A")+str(i+1)
 
 func _select() -> void:
-	var p: PackedInt32Array = plans[team.selected]
-	team.modulate = COLORS[team.selected]
-	spacing.select(PITCH.find(p[5]) if p.size()>1 else 3)
-	flip.set_pressed_no_signal(p.size()>1 and p[6]!=0)
-	attack.set_pressed_no_signal(p.size()>1 and p[7]!=0)
+	var t := team.selected
+	var p: PackedInt32Array = plans[t]
+	var count := maxi(1,saved[t].size())
+	division.select(count-1)
+	group.clear()
+	for i in count:
+		var label := _tag(t,i)
+		if p.size()>1: label += "  ·  "+str(int(saved[t][i].size))
+		group.add_item(label)
+	group.select(active[t])
+	group.disabled = count == 1
+	var k: int = active[t]*7
+	team.modulate = COLORS[t]
+	spacing.select(PITCH.find(p[k+5]) if p.size()>1 else 3)
+	flip.set_pressed_no_signal(p.size()>1 and p[k+6]!=0)
+	attack.set_pressed_no_signal(p.size()>1 and p[k+7]!=0)
 	reset.disabled = p.size()==1
 	undo.disabled = history.is_empty()
 	cancel()
@@ -74,34 +128,39 @@ func _select() -> void:
 func _change(_value: Variant) -> void:
 	var p: PackedInt32Array = plans[team.selected].duplicate()
 	if p.size() == 1: return
-	p[5] = PITCH[spacing.selected]
-	p[6] = int(flip.button_pressed)
-	p[7] = int(attack.button_pressed)
+	var k: int = active[team.selected]*7
+	p[k+5] = PITCH[spacing.selected]
+	p[k+6] = int(flip.button_pressed)
+	p[k+7] = int(attack.button_pressed)
 	if not _commit(p):
 		_select()
-		_message("MASS_OUT",true)
+		_message("MASS_CONFLICT" if _outline(p,active[p[0]]).get("conflict",false) else "MASS_OUT",true)
 
-func _commit(p: PackedInt32Array) -> bool:
-	if not core.mass_place(p): return false
-	history.append(plans[p[0]])
-	if history.size() > 64: history.pop_front()
-	plans[p[0]] = p
-	saved[p[0]] = _outline(p) if p.size()>1 else {}
+func _apply_plan(p: PackedInt32Array, index: int) -> void:
+	var t := p[0]
+	plans[t] = p
+	active[t] = index
+	team.select(t)
+	_refresh(t)
 	_select()
+
+func _commit(p: PackedInt32Array, index := -1) -> bool:
+	if not core.mass_place(p): return false
+	var t := p[0]
+	history.append([plans[t],active[t]])
+	if history.size() > 64: history.pop_front()
+	_apply_plan(p,active[t] if index<0 else index)
 	return true
 
 func _reset() -> void:
-	_commit(PackedInt32Array([team.selected]))
+	_commit(PackedInt32Array([team.selected]),0)
 
 func _undo() -> void:
 	if history.is_empty(): return
-	var p: PackedInt32Array = history.back()
-	if core.mass_place(p):
+	var entry: Array = history.back()
+	if core.mass_place(entry[0]):
 		history.pop_back()
-		team.select(p[0])
-		plans[p[0]] = p
-		saved[p[0]] = _outline(p) if p.size()>1 else {}
-		_select()
+		_apply_plan(entry[0],entry[1])
 
 func _message(label: String, error := false) -> void:
 	info.text = label
@@ -114,21 +173,28 @@ func cancel() -> void:
 	start = Vector3.INF
 	end = Vector3.INF
 	preview = {}
-	var p: Dictionary = saved[team.selected]
+	var t := team.selected
+	var p: Dictionary = {} if saved[t].is_empty() else saved[t][active[t]]
 	_message(tr("MASS_DRAW") if p.is_empty() else _details(p)+"    ·    "+tr("MASS_REDRAW"))
 	queue_redraw()
 
 func _spec() -> PackedInt32Array:
-	return PackedInt32Array([team.selected,roundi(start.x*100),roundi(start.z*100),
-		roundi(end.x*100),roundi(end.z*100),PITCH[spacing.selected],int(flip.button_pressed),int(attack.button_pressed)])
+	var t := team.selected
+	var spec: PackedInt32Array = plans[t].duplicate()
+	if spec.size()==1: spec.resize(8)
+	var segment := [roundi(start.x*100),roundi(start.z*100),
+		roundi(end.x*100),roundi(end.z*100),PITCH[spacing.selected],int(flip.button_pressed),int(attack.button_pressed)]
+	for j in 7: spec[1+active[t]*7+j] = segment[j]
+	return spec
 
 func _drag(pos: Vector2, release: bool) -> void:
 	end = world.ground(pos)
-	preview = {} if end.y < -100 else _outline(_spec())
+	preview = {} if end.y < -100 else _outline(_spec(),active[team.selected])
 	var error := ""
 	if end.y < -100 or get_viewport().gui_get_hovered_control() != null:
 		error = "MASS_OUT"
 	elif preview.is_empty(): error = "MASS_SHORT"
+	elif preview.conflict: error = "MASS_CONFLICT"
 	elif not preview.valid: error = "MASS_OUT"
 	if release:
 		if error.is_empty() and _commit(_spec()): return
@@ -154,6 +220,14 @@ func _input(e: InputEvent) -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if visible and e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.pressed:
+		for t in 2:
+			for i in saved[t].size():
+				var rect := _badge(saved[t][i])
+				if rect.has_point(e.position):
+					team.select(t)
+					_pick(i)
+					get_viewport().set_input_as_handled()
+					return
 		var hit := world.ground(e.position)
 		if hit.y < -100:
 			_message("MASS_OUT",true)
@@ -172,7 +246,13 @@ func _project(p: Array) -> Vector2:
 	if world.cam.is_position_behind(point): return Vector2.INF
 	return world.cam.unproject_position(point)
 
-func _shape(p: Dictionary, color: Color) -> void:
+func _badge(p: Dictionary) -> Rect2:
+	var a := _project(p.corners[0])
+	var b := _project(p.corners[2])
+	if not a.is_finite() or not b.is_finite(): return Rect2()
+	return Rect2((a+b)*.5-Vector2(19,12),Vector2(38,24))
+
+func _shape(p: Dictionary, color: Color, label: String, selected: bool) -> void:
 	if p.is_empty(): return
 	var points := PackedVector2Array()
 	for corner in p.corners:
@@ -180,11 +260,16 @@ func _shape(p: Dictionary, color: Color) -> void:
 		if not q.is_finite(): return
 		points.append(q)
 	if not p.valid: color = Color("ff4136")
+	elif not selected: color = Color(color,.65)
 	if p.rows>1 and absf((points[1]-points[0]).cross(points[3]-points[0])) > 1:
 		draw_colored_polygon(points,Color(color,.16))
 	points.append(points[0])
 	draw_polyline(points,color,1.5,true)
-	draw_line(points[0],points[1],color,4,true)
+	draw_line(points[0],points[1],color,5 if selected else 2,true)
+	var rect := _badge(p)
+	draw_rect(rect,Color("101823"))
+	draw_rect(rect,color,false,2 if selected else 1)
+	draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,18),label,HORIZONTAL_ALIGNMENT_CENTER,38,16,color)
 	var a: Array = p.corners[0]
 	var b: Array = p.corners[1]
 	var mid := Vector2(a[0]+b[0],a[1]+b[1])*.5
@@ -203,4 +288,9 @@ func _draw() -> void:
 	var b := _project([38400,38400])
 	if a.is_finite() and b.is_finite(): draw_dashed_line(a,b,Color(1,1,1,.6),1.5,9)
 	for i in 2:
-		_shape(preview if i==team.selected and start.is_finite() else saved[i],COLORS[i])
+		for j in maxi(1,saved[i].size()):
+			var selected: bool = i==team.selected and j==active[i]
+			if selected and start.is_finite():
+				_shape(preview,COLORS[i],_tag(i,j),true)
+			elif j<saved[i].size():
+				_shape(saved[i][j],COLORS[i],_tag(i,j),selected)

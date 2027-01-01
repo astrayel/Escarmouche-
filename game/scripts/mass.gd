@@ -40,7 +40,7 @@ func _ready() -> void:
 	var panel := PanelContainer.new()
 	panel.theme = App.theme
 	overlay.add_child(deploy)
-	deploy.setup(main.core,world,plans,scenario == 0)
+	deploy.setup(main.core,world,plans,scenario)
 	overlay.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -65,7 +65,7 @@ func _ready() -> void:
 	box.add_child(hint)
 
 func _overview() -> void:
-	world.dist = 550
+	world.dist = 660
 	world.tilt = 0
 	world.yaw = 0
 	world.snap_cam(Vector3(384,0,192))
@@ -78,7 +78,7 @@ func _closeup() -> void:
 	if scenario == 0: x -= 12
 	if scenario == 1: x -= maxf(40,120-main.core.mass_tick()*.145)
 	if scenario == 0 and not deploy.saved[0].is_empty():
-		var p: Dictionary = deploy.saved[0]
+		var p: Dictionary = deploy.saved[0][deploy.active[0]]
 		var a: Array = p.corners[0]
 		var b: Array = p.corners[1]
 		var f := Vector2(p.forward[0],p.forward[1]).normalized()

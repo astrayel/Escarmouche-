@@ -17,11 +17,13 @@ Dans le menu principal, ouvrir **Batailles massives · prototype**, choisir l’
 
 ### Dessiner les formations
 
-Pendant la pause initiale, sélectionner le camp A ou B. Maintenir le bouton gauche et tracer le premier rang sur le terrain. La longueur du segment et l’espacement (0,80 à 3 m) déterminent le nombre de fusiliers de front. Les autres remplissent les rangs derrière eux. La flèche indique leur orientation. **Inverser** change le côté du segment où les rangs se forment.
+Pendant la pause initiale, sélectionner le camp A ou B, puis choisir de **1 à 8 formations**. Le jeu répartit les fusiliers à parts égales et attribue le reste aux premiers groupes. Changer ce nombre réinitialise les tracés de ce camp. **Ctrl+Z** restaure le découpage précédent.
 
-Relâcher pour placer le camp entier. Le rectangle doit tenir dans sa moitié de terrain et rester en retrait de la rivière. Un tracé rouge conserve le placement précédent. Le clic droit annule le trait en cours, **Ctrl+Z** annule la dernière modification et **Position initiale** rétablit le camp sélectionné. Un nouveau trait remplace la formation de ce camp.
+Cliquer sur un repère (A1, B2…) ou choisir le groupe dans la liste qui indique son effectif. Maintenir le bouton gauche et tracer le premier rang sur le terrain. La longueur du segment et l’espacement (0,80 à 3 m) déterminent le nombre de fusiliers de front. Les autres remplissent les rangs derrière eux. La flèche indique leur orientation. **Inverser** change le côté du segment où les rangs se forment.
 
-Le lancement verrouille les deux formations, même en pause. **Rejouer** reprend les tracés et permet de les modifier avant le nouveau départ.
+Relâcher pour placer le groupe sélectionné. Les rectangles doivent rester séparés d’au moins un diamètre de soldat avec une petite marge d’arrondi. Le rectangle doit tenir dans sa moitié de terrain et rester en retrait de la rivière. Un tracé rouge conserve le placement précédent. Le clic droit annule le trait en cours, **Ctrl+Z** annule la dernière modification et **Position initiale** rétablit le camp sélectionné. Un nouveau trait remplace le tracé du groupe sélectionné sans modifier les autres.
+
+Le lancement verrouille toutes les formations, même en pause. **Rejouer** reprend les tracés et permet de les modifier avant le nouveau départ.
 
 ### Scénarios
 
@@ -31,7 +33,7 @@ Le compteur suit les pertes et les survivants de chaque camp. Sur le pont, il do
 - **Marche en plaine** donne aux deux armées un déplacement de 80 m dans le sens de leurs flèches, limité au bord de la carte.
 - **Franchissement du pont** envoie le camp A vers des destinations individuelles sur l’autre rive, par un unique passage de 6 m de large. Le camp B reste en réserve.
 
-Le prototype utilise les ordres prédéfinis du scénario et le lecteur de tours local. Le bouton Rejouer relance le scénario dans la version courante. Il ne crée pas de fichier de replay classique. La composition libre, les formations multiples par camp et les cartes personnalisées restent à développer.
+Le prototype utilise les ordres prédéfinis du scénario et le lecteur de tours local. Le bouton Rejouer relance le scénario dans la version courante. Il ne crée pas de fichier de replay classique. La composition libre, la répartition manuelle des effectifs et les cartes personnalisées restent à développer.
 
 Voir les [mesures des déplacements et des collisions](mesures-deplacements.md) et la [première campagne](mesures-batailles.md).
 

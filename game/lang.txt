@@ -766,6 +766,9 @@ MASS_UNDO|Annuler|Undo
 MASS_DEFAULT|Position initiale|Default position
 MASS_DRAW|Glissez le bouton gauche pour tracer le premier rang dans votre moitié de carte. A à gauche, B à droite en vue générale.|Drag the left button to draw the front rank in your half. A on the left, B on the right in overview.
 MASS_RANKS|%d de front · %d rangs|%d across · %d ranks
-MASS_REDRAW|Glissez pour retracer · Ctrl + Z pour annuler|Drag to redraw · Ctrl + Z to undo
+MASS_REDRAW|Cliquez sur un repère pour sélectionner · Glissez pour retracer · Ctrl+Z pour annuler|Click a label to select · Drag to redraw · Ctrl+Z to undo
 MASS_OUT|Formation hors zone. Allongez le trait ou éloignez-le du bord, du pont ou du camp adverse.|Outside deployment area. Draw a longer line or move away from the edge, bridge or enemy side.
 MASS_SHORT|Tracez une ligne plus longue.|Draw a longer line.
+MASS_GROUPS|Formations|Formations
+MASS_SPLIT_HELP|Changer le nombre réinitialise les tracés de ce camp. Ctrl+Z pour annuler.|Changing the count resets this side’s formations. Ctrl+Z to undo.
+MASS_CONFLICT|Formations trop proches. Écartez les groupes ou réduisez leur espacement interne.|Formations too close. Move groups apart or reduce internal spacing.

@@ -78,17 +78,47 @@ fn set_slot(u:&mut Unit, case:&str, s:Slot, i:i32, n:i32, attack:bool) {
 /// Les coordonnées du segment et l’espacement sont en centimètres.
 /// Le même rectangle sert à la prévisualisation et à la validation.
 pub struct Formation {
-    pub columns:i32, pub rows:i32, pub outline:[(i32,i32);4],
+    pub size:i32, pub columns:i32, pub rows:i32, pub outline:[(i32,i32);4],
     pub forward:(i32,i32), pub valid:bool,
-    team:u8, attack:bool, origin:(i32,i32), tangent:(i32,i32), pitch:i32, length:i32, dir:u16,
+    attack:bool, origin:(i32,i32), tangent:(i32,i32), pitch:i32, length:i32, dir:u16,
 }
 
-pub fn formation(w:&World, args:&[i32]) -> Option<Formation> {
-    let &[team,ax,ay,bx,by,pitch,flip,attack] = args else {return None};
+// Un camp suivi de 1 à 8 segments de sept entiers. Répartir le reste
+// sur les premiers groupes pour conserver exactement les effectifs.
+pub struct Deployment {
+    pub groups: Vec<Formation>,
+    pub conflict: bool,
+}
+
+impl Deployment {
+    pub fn valid(&self) -> bool {
+        !self.conflict && self.groups.iter().all(|f| f.valid)
+    }
+}
+
+pub fn deployment(w:&World, args:&[i32]) -> Option<Deployment> {
+    let (&team, segments) = args.split_first()?;
+    let count = segments.len()/7;
     if w.setup.mode != MASS || w.tick != 0 || !(0..=1).contains(&team)
-        || !(80..=300).contains(&pitch) || ![ax,bx].iter().all(|v| (0..=w.w*100).contains(v))
+        || segments.len()%7 != 0 || !(1..=8).contains(&count) { return None; }
+    let n = w.units.len()/2;
+    let mut groups = Vec::with_capacity(count);
+    let mut conflict = false;
+    for (i,s) in segments.chunks_exact(7).enumerate() {
+        let size = n/count + usize::from(i < n%count);
+        let f = formation(w,team,s,size as i32)?;
+        if f.valid && groups.iter().any(|g:&Formation| g.valid && f.intersects(g)) {
+            conflict = true;
+        }
+        groups.push(f);
+    }
+    Some(Deployment { groups, conflict })
+}
+
+fn formation(w:&World, team:i32, args:&[i32], n:i32) -> Option<Formation> {
+    let &[ax,ay,bx,by,pitch,flip,attack] = args else {return None};
+    if !(80..=300).contains(&pitch) || ![ax,bx].iter().all(|v| (0..=w.w*100).contains(v))
         || ![ay,by].iter().all(|v| (0..=w.h*100).contains(v)) { return None; }
-    let n = w.units.len() as i32/2;
     let (tx,ty) = (bx-ax,by-ay);
     let length = dist(ax,ay,bx,by);
     if length < pitch || n == 0 { return None; }
@@ -97,8 +127,8 @@ pub fn formation(w:&World, args:&[i32]) -> Option<Formation> {
     let sign = if (ty < 0) ^ (team == 1) ^ (flip != 0) { -1 } else { 1 };
     let (fx,fy) = (ty*sign,-tx*sign);
     let mut plan = Formation {
-        columns, rows, outline:[(0,0);4], forward:(fx,fy), valid:false,
-        team:team as u8, attack:attack!=0, origin:((ax+bx)/2,(ay+by)/2),
+        size:n, columns, rows, outline:[(0,0);4], forward:(fx,fy), valid:false,
+        attack:attack!=0, origin:((ax+bx)/2,(ay+by)/2),
         tangent:(tx,ty), pitch, length, dir:heading(fx,fy),
     };
     plan.outline = [plan.point(0,0),plan.point(columns-1,0),
@@ -112,6 +142,22 @@ pub fn formation(w:&World, args:&[i32]) -> Option<Formation> {
 }
 
 impl Formation {
+    // Axe séparateur des deux rectangles orientés. Un diamètre de soldat
+    // et 2 cm de marge pour les arrondis des coins et des places internes.
+    fn intersects(&self, other:&Self) -> bool {
+        for (x,y) in [self.tangent,self.forward,other.tangent,other.forward] {
+            let interval = |f:&Self| {
+                let v = f.outline.map(|(a,b)| i64::from(a)*i64::from(x)+i64::from(b)*i64::from(y));
+                (*v.iter().min().unwrap(), *v.iter().max().unwrap())
+            };
+            let (a,b) = interval(self);
+            let (c,d) = interval(other);
+            let gap = i64::from(2*unit(k::RIFLE).radius+2)*i64::from(dist(0,0,x,y)+1);
+            if c-b >= gap || a-d >= gap { return false; }
+        }
+        true
+    }
+
     // Seuls les quatre coins sont nécessaires pendant le glissement.
     // Les positions individuelles sont calculées une fois au relâchement.
     fn point(&self, col:i32, row:i32) -> (i32,i32) {
@@ -133,17 +179,18 @@ impl Formation {
 /// rétablit le placement initial du camp indiqué.
 pub fn place(w:&mut World, args:&[i32]) -> bool {
     if w.setup.mode != MASS || w.tick != 0 { return false; }
-    let plan = formation(w,args);
-    let team = match (&plan,args) {
-        (Some(f),_) if f.valid => f.team,
-        (None,[p]) if (0..=1).contains(p) => *p as u8,
-        _ => return false,
+    let Some(&team @ 0..=1) = args.first() else { return false; };
+    let plan = if args.len()==1 { None } else {
+        let Some(p) = deployment(w,args).filter(Deployment::valid) else { return false; };
+        Some(p)
     };
     let n = w.units.len() as i32/2;
     let case = w.map.name.as_str();
-    for (i,u) in w.units.iter_mut().filter(|u|u.owner==team).enumerate() {
-        let s = plan.as_ref().map_or_else(||initial(case,team,i as i32,n),|f|f.slot(i as i32));
-        set_slot(u,case,s,i as i32,n,plan.as_ref().is_some_and(|f| f.attack));
+    let mut slots = plan.iter().flat_map(|p| &p.groups)
+        .flat_map(|f| (0..f.size).map(move |i| (f.slot(i), f.attack)));
+    for (i,u) in w.units.iter_mut().filter(|u|u.owner==team as u8).enumerate() {
+        let (s,attack) = slots.next().unwrap_or_else(|| (initial(case,team as u8,i as i32,n),false));
+        set_slot(u,case,s,i as i32,n,attack);
     }
     for v in &mut w.vis { v.fill(0); }
     w.index();
@@ -268,6 +315,25 @@ mod tests {
         assert_eq!(overlaps(&mut w),0);
         w.step(&[]);
         assert!(!place(&mut w,&spec));
+    }
+
+    #[test]
+    fn groups_are_independent() {
+        let mut w = scenario("front",5000,42).unwrap();
+        let mut spec = vec![0,33000,5000,34000,12000,120,0,1,
+            33000,16000,34000,23000,150,0,0,33000,27000,34000,34000,100,1,1];
+        assert!(place(&mut w,&spec));
+        assert_eq!(overlaps(&mut w),0);
+        assert_eq!(w.units[833].q[0].k,Ok_::AMove);
+        assert!(w.units[834].q.is_empty());
+        assert_eq!(w.units[1667].q[0].k,Ok_::AMove);
+        let hash = w.hash();
+        spec[8..12].copy_from_slice(&[30000,8000,37000,8000]);
+        assert!(deployment(&w,&spec).unwrap().conflict);
+        assert!(!place(&mut w,&spec));
+        spec.pop();
+        assert!(!place(&mut w,&spec));
+        assert_eq!(w.hash(),hash);
     }
 
     #[test]
