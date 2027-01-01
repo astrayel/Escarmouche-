@@ -125,8 +125,66 @@ impl Building {
         let (x, y) = self.to_world(cm(e.lx as i32), cm(lz)); (x, y, e.f as i32 * self.fh() + if e.k == Ek::Slab { 0 } else { 130 })
     }
     pub fn cap(&self) -> usize { match self.shape { 12 => (0..self.elems.len()).filter(|i| matches!(self.elems[*i].k, Ek::Window | Ek::Door)).count().clamp(4, 48), 4 => 8, 7 => 6, 5.. => 0, _ => (self.len as usize * self.floors as usize * 2).min(100) } }
-    /// Poste de tir utilisable : ouverture debout sur un plancher intact.
-    pub fn post_ok(&self, i: usize) -> bool { let Some(e) = self.elems.get(i) else { return false }; matches!(e.k, Ek::Window | Ek::Door) && e.st < 2 && !self.fell(i) }
+
+    /// Géométrie partagée avec le rendu, en centimètres.
+    pub fn fort(&self) -> Option<(i32, i32, bool)> {
+        let m = self.model().filter(|m| m.cat == "fort")?;
+        Some(match m.id.as_str() {
+            "chateau" => (195,165,true), "castel" => (166,215,false),
+            "porte_fort" => (166,235,false), "citadelle" => (205,165,true),
+            "bastion" => (150,70,true), "donjon" => (104,130,true),
+            "tour_garde" => (82,90,false), "rempart" => (122,75,false),
+            _ => return None,
+        })
+    }
+    pub fn tower_support(&self, x: i32, side: u8) -> Option<usize> {
+        self.elems.iter().enumerate().filter(|(_,e)| e.wall() && e.side == side && e.f + 1 == self.floors)
+            .min_by_key(|(_,e)| (e.lx as i32 - x).abs()).map(|(i,_)| i)
+    }
+    pub fn tower_post(&self, i: usize) -> bool {
+        let Some((r,_,rear)) = self.fort() else { return false };
+        let e = &self.elems[i];
+        if !e.wall() || e.f+1 != self.floors || !(e.side == 0 || rear && e.side == 2) { return false; }
+        let x = self.len as i32 * 100 - r*66/100;
+        self.tower_support(x,e.side) == Some(i) || self.tower_support(-x,e.side) == Some(i)
+    }
+    /// Impact sur la maçonnerie, compte tenu des brèches et du niveau.
+    pub fn blocks_shot(&self, x: i32, y: i32, z: i32) -> bool {
+        if self.down { return false; }
+        if self.free.is_some() || self.shape > 3 { return z < self.height_cm(); }
+        let (a,b) = spin(self.rot.wrapping_neg(),x-self.x,y-self.y);
+        let (x,y) = (a*100/M,b*100/M);
+        let (l,d) = (self.len as i32*100,self.dep as i32*100);
+        let (dx,dy) = (l-x.abs(),d-y.abs());
+        let top = self.floors as i32*self.fh();
+        if let Some((r,rise,rear)) = self.fort() {
+            let tx = x.signum()*(l-r*66/100);
+            let ty = d-r*55/100;
+            if (rear || y>=0) && z < top+rise+60 &&
+                (x-tx).pow(2)+(y.abs()-ty).pow(2) <= r*r &&
+                self.tower_support(tx,if y>=0 {0} else {2}).is_some_and(|i| self.elems[i].st<2) { return true; }
+        }
+        if dx < -15 || dy < -15 { return false; }
+        let (side,along) = if dy<=dx { if y>=0 {(0,x)} else {(2,-x)} }
+            else if x>=0 {(1,-y)} else {(3,y)};
+        let span = if side%2==0 {l} else {d};
+        let col = ((along+span)/200).clamp(0,span/100-1);
+        let panel = |floor:i32| {
+            let offset = [0,l,l+d,2*l+d][side];
+            let i = floor*(2*l+2*d)/100 + (floor-1).max(0)*if self.shape==3 {0} else {self.len as i32};
+            self.elems.get((i+offset/100+col) as usize)
+        };
+        if z>=top {
+            if self.roof==3 && self.fort().is_some() && !matches!(self.model().unwrap().id.as_str(),"chateau"|"castel") {
+                return dx.min(dy)<=40 && panel(self.floors as i32-1).is_some_and(|e| e.st==0) &&
+                    (z<top+60 || z<top+132 && ((along+span)%200-100).abs()<50);
+            }
+            return z<self.height_cm();
+        }
+        dx.min(dy)<=95 && panel(z.max(0)/self.fh()).is_some_and(|e| e.st<2)
+    }
+    /// Ouverture ou poste de tour sur un plancher intact.
+    pub fn post_ok(&self, i: usize) -> bool { let Some(e) = self.elems.get(i) else { return false }; (matches!(e.k, Ek::Window | Ek::Door) || self.tower_post(i)) && e.st < 2 && !self.fell(i) }
     /// Le plancher sous ce poste a disparu.
     pub fn fell(&self, i: usize) -> bool { self.elems.get(i).is_some_and(|e| e.f > 0 && if self.free.is_some() { let under = self.held[i][0]; self.elems.iter().zip(&self.held).any(|(s, h)| s.k == Ek::Slab && s.f == e.f && s.st == 2 && h.contains(&under)) } else { self.elems.iter().any(|s| s.k == Ek::Slab && s.f == e.f && s.st == 2 && (s.lx - e.lx).abs() <= 100) }) }
     pub fn post_dir(&self, i: usize) -> u16 { if self.free.is_some() { return self.dirs[self.elems[i].side as usize]; } (self.elems[i].side as u16 * 16384).wrapping_add(self.rot) }

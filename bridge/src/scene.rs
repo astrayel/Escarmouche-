@@ -42,7 +42,7 @@ pub fn mul(a: [f32; 12], b: [f32; 12]) -> [f32; 12] { let mut r = [0.0; 12]; for
 pub fn tilt(axis: f32, a: f32) -> [f32; 12] { let (x, z) = (axis.cos(), -axis.sin()); let (s, c) = a.sin_cos(); let t = 1.0 - c; [t * x * x + c, -s * z, t * x * z, 0.0, s * z, c, -s * x, 0.0, t * x * z, s * x, t * z * z + c, 0.0] }
 pub fn hash(i: u32) -> f32 { ((i.wrapping_mul(2654435761) >> 12) & 1023) as f32 / 1023.0 }
 #[derive(Clone, Copy, Default)]
-pub struct Us { pub id: u32, pub kind: u8, pub owner: u8, pub x: f32, pub y: f32, pub z: f32, pub dir: u16, pub tdir: u16, pub hp: f32, pub show: bool, pub inside: bool, pub moving: bool, pub still: u16, pub fire: u32, pub fk: u8, pub ord: Ok_, pub mines: u8, pub tgt: bool, pub rout: bool, pub slope: [f32; 2], /* tireur visible à sa fenêtre */ pub post: bool, /* suppression 0..100 */ pub supp: f32, /* avancement rechargement 0..1, <0 hors rechargement */ pub reload: f32, pub magic_cd: u16 }
+pub struct Us { pub supported: bool, pub id: u32, pub kind: u8, pub owner: u8, pub x: f32, pub y: f32, pub z: f32, pub dir: u16, pub tdir: u16, pub hp: f32, pub show: bool, pub inside: bool, pub moving: bool, pub still: u16, pub fire: u32, pub fk: u8, pub ord: Ok_, pub mines: u8, pub tgt: bool, pub rout: bool, pub slope: [f32; 2], /* tireur visible à sa fenêtre */ pub post: bool, /* suppression 0..100 */ pub supp: f32, /* avancement rechargement 0..1, <0 hors rechargement */ pub reload: f32, pub magic_cd: u16 }
 #[derive(Clone, Copy, Default)]
 struct An { at: [u32; 4], id: u32, b: u16, clip: Set, alt: u8, /* tirages d'attente */ turn: u32, /* écart de cap au repos */ off: f32, t: f32, phase: f32, row: f32, blend: f32, old: f32, wheel: f32, trail: f32, y: f32, slope: [f32; 2], tur: f32, /* suspension : tangage et roulis, leurs vitesses, allure et cap précédents */ sus: [f32; 2], sv: [f32; 2], sp: f32, yaw: f32, /* réactions et transitions en cours */ hit: u8, hit_tick: u32, cast_tick: u32, trans: u8, trans_t: f32, was_crawl: bool, was_mv: bool }
 /// Corps (`clip`) ou épave.
@@ -112,7 +112,7 @@ impl Set {
 }
 /// Faits d'une unité à pied ou à cheval pour la cascade pure de choix d'état.
 #[derive(Clone, Copy, Default)]
-pub struct UnitAnim { pub kind: u8, pub horse: bool, pub sab: bool, pub bolt: bool, pub short: bool, pub gren: bool, pub mv: bool, pub sp: f32, pub rout: bool, pub engaged: bool, pub firing: bool, pub since: f32, pub fire: u32, pub fk: u8, pub ord: Ok_, pub post: bool, pub still: u16, pub id_hash: f32, pub hp: f32, pub supp: f32, pub reload: f32, pub prev: Set, pub was_crawl: bool, pub hit: Option<Set>, pub casting: bool, pub trans: Option<Set> }
+pub struct UnitAnim { pub supported: bool, pub kind: u8, pub horse: bool, pub sab: bool, pub bolt: bool, pub short: bool, pub gren: bool, pub mv: bool, pub sp: f32, pub rout: bool, pub engaged: bool, pub firing: bool, pub since: f32, pub fire: u32, pub fk: u8, pub ord: Ok_, pub post: bool, pub still: u16, pub id_hash: f32, pub hp: f32, pub supp: f32, pub reload: f32, pub prev: Set, pub was_crawl: bool, pub hit: Option<Set>, pub casting: bool, pub trans: Option<Set> }
 /// Cascade pure de choix d'état (testable sans Godot).
 pub fn choose_set(u: &UnitAnim, has: &impl Fn(Set) -> bool) -> Set {
     use Set::*;
@@ -138,9 +138,10 @@ pub fn choose_set(u: &UnitAnim, has: &impl Fn(Set) -> bool) -> Set {
     }
     // Immobile à pied : posture de visée (window > couché > fire_hurt > genou > debout).
     let lmg_sniper = matches!(u.kind, k::LMG | k::SNIPER);
-    let stay_prone = !u.post && ((lmg_sniper && u.still > 12) || (u.was_crawl && u.supp > CRAWL_OUT));
+    let stay_prone = !u.post && !u.supported && sim::world::low_stance(u.kind, u.still, u.supp as i32, u.engaged || u.firing || u.reload >= 0., u.was_crawl);
     let aim_posture = || -> Set {
         if u.post { if has(Window) { Window } else { arm(Aim, AimBolt) } }
+        else if u.supported { arm(Kneel,KneelBolt) }
         else if stay_prone { arm(Prone, ProneBolt) }
         else if u.hp < HURT_HP && has(FireHurt) { FireHurt }
         else if u.still > 30 && u.kind != k::FLAMER && u.id_hash > 0.35 { arm(Kneel, KneelBolt) }
@@ -169,8 +170,8 @@ pub fn choose_set(u: &UnitAnim, has: &impl Fn(Set) -> bool) -> Set {
     }
     if let Some(tr) = u.trans { if has(tr) { return tr; } }
     let want = if u.engaged && u.fk != 9 { aim_posture() }
-        else if !u.post && u.was_crawl && u.supp > CRAWL_OUT { arm(Prone, ProneBolt) }
-        else if !u.post && u.still > 200 && lmg_sniper { arm(Prone, ProneBolt) }
+        else if stay_prone && !u.rout { arm(Prone, ProneBolt) }
+        else if !u.post && u.still > 200 && lmg_sniper && u.supported { arm(Kneel,KneelBolt) }
         else if u.rout && has(Cower) { Cower }
         else { match u.kind { k::OFFICER => IdleLead, _ if u.short => IdleShort, _ => Idle } };
     if want.prone() && !u.prev.prone() && has(ProneIn) { return ProneIn; }
@@ -251,7 +252,7 @@ pub fn played_sets(model: &str) -> Vec<&'static str> {
                                                         for &prev in prevs {
                                                             for &was_crawl in &[false, true] {
                                                                 for &hit in hits {
-                                                                    let u = UnitAnim { kind, horse, sab, bolt, short, gren, mv, sp, rout, engaged, firing, since, fire, fk, ord, post, still, id_hash, hp, supp, reload, prev, was_crawl, hit, casting: false, trans: None };
+                                                                    let u = UnitAnim { supported: false, kind, horse, sab, bolt, short, gren, mv, sp, rout, engaged, firing, since, fire, fk, ord, post, still, id_hash, hp, supp, reload, prev, was_crawl, hit, casting: false, trans: None };
                                                                     seen[choose_set(&u, &all) as usize] = true;
                                                                 }
                                                             }
@@ -544,25 +545,15 @@ impl Scene {
                 place("wall", [x, top + 0.60, z], yaw, [1.22, 0.85, 0.40]);
             }
         }
-        let (radius, rise, rear) = match id {
-            "chateau" => (1.95, 1.65, true),
-            "castel" => (1.66, 2.15, false),
-            "porte_fort" => (1.66, 2.35, false),
-            "citadelle" => (2.05, 1.65, true),
-            "bastion" => (1.50, 0.70, true),
-            "donjon" => (1.04, 1.30, true),
-            "tour_garde" => (0.82, 0.90, false),
-            "rempart" => (1.22, 0.75, false),
-            _ => return,
-        };
+        let Some((r, h, rear)) = b.fort() else { return };
+        let (radius,rise) = (r as f32/100., h as f32/100.);
         for sx in [-1.0_f32, 1.] {
             for sz in [1.0_f32, -1.] {
                 if sz < 0. && !rear { continue; }
-                let x = sx * (l - radius * 0.66);
-                let z = sz * (d - radius * 0.55);
+                let x = sx * (l - (r*66/100) as f32/100.);
+                let z = sz * (d - (r*55/100) as f32/100.);
                 let side = if sz > 0. { 0 } else { 2 };
-                let support = b.elems.iter().filter(|e| e.wall() && e.side == side && e.f + 1 == b.floors)
-                    .min_by_key(|e| (e.lx as i32 - (x * 100.) as i32).abs());
+                let support = b.tower_support((x*100.).round() as i32, side).map(|i| &b.elems[i]);
                 if !support.is_some_and(|e| e.st < 2) { continue; }
                 let shoulder = top + rise;
                 let scale = radius / 1.95;
@@ -745,7 +736,7 @@ impl Scene {
                 if let Some(hs) = hit_set { if mv || !cs.has(hs) || hit_el >= variant_dur(cs, c.id, hs, a.hit_tick) { a.hit = 0; } }
                 let trans_set = Set::from_u8(a.trans).filter(|_| a.trans != 0);
                 if let Some(tr) = trans_set { a.trans_t += dt; if mv || !cs.has(tr) || a.trans_t >= variant_dur(cs, c.id, tr, 0) { a.trans = 0; a.trans_t = 0.0; } }
-                let inp = UnitAnim { kind: c.kind, horse, sab, bolt, short, gren, mv, sp, rout: c.rout, engaged, firing, since, fire: c.fire, fk: c.fk, ord: c.ord, post: c.post, still: c.still, id_hash: hash(c.id), hp: c.hp, supp: c.supp, reload: c.reload, prev: a.clip, was_crawl: a.was_crawl, hit: Set::from_u8(a.hit).filter(|_| a.hit != 0), casting: a.cast_tick > 0, trans: Set::from_u8(a.trans).filter(|_| a.trans != 0) };
+                let inp = UnitAnim { supported: c.supported, kind: c.kind, horse, sab, bolt, short, gren, mv, sp, rout: c.rout, engaged, firing, since, fire: c.fire, fk: c.fk, ord: c.ord, post: c.post, still: c.still, id_hash: hash(c.id), hp: c.hp, supp: c.supp, reload: c.reload, prev: a.clip, was_crawl: a.was_crawl, hit: Set::from_u8(a.hit).filter(|_| a.hit != 0), casting: a.cast_tick > 0, trans: Set::from_u8(a.trans).filter(|_| a.trans != 0) };
                 let clip = choose_set(&inp, &|s| cs.has(s));
                 if matches!(clip, Set::ProneIn | Set::ProneOut) && a.trans != clip as u8 { a.trans = clip as u8; a.trans_t = 0.0; }
                 if clip == Set::Crawl { a.was_crawl = true; } else if mv || c.supp <= CRAWL_OUT { a.was_crawl = false; }
@@ -990,5 +981,3 @@ fn played_sets_grenadier() {
         assert!(s.contains(&expected), "grenadier_b devrait jouer {expected}, obtenu: {s:?}");
     }
 }
-
-
