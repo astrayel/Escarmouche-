@@ -2,6 +2,7 @@
 use crate::{build::*, catalog::catalog, fx::*, look::*, map::*, nav::*, rules::*};
 use serde::{Deserialize, Serialize};
 mod combat;
+pub mod mass;
 pub use combat::low_stance;
 pub const NONE: u8 = 255;
 pub const MODE_FIXED: u8 = 0; // armée fixe
@@ -210,7 +211,7 @@ impl World {
     }
     /// Reconstruit les index non sérialisés.
     pub fn rebuild(&mut self) {
-        let n = (self.w * self.h) as usize; self.bcell = vec![0; n]; self.towers.clear(); self.tcell = vec![0; n]; self.pcell = vec![0; n]; self.deck = vec![0; n]; self.block = vec![(0, 0, 0, 0); ((self.w / 4 + 1) * (self.h / 4 + 1)) as usize]; self.raw = std::array::from_fn(|_| vec![0; n]); self.nav = Nav { w: self.w, h: self.h, cost: std::array::from_fn(|_| vec![0; n]), ver: 1, flows: vec![], wide: None };
+        let n = (self.w * self.h) as usize; self.bcell = vec![0; n]; self.towers.clear(); self.tcell = vec![0; n]; self.pcell = vec![0; n]; self.deck = vec![0; n]; self.block = vec![(0, 0, 0, 0); ((self.w / 4 + 1) * (self.h / 4 + 1)) as usize]; self.raw = std::array::from_fn(|_| vec![0; n]); self.nav = Nav { w: self.w, h: self.h, cost: std::array::from_fn(|_| vec![0; n]), ver: 1, flows: vec![], evicted: Default::default(), wide: None };
         for i in 0..self.trees.len() { if self.trees[i].hp > 0 { if let Some(c) = self.cell(self.trees[i].x, self.trees[i].y) { self.tcell[c] = i as u32 + 1; } } }
         for i in 0..self.props.len() { if self.props[i].hp > 0 { self.mark_prop(i); } }
         for i in 0..self.buildings.len() { self.mark_building(i); }
@@ -298,7 +299,7 @@ impl World {
             if x == 0 || y == 0 || x == self.w - 1 || y == self.h - 1 { v = [BLOCK; 5]; }
             for i in 0..5 { self.raw[i][c] = v[i]; } } }
         let mut chg = false; for y in (y0 - 1).max(0)..=(y1 + 1).min(self.h - 1) { for x in (x0 - 1).max(0)..=(x1 + 1).min(self.w - 1) { let c = (y * self.w + x) as usize; for i in 0..5 { let mut v = self.raw[i][c]; if i >= 2 && v != BLOCK { for (dx, dy) in D8 { let (a, b) = (x + dx, y + dy); if a >= 0 && b >= 0 && a < self.w && b < self.h && self.raw[i][(b * self.w + a) as usize] == BLOCK { v = BLOCK; } } } chg |= (self.nav.cost[i][c] == BLOCK) != (v == BLOCK); self.nav.cost[i][c] = v; } } }
-        self.nav.touch((x0 - 1).max(0), (y0 - 1).max(0), (x1 + 1).min(self.w - 1), (y1 + 1).min(self.h - 1)); if chg { self.nav.ver += 1; self.ev.push(Ev::Nav); }
+        self.nav.touch((x0 - 1).max(0), (y0 - 1).max(0), (x1 + 1).min(self.w - 1), (y1 + 1).min(self.h - 1)); if chg { self.nav.evicted.clear(); self.nav.ver += 1; self.ev.push(Ev::Nav); }
         for gy in y0 / 4..=y1 / 4 { for gx in x0 / 4..=x1 / 4 { let z = self.z(gx * G + G / 2, gy * G + G / 2); let (mut t, mut n, mut b) = (0u8, 0, 0); for y in gy * 4..(gy * 4 + 4).min(self.h) { for x in gx * 4..(gx * 4 + 4).min(self.w) { let c = (y * self.w + x) as usize; t += (self.tcell[c] > 0) as u8; let i = self.bcell[c]; if i > 0 && !self.buildings[i as usize - 1].down { n += 1; b = i; } } }
             self.block[(gy * (self.w / 4 + 1) + gx) as usize] = (z as i16, if n > 5 { let q = &self.buildings[b as usize - 1]; (self.z(q.x, q.y) + q.height_cm()) as i16 } else { b = 0; z as i16 }, b, t); } }
     }
@@ -523,15 +524,21 @@ impl World {
         }
     }
     // ---------------------------------------------------------------- boucle
-    pub fn step(&mut self, cmds: &[(u8, Cmd)]) {
+    pub fn step(&mut self, cmds: &[(u8, Cmd)]) { self.step_observed(cmds, |_| {}); }
+    /// Le banc mesure les phases depuis l’extérieur. Aucune horloge dans les règles.
+    pub fn step_observed(&mut self, cmds: &[(u8, Cmd)], mut done: impl FnMut(usize)) {
         self.ev.clear(); self.tick += 1;
         for (p, c) in std::mem::take(&mut self.ai_cmds) { self.apply(p, c); }
         for (p, c) in cmds { self.apply(*p, c.clone()); }
         for u in &mut self.units { u.px = u.x; u.py = u.y; u.pdir = u.dir; u.ptdir = u.tdir; }
-        self.index(); for i in 0..self.units.len() { if self.units[i].alive { self.tick_unit(i); } }
+        self.index(); done(0);
+        for i in 0..self.units.len() { if self.units[i].alive { self.tick_unit(i); } }
+        done(1);
         self.tick_shells(); self.tick_strikes(); self.tick_mines(); self.tick_charges(); self.tick_falls(); if self.tick % 20 == 7 { self.tick_fires(); } self.apply_hits();
         if self.tick % 2 == 0 { self.tick_buildings(); }
+        done(2);
         if self.tick % 10 == 0 { self.tick_zones(); self.tick_modes(); self.vision(); }
+        done(3);
         if self.tick % 20 == 0 { self.check_end(); }
         if self.begun == 0 { let l: Vec<bool> = self.players.iter().filter(|p| p.alive && p.ai == 0).map(|p| p.ready).collect(); if l.iter().all(|r| *r) || self.limit > 0 && self.tick >= self.limit { self.open(); } }
         else if self.winner == NONE { for p in 0..self.players.len() as u8 { if self.players[p as usize].ai > 0 && self.players[p as usize].alive { crate::ai::think(self, p); } } }
@@ -640,8 +647,18 @@ impl World {
             if t.id == u.tgt { s = s * 2 / 3; }
             best.push((s, t.id));
         });
-        // Les huit meilleures, puis un échantillon des autres : un groupe masqué ne rend pas muet.
-        best.sort_unstable(); let step = (best.len().saturating_sub(8) / 12).max(1); let mut l = best.iter().take(8).chain(best.iter().skip(8).step_by(step)); (l.find(|(_, id)| { let t = self.get(*id).unwrap(); melee || any || self.lobs(u, t, dist(u.x, u.y, t.x, t.y)) || self.sees(u, t) }).map_or(0, |a| a.1), best.first().map_or(0, |a| a.1))
+        // L’ordre total (score, identifiant) tranche aussi les égalités. Le tri
+        // complet n’est utile que si la première cible est masquée.
+        let Some(&(_, first)) = best.iter().min() else { return (0, 0) };
+        let visible = |id| {
+            let t = self.get(id).unwrap();
+            melee || any || self.lobs(u, t, dist(u.x, u.y, t.x, t.y)) || self.sees(u, t)
+        };
+        if visible(first) { return (first, first); }
+        best.sort_unstable();
+        let step = (best.len().saturating_sub(8) / 12).max(1);
+        let mut rest = best.iter().take(8).skip(1).chain(best.iter().skip(8).step_by(step));
+        (rest.find(|&&(_, id)| visible(id)).map_or(0, |a| a.1), first)
     }
     /// Altitude du rez-de-chaussée, cm.
     pub fn bz(&self, b: &Building) -> i32 { b.free.as_ref().map_or_else(|| self.z(b.x, b.y), |p| p.z as i32) }

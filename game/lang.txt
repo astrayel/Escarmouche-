@@ -737,4 +737,23 @@ ED_WATER|Creuser un lac|Dig a lake
 ED_LAKE|Remplir le bassin|Fill basin
 ED_DRAIN|Vider le bassin|Drain basin
 ED_fort|Châteaux & forts|Castles & forts
-
+MASS_TITLE|Batailles massives · prototype|Mass battles · prototype
+MASS_DESC|Deux armées égales de fusiliers. Observez la bataille en caméra libre pendant 10 minutes de simulation. Le scénario démarre en pause.|Two equal armies of riflemen. Watch from a free camera for 10 minutes of simulation. The scenario starts paused.
+MASS_CASE|Scénario|Scenario
+MASS_TOTAL|Effectif total|Total troops
+MASS_SEED|Graine|Seed
+MASS_FRONT|Choc des lignes|Firing lines
+MASS_PLAIN|Marche en plaine|Open ground
+MASS_BRIDGE|Franchissement du pont|Bridge crossing
+MASS_DESC_0|Les premiers rangs sont à 32 m. Chaque fusilier choisit sa cible et réagit au feu.|The first ranks are 32 m apart. Each rifleman chooses a target and reacts to fire.
+MASS_DESC_1|Les deux camps avancent de 80 m en terrain dégagé, hors de portée de tir.|Both sides move 80 m over open ground, outside firing range.
+MASS_DESC_2|Le premier camp tente de traverser un pont de 6 m de large. Le second tient ses positions.|The first side tries to cross a 6 m wide bridge. The second holds position.
+MASS_SCORE|%02d min %02d s     A   %d en vie · %d pertes       B   %d en vie · %d pertes|%02d min %02d s     A   %d alive · %d losses       B   %d alive · %d losses
+MASS_CROSSED|     Sur l’autre rive   %d|     Across the river   %d
+MASS_PAUSE|Pause|Pause
+MASS_WIDE|Vue générale|Overview
+MASS_NEAR|Gros plan|Close up
+MASS_RESET|Rejouer|Restart
+MASS_END|Terminé|Finished
+MASS_HELP|Espace · pause     Molette · zoom     Bouton central · déplacement     Clic droit · rotation     Échap · retour|Space · pause     Wheel · zoom     Middle button · move     Right button · rotate     Esc · back
+MASS_PREPARE|Préparer la bataille|Prepare battle

@@ -3,7 +3,7 @@ use crate::{fx::*, rules::Class};
 pub const BLOCK: u8 = 255;
 pub fn ci(c: Class) -> usize { match c { Class::Foot | Class::Air => 0, Class::Horse => 1, Class::Wheel | Class::Gun => 2, Class::Track => 3, Class::Boat => 4 } }
 #[derive(Clone, Default)]
-pub struct Nav { pub w: i32, pub h: i32, pub cost: [Vec<u8>; 5], pub ver: u32, pub flows: Vec<Flow>, /* grandes cartes seulement */ pub wide: Option<Wide> }
+pub struct Nav { pub w: i32, pub h: i32, pub cost: [Vec<u8>; 5], pub ver: u32, pub flows: Vec<Flow>, pub(crate) evicted: std::collections::VecDeque<Flow>, /* grandes cartes seulement */ pub wide: Option<Wide> }
 /// Champ de flux calculé à la demande : l'onde s'arrête dès que la case interrogée est atteinte.
 /// `dist` vaut coût + 1, modulo 65536 (deux cases voisines diffèrent de 112 au plus), `dir` direction + 1 ; 0 = inconnu, ce qui laisse les pages vierges non allouées.
 #[derive(Clone)]
@@ -31,7 +31,33 @@ impl Nav {
     fn flow(&mut self, cl: usize, x: i32, y: i32, tick: u32, keep: u32) -> usize {
         let (gx, gy) = ((x / M).clamp(0, self.w - 1), (y / M).clamp(0, self.h - 1)); let new = |s: &Self| { let side = if s.wide.is_some() { 512 } else { s.w.max(s.h) }; let win = [(gx - side / 2).clamp(0, (s.w - side).max(0)), (gy - side / 2).clamp(0, (s.h - side).max(0)), side.min(s.w), side.min(s.h)]; let n = (win[2] * win[3]) as usize; let g = ((gy - win[1]) * win[2] + gx - win[0]) as usize; let mut f = Flow { cl, gx, gy, ver: s.ver, born: tick, used: tick, win, dist: vec![0; n], dir: vec![0; n], bk: vec![vec![]; 256], d: 1, empty: 0 }; f.dist[g] = 1; f.dir[g] = 9; f.bk[1].push(g as u32); f };
         if let Some(i) = self.flows.iter().position(|f| f.cl == cl && f.gx == gx && f.gy == gy) { if self.flows[i].ver != self.ver && tick >= self.flows[i].born + keep { self.flows[i] = new(self); } self.flows[i].used = tick; return i; }
-        let f = new(self); self.flows.retain(|f| f.used + 600 > tick); if self.flows.len() < 400 { self.flows.push(f); self.flows.len() - 1 } else { let i = (0..self.flows.len()).min_by_key(|&i| (self.flows[i].used, i)).unwrap(); self.flows[i] = f; i }
+        // Des fronts très larges revisitent les mêmes buts après leur éviction.
+        // Préserver les 400 entrées et leur politique de vieillissement (replays).
+        // Une onde évincée sur terrain inchangé est identique à une onde neuve
+        // déjà développée. Repartir avec la date de la nouvelle demande.
+        self.flows.retain(|f| f.used + 600 > tick);
+        let hit = self.evicted.iter().position(|f| {
+            f.ver == self.ver && f.cl == cl && f.gx == gx && f.gy == gy
+        });
+        let f = if let Some(i) = hit {
+            let mut f = self.evicted.remove(i).unwrap();
+            f.born = tick;
+            f.used = tick;
+            f
+        } else { new(self) };
+        if self.flows.len() < 400 {
+            self.flows.push(f);
+            return self.flows.len()-1;
+        }
+        let i = (0..self.flows.len()).min_by_key(|&i| (self.flows[i].used, i)).unwrap();
+        let old = std::mem::replace(&mut self.flows[i], f);
+        if old.ver == self.ver {
+            // Au plus 128 Mio de grilles supplémentaires, uniquement à saturation.
+            let cap = (128 * 1024 * 1024 / (old.dir.len() * 3)).min(160);
+            if self.evicted.len() >= cap { self.evicted.pop_front(); }
+            self.evicted.push_back(old);
+        }
+        i
     }
     /// Direction vers le but depuis une case (8 = arrivé, BLOCK = inaccessible).
     fn dir(&mut self, i: usize, cx: i32, cy: i32) -> u8 { let Self { w, cost, flows, .. } = self; let f = &mut flows[i]; let (x, y) = (cx - f.win[0], cy - f.win[1]); if x < 0 || y < 0 || x >= f.win[2] || y >= f.win[3] { return BLOCK; } let c = (y * f.win[2] + x) as usize; if f.dir[c] == 0 || (1..=112).contains(&f.dist[c].wrapping_sub(f.d as u16)) { f.expand(*w, &cost[f.cl], c); } match f.dir[c] { 0 => BLOCK, d => d - 1 } }
@@ -112,5 +138,34 @@ impl Nav {
         let mut t = std::mem::replace(&mut q.ways[i], Trek { cl: 9, goal: 0, ver: 0, born: 0, used: 0, dist: vec![], next: vec![], open: Default::default() }); t.used = tick; q.expand(w, h, &mut t, a); let mut n = a; let d = t.dist[a as usize];
         // Étapes communes à tous ceux qui suivent la même route : la première au-delà de 64 m dont la distance au but passe un multiple d'ETAPE.
         let out = (d < u32::MAX).then(|| { while n != goal { let (was, k) = (t.dist[n as usize], t.next[n as usize]); n = k; let e = t.dist[n as usize]; if d - e > ETAPE * 2 / 3 && was / ETAPE != e / ETAPE { break; } } if n == goal { (gx, gy) } else { let c = q.node[cl][n as usize].1 as i32; if c == 0 { (gx, gy) } else { (c % w * M + M / 2, c / w * M + M / 2) } } }); q.ways[i] = t; Some(out)
+    }
+}
+
+#[cfg(test)]
+mod mass_tests {
+    use super::*;
+
+    #[test]
+    fn reuses_only_unchanged_fields() {
+        let mut nav = Nav {
+            w: 32, h: 32, cost: std::array::from_fn(|_| vec![1;1024]),
+            ..Nav::default()
+        };
+        let idx = nav.flow(0,0,0,1,60);
+        let direction = nav.dir(idx,10,10);
+        for n in 1..=400 {
+            nav.flow(0,(n%32)*M,(n/32)*M,1,60);
+        }
+        assert_eq!(nav.evicted.len(),1);
+        let idx = nav.flow(0,0,0,2,60);
+        assert!(nav.flows[idx].d > 1);
+        assert_eq!(nav.flows[idx].born,2);
+        assert_eq!(nav.dir(idx,10,10),direction);
+        let (x,y) = (nav.evicted[0].gx,nav.evicted[0].gy);
+        nav.ver += 1;
+        nav.cost[0].fill(BLOCK);
+        let idx = nav.flow(0,x*M,y*M,3,60);
+        assert_eq!(nav.flows[idx].d,1);
+        assert_eq!(nav.dir(idx,10,10),BLOCK);
     }
 }

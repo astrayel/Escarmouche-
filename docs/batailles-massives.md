@@ -1,6 +1,29 @@
 # Batailles massives dans Escarmouche
 
-Projet à étudier après les corrections de jouabilité. La référence est le [bac à sable d’UEBS2](https://store.steampowered.com/app/1468720/Ultimate_Epic_Battle_Simulator_2/). Le premier objectif serait une bataille jouable de **20 000 unités au total**, avec les armées et le terrain d’Escarmouche. Garder le mode classique disponible.
+Le premier prototype suit la feuille de route ci-dessous. La référence est le [bac à sable d’UEBS2](https://store.steampowered.com/app/1468720/Ultimate_Epic_Battle_Simulator_2/). Le premier objectif serait une bataille jouable de **20 000 unités au total**, avec les armées et le terrain d’Escarmouche. Garder le mode classique disponible.
+
+## Essayer le prototype
+
+Dans le menu principal, ouvrir **Batailles massives · prototype**, choisir l’effectif total (5 000, 10 000 ou 20 000), le scénario et la graine. Cliquer sur **Préparer la bataille**. Examiner le terrain en pause, puis lancer la bataille. Chaque camp reçoit la moitié des fusiliers. Le temps simulé est limité à dix minutes.
+
+| Commande | Effet |
+|---|---|
+| Espace | Pause ou reprise |
+| Sélecteur de vitesse | De ×0,25 à ×4 selon le débit de la machine |
+| Molette, boutons central et droit | Zoom, déplacement et rotation |
+| Vue générale, Gros plan | Recentrer la caméra |
+| Rejouer | Recréer les positions et la graine initiales |
+| Échap | Revenir aux réglages |
+
+Le compteur suit les pertes et les survivants de chaque camp. Sur le pont, il donne aussi le nombre de soldats du camp A vivants au-delà de la sortie. Les trois scénarios utilisent une carte de 768 × 384 m sans décor construit, des lignes de 200 fusiliers et un espacement de 1,5 m. Le brouillard est actif dans la simulation. Le spectateur voit les deux camps.
+
+- **Choc des lignes** place les premiers rangs à 32 m et laisse agir le ciblage individuel et le moral.
+- **Marche en plaine** donne aux deux armées un déplacement de 80 m hors de portée adverse.
+- **Franchissement du pont** envoie le camp A vers un point de ralliement sur l’autre rive, par un unique passage de 6 m de large. Le camp B reste en réserve.
+
+Le prototype utilise les ordres prédéfinis du scénario et le lecteur de tours local. Le bouton Rejouer relance le scénario dans la version courante. Il ne crée pas de fichier de replay classique. La composition libre, le dessin des formations et les cartes personnalisées restent à développer.
+
+Voir les [mesures, les limites et le protocole de reproduction](mesures-batailles.md).
 
 ## Ce que ferait le joueur
 

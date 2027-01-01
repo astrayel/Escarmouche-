@@ -36,8 +36,31 @@ func _page(title: String, wd := 0, left := false) -> VBoxContainer:
 func home() -> void:
 	core.quit(); var v := _page("GAME_TITLE", 330, true); v.add_child(App.text("SUBTITLE", 14, App.DIM))
 	if msg: var l := App.text(msg, 15, Color("ff8a5a")); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; v.add_child(l); msg = ""
-	for b in [["TUTORIAL", drills], ["SKIRMISH", _skirmish], ["LAN", _lan], ["LOAD", _saves], ["REPLAYS", _replays], ["EDITOR", _editor], ["UNIT_CREATOR", _sub.bind(UnitEditor)], ["OPTIONS", _sub.bind(Options)], ["HELP", _sub.bind(Help)], ["QUIT", func(): get_tree().quit()]]: v.add_child(App.button(b[0], b[1]))
+	for b in [["TUTORIAL", drills], ["SKIRMISH", _skirmish], ["MASS_TITLE", mass_menu], ["LAN", _lan], ["LOAD", _saves], ["REPLAYS", _replays], ["EDITOR", _editor], ["UNIT_CREATOR", _sub.bind(UnitEditor)], ["OPTIONS", _sub.bind(Options)], ["HELP", _sub.bind(Help)], ["QUIT", func(): get_tree().quit()]]: v.add_child(App.button(b[0], b[1]))
 	v.add_child(main.maj.button()); v.add_child(App.text(main.maj.label(), 12, App.DIM))
+const MassBattle := preload("res://scripts/mass.gd")
+
+func mass_menu(index := 0, count := 10000, seed_value := 42) -> void:
+	var box := _page("MASS_TITLE",560)
+	box.add_child(App.credit("MASS_DESC"))
+	var description := App.credit("MASS_DESC_"+str(index))
+	var scenario := App.choice(MassBattle.LABELS,index,func(i): description.text = "MASS_DESC_"+str(i),280)
+	box.add_child(App.row("MASS_CASE",scenario))
+	box.add_child(description)
+	var size := App.choice(["5 000","10 000","20 000"],MassBattle.COUNTS.find(count),func(_i): pass,180)
+	box.add_child(App.row("MASS_TOTAL",size))
+	var value := SpinBox.new()
+	value.max_value = 2147483647
+	value.value = seed_value
+	value.custom_minimum_size.x = 180
+	box.add_child(App.row("MASS_SEED",value))
+	box.add_child(App.button("MASS_PREPARE",func():
+		value.apply()
+		bg.quit()
+		main.swap(MassBattle.new(main,scenario.selected,MassBattle.COUNTS[size.selected],int(value.value)))
+	))
+	box.add_child(App.button("BACK",home))
+
 ## Entraînement : bataille guidée, puis une leçon par unité.
 func drills() -> void:
 	var v := _page("TUTORIAL", 890); v.add_child(App.button("TUTO_BASE", main.tutorial)); v.add_child(App.text("TUTO_UNITS", 15, App.DIM)); var all := HFlowContainer.new(); all.add_theme_constant_override("h_separation", 24); all.add_theme_constant_override("v_separation", 12); v.add_child(all)

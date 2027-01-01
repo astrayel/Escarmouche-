@@ -315,7 +315,13 @@ impl UnitDef {
 pub const LEVEL: u8 = 5;
 /// Niveau d'IA, de 1 à 10.
 pub fn skill(l: u8) -> &'static Skill { let v = &rules().ai; &v[(l.max(1) as usize).min(v.len()) - 1] }
-pub fn unit(k: u8) -> &'static UnitDef { &rules().units[k as usize] }
+// Les mises à jour du Studio ajoutent leurs variantes après le catalogue immuable.
+// Éviter de prendre le verrou des règles pour chaque voisin ou cible native.
+#[inline]
+pub fn unit(k: u8) -> &'static UnitDef {
+    let i = k as usize;
+    if i < k::N { &builtin_units()[i] } else { &rules().units[i] }
+}
 pub fn kind(id: &str) -> u8 { rules().units.iter().position(|u| u.id == id).expect("unité inconnue") as u8 }
 /// Indices stables, dans l'ordre de rules.json.
 pub mod k { pub const SABRE: u8 = 0; pub const RIFLE: u8 = 1; pub const SMG: u8 = 2; pub const LMG: u8 = 3; pub const SNIPER: u8 = 4; pub const GRENADIER: u8 = 5; pub const SAPPER: u8 = 6; pub const CAV_SABRE: u8 = 7; pub const CAV_RIFLE: u8 = 8; pub const TANK: u8 = 9; pub const ACAR: u8 = 10; pub const TRUCK: u8 = 11; pub const BRIDGER: u8 = 12; pub const MORTAR: u8 = 13; pub const GUN: u8 = 14; pub const ATGUN: u8 = 15; pub const HMG: u8 = 16; pub const FLAMER: u8 = 17; pub const OFFICER: u8 = 18; pub const MEDIC: u8 = 19; pub const LTANK: u8 = 20; pub const HTANK: u8 = 21; pub const SIDECAR: u8 = 22; pub const FLAK: u8 = 23; pub const BOAT: u8 = 24; pub const GUNBOAT: u8 = 25; pub const MONITOR: u8 = 26; pub const RECON: u8 = 27; pub const FIGHTER: u8 = 28; pub const BOMBER: u8 = 29; pub const N: usize = 30; }
