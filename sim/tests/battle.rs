@@ -259,3 +259,25 @@ fn walled(rows: u8) -> World { let mut m = flat(); for i in 0..63 { sim::edit::P
     assert_eq!(sim::magic::SECRET_CODE, "ARCANA1914");
 }
 
+
+#[test]
+fn survie_jusqu_a_la_derniere_unite() {
+    for (mode, kind) in [(MODE_FIXED, k::RIFLE), (MODE_FIXED, k::TRUCK), (MODE_RES, k::TRUCK), (MODE_CTF, k::TRUCK), (MODE_SIEGE, k::RIFLE)] {
+        let mut w = arena();
+        w.setup.mode = mode;
+        w.squad(kind, 0, 20 * M, 64 * M, 0);
+        w.squad(k::RIFLE, 1, 108 * M, 64 * M, 0);
+        w.players[0].made = 1000;
+        for _ in 0..60 { w.step(&[]); }
+        if mode == MODE_SIEGE {
+            assert_eq!(w.winner, 1, "QG absent");
+            continue;
+        }
+        assert!(w.players[0].alive, "survivants de type {kind}, mode {mode}");
+        assert_eq!(w.winner, NONE);
+        for u in &mut w.units { if u.owner == 0 { u.alive = false; } }
+        for _ in 0..20 { w.step(&[]); }
+        assert!(!w.players[0].alive);
+        assert_eq!(w.winner, 1);
+    }
+}

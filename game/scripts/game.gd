@@ -13,12 +13,14 @@ var main: Node; var core: Object; var w: World3; var marks: PackedByteArray
 var sel := PackedInt64Array(); var bld := 0; var groups := {}; var form := 0; var mode := ""; var ghost: Ghost; var flash := MeshInstance3D.new(); var rot := 0.
 var hud := {}; var det := {}; var t_hud := 0.; var t_det := 0.; var frozen := false; var ended := false; var alert := Vector3.INF; var last_alert := -99.; var last_click := [0., "", -1]; var last_group := [0., -1]
 var press := Vector2.INF; var rpress := Vector2.INF; var rground := Vector3.ZERO; var lground := Vector3.ZERO; var pan := false; var over := false; var speed := 1.; var playing := false
+var commands: Control
 var ui := Control.new(); var box := Control.new(); var mm: Minimap; var cards := []; var log_box := VBoxContainer.new(); var chat := LineEdit.new(); var info := HBoxContainer.new(); var top := HBoxContainer.new(); var lab := {}; var veil: Control; var score: Control; var wait := Label.new(); var info_sig := ""; var bar_build: Button; var wheel := Wheel.new(); var rpick := {}; var rtime := 0.; var ready_box: VBoxContainer; var ready_btn: Button; var ready_txt: Label; var held := PackedFloat32Array(); var t_held := 0.; var hints := false; var take := PackedInt64Array(); var grab := false; var spin := 0.; var t_place := 0.; var t_auto := 0.; var n_auto := 0; var task := -1; var last_rout := -99.; var crew := HBoxContainer.new(); var troops := GridContainer.new(); var army := []; var face := 0; var tip := Tip.new(); var tip_key := ""; var tip_o := {}; var t_tip := 0.; var bar_solo: Button; var shop: GridContainer; var purse: Label; var fire: Button  # pose libre : troupe visée, saisie en cours, rotation
 
 func _init(m: Node, k: PackedByteArray) -> void: main = m; core = m.core; marks = k
 func drill() -> bool: return hud.get("mode", 0) == 254  # exercice d'entraînement : ni sauvegarde, ni replay
 func econ() -> bool: return hud.get("has_econ", hud.get("mode", 0) == 1) and (int(hud.get("mode", 0)) != 5 or int(hud.get("team", 0)) == 0)
-func mine() -> bool: return hud.get("me", 255) < 8 and not core.watching()
+func participant() -> bool: return hud.get("me", 255) < 8 and not core.watching()
+func mine() -> bool: return participant() and hud.alive and hud.winner == 255
 
 func _ready() -> void:
 	w = World3.new(core); add_child(w); w.rebuild(marks); hud = JSON.parse_string(core.hud()); w.dist = 48.; w.snap_cam(core.home()); var mid := Vector3(w.size.x / 2., 0, w.size.y / 2.); var d := mid - w.focus; if d.length() > 5: w.yaw = snappedf(atan2(-d.x, -d.z), PI / 2)
@@ -39,7 +41,7 @@ func _build_ui() -> void:
 	var ip := _panel(Control.PRESET_CENTER_BOTTOM); var ir := HBoxContainer.new(); ip.add_child(ir); ir.add_child(crew); ir.add_child(troops); ir.add_child(info); troops.columns = 10; troops.size_flags_vertical = Control.SIZE_SHRINK_CENTER; for n in ["h_separation", "v_separation"]: troops.add_theme_constant_override(n, 4)
 	crew.add_theme_constant_override("separation", 4); crew.size_flags_vertical = Control.SIZE_SHRINK_CENTER; info.custom_minimum_size = Vector2(470, 104); info.alignment = BoxContainer.ALIGNMENT_CENTER
 	if not core.watching():
-		var cp := _panel(Control.PRESET_BOTTOM_RIGHT, 6); var v := VBoxContainer.new(); cp.add_child(v); var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 4); g.add_theme_constant_override("v_separation", 4)
+		commands = _panel(Control.PRESET_BOTTOM_RIGHT, 6); commands.visible = mine(); var v := VBoxContainer.new(); commands.add_child(v); var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 4); g.add_theme_constant_override("v_separation", 4)
 		bar_build = App.button("", func(): _build_menu()); bar_build.toggle_mode = true; bar_build.focus_mode = Control.FOCUS_NONE; v.add_child(bar_build); bar_solo = Tip.Btn.new("SOLO"); bar_solo.toggle_mode = true; bar_solo.custom_minimum_size.y = 34; bar_solo.pressed.connect(func(): _solo_mode(bar_solo.button_pressed)); v.add_child(bar_solo); _solo_mode(App.opt.solo)
 		if hud.players.filter(func(p): return p.team == hud.team).size() > 1: v.add_child(App.button("ALLIES", _allies))
 		v.add_child(g)
@@ -77,7 +79,7 @@ func _shop() -> void:
 		shop.get_child(i).disabled = u["class"] == "boat" and not water
 		for j in [0, 3]: shop.get_child(i).get_child(j).modulate.a = 1. if ok_u else .4
 func _deploying() -> void:
-	var on: bool = not hud.begun and not core.watching(); ready_box.get_parent().visible = on; w.zone(Vector3(hud.zone[0], 0, hud.zone[1]), hud.zone[2] if on and mine() else 0., hud.edge); if shop: shop.get_parent().get_parent().visible = on
+	var on: bool = not hud.begun and mine(); ready_box.get_parent().visible = on; w.zone(Vector3(hud.zone[0], 0, hud.zone[1]), hud.zone[2] if on and mine() else 0., hud.edge); if shop: shop.get_parent().get_parent().visible = on
 	if not on: return
 	if shop and hud.recruit != null: _shop()
 	ready_btn.visible = mine(); ready_btn.text = "NOT_READY" if hud.ready else "BE_READY"; var l: Array = hud.players.filter(func(p): return p.ai == 0).map(func(p): return p.name + ("  ✓" if p.ready else "  …")); ready_txt.text = "   ".join(l) + ("" if hud.left <= 0 else "     " + tr("DEPLOY_LEFT") % hud.left)
@@ -99,7 +101,19 @@ func say(t: String, c := App.INK) -> void:
 
 func _refresh() -> void:
 	var h: Dictionary = JSON.parse_string(core.hud()); if h.is_empty(): return
+	var controlled := mine()
 	hud = h; mm.zones = hud.zones; mm.flags = hud.get("ctf_flags", []); mm.active_zone = int(hud.get("assault_zone", 255)); mm.blips = core.blips(); var s := int(hud.tick) / 20; var me := mine(); var ec := econ()
+	if controlled and not me:
+		sel = PackedInt64Array()
+		bld = 0
+		mode = ""
+		_drop()
+		press = Vector2.INF
+		rpress = Vector2.INF
+		wheel.hide()
+		ghost.hide()
+		commands.hide()
+		_detail()
 	lab.time.text = "%d:%02d" % [s / 60, s % 60] + ("" if hud.minutes == 0 else " / %d" % hud.minutes); lab.pop.text = ("%d / %d" % [hud.pop, hud.popmax] if ec else str(int(hud.pop))) if me else str(int(hud.players.reduce(func(a, p): return a + p.pop, 0)))
 	if ec and lab.has("supply"): for r in 2: lab[["supply", "fuel"][r]].text = str(int(hud.res[r])) + (" (%d)" % hud.funds[r] if int(hud.share) & 2 and hud.funds[r] != hud.res[r] else "")
 	_deploying()
@@ -126,9 +140,17 @@ func _refresh() -> void:
 	if hud.winner != 255 and not ended: _end()
 	if score: _fill_score(score.get_meta("grid"))
 func _detail() -> void:
+	if not mine():
+		core.select(PackedInt64Array())
+		det = {}
+		army = []
+		crew.hide()
+		troops.hide()
+		_info()
+		return
 	sel = core.alive(sel); det = JSON.parse_string(core.detail(sel, bld)); if bld and (det.get("b") == null or not (det.b.own or det.b.mine)): bld = 0
 	var men: Array = det.get("men", []); det.erase("men"); army = det.get("army", []); det.erase("army"); if bld: men = []; army = []
-	core.select(sel); _crew(men); _troops([] if bld or men.size() > 1 else (det.get("kinds", []) if sel else army)); info.custom_minimum_size.x = 170 if crew.visible or troops.visible else 470; _info(men.size()); if cards: _cards()
+	core.select(sel); _crew(men); _troops([] if bld or men.size() > 1 else (det.get("kinds", []) if sel else army)); info.custom_minimum_size.x = 170 if crew.visible or troops.visible else 470; _info(men.size()); if cards and mine(): _cards()
 ## Vignettes [clé, type d'unité, texte, santé], recréées seulement si leur liste change : un clic ou une infobulle survit aux rafraîchissements. Rend vrai si elles viennent d'être recréées.
 func _tiles(g: Container, l: Array, s: int, f: Callable) -> bool:
 	var k := str(l.map(func(e): return [e[0], e[1]]), s); g.visible = not l.is_empty(); var anew: bool = g.get_meta("k", "") != k
@@ -145,7 +167,7 @@ func _crew(men: Array) -> void:
 func _troops(l: Array) -> void:
 	_tiles(troops, l.map(func(k): return [int(k[0]), int(k[0]), str(int(k[1])), k[2]]), 66 if l.size() < 8 else 50, _keep)
 func _info(men := 0) -> void:
-	var sig := JSON.stringify([det, App.opt.lang, men, army.map(func(k): return k[1])]); if sig == info_sig: return
+	var sig := JSON.stringify([mine(), det, App.opt.lang, men, army.map(func(k): return k[1])]); if sig == info_sig: return
 	info_sig = sig; for c in info.get_children(): c.queue_free()
 	if det.get("b") != null:
 		var b: Dictionary = det.b; var v := VBoxContainer.new(); info.add_child(v); v.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(App.text("B_" + Rules.builds[int(b.def)].id if b.def != 255 else "HELD", 20, App.GOLD, true)); v.add_child(App.text(tr("INTEGRITY") + " %d %%" % b.hp if b.done >= 1. else tr("BUILDING") + " %d %%" % (b.done * 100), 15, App.DIM)); if b.cap > 0: v.add_child(App.text(tr("INSIDE") + " %d / %d" % [b.inside, b.cap], 15, Color("7fb8ea") if b.inside else App.DIM))
@@ -347,6 +369,7 @@ func _zoom(e: InputEventMouseButton) -> void:
 	if placing(): rot = Ghost.turn(rot, 1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -1, e.ctrl_pressed); return
 	w.wheel(e)
 func _left(e: InputEventMouseButton) -> void:
+	if not mine(): return
 	if wheel.visible:
 		if not e.pressed: _wheel_done()
 		return
@@ -452,6 +475,7 @@ func _key(e: InputEventKey) -> void:
 			var g: PackedInt64Array = core.alive(groups[n]); var t := Time.get_ticks_msec() / 1000.; if last_group[1] == n and t - last_group[0] < .4 and g: w.focus = core.centroid(g)
 			last_group = [t, n]; _set_sel(g, e.shift_pressed); return
 	var a := App.action(e); if e.echo and a not in ["rot_l", "rot_r"]: return
+	if not mine() and a not in ["event", "home", "pause", "score", "chat", "save", "north", "hide", "shot"]: return
 	if a.begins_with("c") and a.trim_prefix("c").is_valid_int(): _card(int(a.trim_prefix("c"))); return
 	match a:
 		"rot_l", "rot_r": if placing(): rot = Ghost.turn(rot, 1 if a == "rot_l" else -1, e.ctrl_pressed)
@@ -520,5 +544,5 @@ func _fill_score(g: GridContainer) -> void:
 	for p in hud.players: var c: Color = core.color_of(int(p.color)).lightened(.35); for v in [p.name + ("" if p.alive else " ✝"), str(int(p.team) + 1), str(int(p.pop)), str(int(p.made)), str(int(p.lost)), str(int(p.kills)), str(int(p.razed))]: g.add_child(App.text(v, 17, c))
 func _end() -> void:
 	ended = true; App.opt.back = ""; App.store(); Snd.want = 0.; var won: bool = hud.winner == hud.team; if veil: veil.queue_free(); veil = null
-	if not core.watching(): Snd.music("victoire" if won or not mine() else "defaite"); _replay("dernière partie")
-	var v := _window(("VICTORY" if won else "DEFEAT") if mine() and not core.watching() else "FINISHED", 760); var g := _grid(); _fill_score(g); v.add_child(g); v.add_child(App.button("CONTINUE", func(): _close(); Snd.music("jeu"))); v.add_child(App.button("QUIT_MENU", func(): Snd.quiet(); main.menu()))
+	if not core.watching(): Snd.music("victoire" if won or not participant() else "defaite"); _replay("dernière partie")
+	var v := _window(("VICTORY" if won else "DEFEAT") if participant() else "FINISHED", 760); var g := _grid(); _fill_score(g); v.add_child(g); v.add_child(App.button("CONTINUE", func(): _close(); Snd.music("jeu"))); v.add_child(App.button("QUIT_MENU", func(): Snd.quiet(); main.menu()))

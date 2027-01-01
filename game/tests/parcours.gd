@@ -29,7 +29,7 @@ func _ready() -> void:
 		if u.begins_with("partie="): only = u.trim_prefix("partie=")
 	if headless: get_window().size = Vector2i(1280, 720); App.opt.edge = false  # le curseur y reste en (0, 0)
 	await wait(1)
-	for p in ["menus", "lecons", "perso", "armee", "replay", "recrues", "recents", "base", "editeur", "routes", "facades", "degre", "boutons", "lieu", "maj"]:
+	for p in ["menus", "lecons", "perso", "armee", "spectateur", "replay", "recrues", "recents", "base", "editeur", "routes", "facades", "degre", "boutons", "lieu", "maj"]:
 		if only == "" or only == p: done = false; await call(p); ok(done, "étape " + p)
 	print("RESULTAT ", "OK" if fails == 0 else "%d échec(s)" % fails); main.core.quit(); get_tree().quit(int(fails > 0))
 func menus() -> void:
@@ -87,6 +87,35 @@ func armee() -> void:
 	var t1 := tick(); g._save(); var f: String = App.files("user://saves", ".sauv").reduce(func(a, b): return b if a == "" or FileAccess.get_modified_time(b) >= FileAccess.get_modified_time(a) else a, ""); g._replay("test"); await wait(3); main.menu(); await wait(2)
 	var s := App.read(f); ok(s.size() > 1000, "sauvegarde %d Ko" % (s.size() / 1024)); ok(main.core.load(s), "rechargement"); main.game(main.core.saved_marks()); ok(await until(func(): return tick() > t1 + 10, 20.), "reprise au tick %d" % tick()); await wait(2); await shot("recharge"); DirAccess.remove_absolute(f)
 	main.menu(); await wait(2); ok(main.core.watch(App.read("user://replays/test.replay")), "replay ouvert"); main.game(); Bench.skip(main.core, main.screen.w, 220); ok(tick() > 200, "replay au tick %d" % tick()); await shot("replay"); DirAccess.remove_absolute("user://replays/test.replay"); done = true
+## Un humain éliminé regarde les deux IA restantes sans commander.
+func spectateur() -> void:
+	var c: Object = main.core
+	c.solo("Test")
+	c.use_map(FileAccess.get_file_as_bytes("res://maps/04.rtsmap"))
+	for i in [1, 2]:
+		c.edit_lobby(JSON.stringify({"slot": i, "kind": 2, "team": i, "mode": 0, "fog": true, "size": 80}))
+	ok(c.start(5) == 0, "trois camps")
+	c.advance(.01)
+	ok(c.begin(), "monde créé")
+	main.game()
+	var g: Game = main.screen
+	ok(await until(func(): return tick() > 5 and g.w.t_f.get_width() > 4), "brouillard actif")
+	g.ready_btn.pressed.emit()
+	ok(await until(func(): return g.hud.begun), "combat lancé")
+	g.sel = c.gather(Game.ANY, 2, 0)
+	g.mode = "amove"
+	c.cmd("\"Surrender\"")
+	ok(await until(func(): return not g.hud.alive and g.w.t_f.get_width() == 4), "brouillard levé")
+	var t := tick()
+	ok(await until(func(): return tick() > t + 40), "combat poursuivi")
+	ok(not g.ended and not g.mine() and not c.watching(), "spectateur en direct")
+	ok(g.sel.is_empty() and not g.mode and not g.bar_build.is_visible_in_tree(), "commandes retirées")
+	var colors := {}
+	var points: PackedFloat32Array = c.blips()
+	for i in range(2, points.size(), 4): colors[points[i]] = true
+	ok(colors.size() >= 2, "les deux armées sont visibles")
+	done = true
+
 ## Sortie d'un replay par vrais clics : depuis le menu de partie, en pause, puis depuis la fenêtre de fin.
 func replay() -> void:
 	var g := await begin(0, 1); g.core.cmd("\"Surrender\""); ok(await until(func(): return g.ended, 10.), "partie finie"); var f := "user://replays/essai.replay"; g._replay("essai")
