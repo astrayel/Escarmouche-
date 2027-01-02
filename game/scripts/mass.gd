@@ -8,6 +8,7 @@ var main: Node
 var world: World3
 var scenario: int
 var count: int
+var side_a: int
 var battle_seed: int
 var paused := true
 var finished := false
@@ -17,15 +18,16 @@ var last_tick := -1
 var plans := [PackedInt32Array([0]),PackedInt32Array([1])]
 var deploy := preload("res://scripts/mass_deploy.gd").new()
 
-func _init(m: Node, index: int, n: int, s: int) -> void:
+func _init(m: Node, index: int, n: int, s: int, a := -1) -> void:
 	main = m
 	scenario = index
 	count = n
+	side_a = n/2 if a<0 else a
 	battle_seed = s
 
 func _ready() -> void:
 	Snd.quiet()
-	if not main.core.mass_start(CASES[scenario],count,battle_seed,LIMIT):
+	if not main.core.mass_sides(CASES[scenario],side_a,count-side_a,battle_seed,LIMIT):
 		set_process(false)
 		main.menu.call_deferred("ERR_START")
 		return
@@ -79,6 +81,7 @@ func _closeup() -> void:
 	if scenario == 1: x -= maxf(40,120-main.core.mass_tick()*.145)
 	if scenario == 0 and not deploy.saved[0].is_empty():
 		var p: Dictionary = deploy.saved[0][deploy.active[0]]
+		world.dist = clampf(p.depth*.055,16,42)
 		var a: Array = p.corners[0]
 		var b: Array = p.corners[1]
 		var f := Vector2(p.forward[0],p.forward[1]).normalized()
@@ -99,13 +102,13 @@ func _toggle() -> void:
 	pause_button.text = "RESUME" if paused else "MASS_PAUSE"
 
 func _restart() -> void:
-	var next: Node = get_script().new(main,scenario,count,battle_seed)
+	var next: Node = get_script().new(main,scenario,count,battle_seed,side_a)
 	next.plans = plans.duplicate(true)
 	main.swap(next)
 
 func _back() -> void:
 	main.menu()
-	main.screen.mass_menu(scenario,count,battle_seed)
+	main.screen.mass_menu(scenario,count,battle_seed,side_a)
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_SPACE]:
@@ -135,5 +138,5 @@ func _process(dt: float) -> void:
 		paused = true
 		pause_button.disabled = true
 		pause_button.text = "MASS_END"
-	stats.text = tr("MASS_SCORE") % [tick/1200,tick/20%60,alive[0],count/2-alive[0],alive[1],count/2-alive[1]]
+	stats.text = tr("MASS_SCORE") % [tick/1200,tick/20%60,alive[0],side_a-alive[0],alive[1],count-side_a-alive[1]]
 	if scenario == 2: stats.text += tr("MASS_CROSSED") % alive[2]

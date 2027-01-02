@@ -178,8 +178,12 @@ impl Core {
     /// de pas envoyés au travailleur, y compris si le rendu prend du retard.
     #[func]
     fn mass_start(&mut self, case: GString, count: i32, seed: i64, ticks: i32) -> bool {
+        count%2==0 && self.mass_sides(case,count/2,count/2,seed,ticks)
+    }
+    #[func]
+    fn mass_sides(&mut self, case: GString, a:i32, b:i32, seed: i64, ticks: i32) -> bool {
         if !(1..=100000).contains(&ticks) || seed < 0 { return false; }
-        let Some(w) = sim::world::mass::scenario(&case.to_string(), count as usize, seed as u64) else { return false };
+        let Some(w) = sim::world::mass::sides(&case.to_string(), [a as usize,b as usize], seed as u64) else { return false };
         self.quit();
         self.me = 254;
         self.rep = Replay::default();
@@ -194,7 +198,7 @@ impl Core {
         let Some(plan) = sim::world::mass::deployment(&w,spec.as_slice()) else { return js(json!({})) };
         let Some(f) = plan.groups.get(group as usize) else { return js(json!({})) };
         js(json!({"cols":f.columns,"rows":f.rows,"corners":f.outline,"forward":f.forward,
-            "valid":plan.valid(),"conflict":plan.conflict,"size":f.size}))
+            "valid":plan.valid(),"conflict":plan.conflict,"size":f.size,"depth":f.depth()}))
     }
     #[func]
     fn mass_place(&mut self, spec: PackedInt32Array) -> bool {

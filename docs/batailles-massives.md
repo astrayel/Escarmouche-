@@ -4,7 +4,7 @@ Le premier prototype suit la feuille de route ci-dessous. La référence est le 
 
 ## Essayer le prototype
 
-Dans le menu principal, ouvrir **Batailles massives · prototype**, choisir l’effectif total (5 000, 10 000 ou 20 000), le scénario et la graine. Cliquer sur **Préparer la bataille**. Examiner le terrain en pause, puis lancer la bataille. Chaque camp reçoit la moitié des soldats, tous fusiliers au départ. Le temps simulé est limité à dix minutes.
+Dans le menu principal, ouvrir **Batailles massives · prototype**, choisir le scénario, la graine et deux effectifs indépendants de **1 à 10 000 unités par camp**. Les trois boutons de répartition égale règlent les deux champs à 2 500, 5 000 ou 10 000. Cliquer sur **Préparer la bataille**. Examiner le terrain en pause, puis lancer la bataille. Les deux camps commencent avec des fusiliers. Le temps simulé est limité à dix minutes.
 
 | Commande | Effet |
 |---|---|
@@ -19,17 +19,26 @@ Dans le menu principal, ouvrir **Batailles massives · prototype**, choisir l’
 
 Pendant la pause initiale, sélectionner le camp A ou B, puis choisir de **1 à 8 formations**. Le jeu répartit les fusiliers à parts égales et attribue le reste aux premiers groupes. Changer ce nombre réinitialise les tracés, les types, les effectifs par groupe et les ordres du camp sélectionné. **Ctrl+Z** restaure le découpage précédent.
 
-Cliquer sur un repère (A1, B2…) ou choisir le groupe dans la liste qui indique son effectif. Maintenir le bouton gauche et tracer le premier rang sur le terrain. La longueur du segment et l’espacement (0,80 à 3 m) déterminent le nombre de soldats de front. Les autres remplissent les rangs derrière eux. La flèche indique leur orientation. **Inverser** change le côté du segment où les rangs se forment.
+Cliquer sur un repère (A1, B2…) ou choisir le groupe dans la liste qui indique son effectif. Maintenir le bouton gauche et tracer le premier rang sur le terrain. La longueur du segment et l’espacement (0,80 à 6 m) déterminent le nombre d’unités de front. Les autres remplissent les rangs derrière eux. La flèche indique leur orientation. **Inverser** change le côté du segment où les rangs se forment.
 
-Relâcher pour placer le groupe sélectionné. Les rectangles doivent rester séparés d’au moins un diamètre de soldat avec une petite marge d’arrondi. Le rectangle doit tenir dans sa moitié de terrain et rester en retrait de la rivière. Un tracé rouge conserve le placement précédent. Le clic droit annule le trait en cours, **Ctrl+Z** annule la dernière modification et **Position initiale** rétablit le camp sélectionné. Un nouveau trait remplace le tracé du groupe sélectionné sans modifier les autres.
+Relâcher pour placer le groupe sélectionné. Les rectangles doivent rester séparés d’au moins la somme des deux rayons de collision avec une marge de 2 cm. Le rectangle doit tenir dans sa moitié de terrain et rester en retrait de la rivière. Un tracé rouge conserve le placement précédent. Le clic droit annule le trait en cours, **Ctrl+Z** annule la dernière modification et **Position initiale** rétablit le camp sélectionné. Un nouveau trait remplace le tracé du groupe sélectionné sans modifier les autres.
 
 Le lancement verrouille toutes les formations, même en pause. **Rejouer** reprend les tracés et permet de les modifier avant le nouveau départ.
 
 ### Composer les armées
 
-Choisir un type par formation. Les dix choix sont les fusiliers, les fantassins au sabre, les fusils automatiques, les mitrailleurs légers, les tireurs d’élite, les grenadiers, les sapeurs, les lance-flammes, les officiers et les infirmiers. Le changement applique les caractéristiques et l’équipement du jeu. Tous ces soldats ont un rayon de 32 cm. La cavalerie, les armes collectives et les véhicules demandent une autre gestion des distances et du pont.
+Choisir un type par formation. Une unité représente un fantassin, un cavalier, une arme collective ou un véhicule. Le jeu compte chaque pièce avec ses servants comme une seule unité. Ce réglage ne pondère pas la puissance des armées.
 
-Avec au moins deux formations, saisir l’**Effectif du groupe**, choisir **Échanger avec** et cliquer sur **Appliquer**. Pour faire passer A2 de 833 à 1 000 soldats, sélectionner A2, saisir 1 000 puis choisir A3. A3 cède 167 soldats. Le jeu conserve les types de chaque groupe et le total du camp. Chaque groupe doit garder au moins un soldat. Si les rangs supplémentaires ne tiennent pas, le jeu conserve les deux placements précédents.
+| Famille | Unités disponibles |
+|---|---|
+| Infanterie | Fusiliers, sabres, fusils automatiques, mitrailleurs légers, tireurs d’élite, grenadiers, sapeurs, lance-flammes, officiers et infirmiers |
+| Cavalerie | Cavaliers au sabre ou au fusil |
+| Véhicules | Side-cars, automitrailleuses, chars légers, moyens et lourds |
+| Appui | Mortiers, mitrailleuses lourdes, canons de campagne, antichars et pièces antiaériennes |
+
+Le changement de type augmente automatiquement l’espacement si nécessaire. Le pas entre deux rangs tient aussi compte de la longueur des modèles au déploiement. Un char lourd a un rayon de 2,05 m et demande 4,50 m d’écart latéral parmi les choix proposés, avec 7,30 m entre rangs. En mouvement, la simulation conserve des collisions circulaires. Les extrémités des modèles longs peuvent encore se croiser en manœuvre. Si la formation déborde, réduire d’abord son effectif, allonger le premier rang ou reculer les autres groupes. Une armée de 10 000 chars lourds ne tient pas sur cette carte.
+
+Avec au moins deux formations, régler **Unités du groupe**, choisir **Échanger avec** et cliquer sur **Appliquer**. Pour faire passer A2 de 833 à 1 000 soldats, sélectionner A2, saisir 1 000 puis choisir A3. A3 cède 167 soldats. Le jeu conserve les types de chaque groupe et le total du camp. Chaque groupe doit garder au moins une unité. Si les rangs supplémentaires ne tiennent pas, le jeu conserve les deux placements précédents.
 
 | Ordre initial | Comportement |
 |---|---|
@@ -46,9 +55,11 @@ Le compteur suit les pertes et les survivants de chaque camp. Sur le pont, il do
 
 - **Choc des lignes** place les premiers rangs à 32 m par défaut et laisse agir le ciblage individuel et le moral.
 - **Marche en plaine** donne aux deux armées un déplacement de 80 m dans le sens de leurs flèches, limité au bord de la carte.
-- **Franchissement du pont** envoie le camp A vers des destinations individuelles sur l’autre rive, par un unique passage de 6 m de large. Le camp B reste en réserve.
+- **Franchissement du pont** envoie le camp A vers des destinations individuelles sur l’autre rive, par un unique passage de 6 m de large. Le camp B reste en réserve. Les fusiliers disposent de huit files, les cavaliers de trois et les chars lourds d’une seule. Les véhicules en file unique donnent priorité à celui qui est le plus avancé. Si le camp A comporte des unités plus larges que les fantassins, ses positions de départ sont translatées de 392 m pour définir les destinations sur la rive droite. Les défenseurs peuvent en bloquer l’accès.
 
-Le prototype utilise le lecteur de tours local. Le bouton Rejouer relance le scénario dans la version courante. Il ne crée pas de fichier de replay classique. Les effectifs asymétriques et les cartes personnalisées restent à développer.
+Les tests de franchissement couvrent trois exemplaires de chacun des douze nouveaux types et une colonne mixte de dix fusiliers, six cavaliers et deux chars lourds. Les mesures de performance à grande échelle publiées précédemment concernent les fusiliers.
+
+Le prototype utilise le lecteur de tours local. Le bouton Rejouer relance le scénario dans la version courante. Il ne crée pas de fichier de replay classique. Les cartes personnalisées restent à développer.
 
 Voir les [mesures des déplacements et des collisions](mesures-deplacements.md) et la [première campagne](mesures-batailles.md).
 

@@ -133,5 +133,53 @@ func _ready() -> void:
 	main.screen._back()
 	await get_tree().process_frame
 	check(main.screen is Menu,"retour")
+	menu = main.screen
+	var left := menu.page.find_child("SideA",true,false) as SpinBox
+	var right := menu.page.find_child("SideB",true,false) as SpinBox
+	left.get_line_edit().text = "180"
+	right.get_line_edit().text = "433"
+	for button in menu.page.find_children("*","Button",true,false):
+		if button.text == "MASS_PREPARE":
+			button.pressed.emit()
+			break
+	await get_tree().process_frame
+	battle = main.screen
+	editor = battle.deploy
+	check(main.core.mass_counts()==PackedInt32Array([180,433,0]),"armées asymétriques")
+	for t in 2:
+		editor.team.select(t)
+		editor._split(2)
+		for j in 3:
+			editor._pick(j)
+			var unit_type: int = [[8,21,14],[1,15,7]][t][j]
+			var idx: int = editor.KINDS.find(unit_type)
+			editor.kind.select(idx)
+			editor.kind.item_selected.emit(idx)
+			check(battle.plans[t][9*j+8]==unit_type,"gabarit "+str(unit_type))
+			check(battle.plans[t][9*j+5]>=editor._minimum(),"espacement automatique")
+	check(battle.plans[1][9]==145 and battle.plans[0][9]==60,"répartition inégale")
+	editor.team.select(0)
+	editor._pick(1)
+	drawn = main.core.mass_hash()
+	if DisplayServer.get_name() != "headless":
+		for i in 8: await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("user://mixte.png")
+	battle._closeup()
+	if DisplayServer.get_name() != "headless":
+		for i in 20: await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("user://blindes.png")
+	battle._toggle()
+	for i in 500:
+		await get_tree().process_frame
+		if main.core.mass_tick()>=5: break
+	check(main.core.mass_tick()>=5,"combat mixte")
+	battle._restart()
+	await get_tree().process_frame
+	check(main.core.mass_hash()==drawn and main.screen.side_a==180 and main.screen.count==613,"rejouer en asymétrique")
+	main.screen._back()
+	await get_tree().process_frame
+	check(main.screen.page.find_child("SideB",true,false).value==433,"restauration du menu")
 	print("ECHEC" if failed else "RESULTAT OK")
 	get_tree().quit(1 if failed else 0)

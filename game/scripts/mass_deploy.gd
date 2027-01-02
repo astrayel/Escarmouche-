@@ -1,9 +1,10 @@
 extends Control
 ## Préparation des deux camps. Seul le moteur valide et applique les positions.
-const PITCH := [80,100,125,150,175,200,250,300]
+const PITCH := [80,100,125,150,175,200,250,300,350,400,450,500,600]
 const STRIDE := 9
-const KINDS := [1,0,2,3,4,5,6,17,18,19]
-const NAMES := ["U_rifle","U_sabre","U_smg","U_lmg","U_sniper","U_grenadier","U_sapper","U_flamer","U_officer","U_medic"]
+const KINDS := [1,0,2,3,4,5,6,17,18,19,7,8,10,20,9,21,13,14,15,16,23,22]
+const NAMES := ["U_rifle","U_sabre","U_smg","U_lmg","U_sniper","U_grenadier","U_sapper","U_flamer","U_officer","U_medic",
+	"U_cav_sabre","U_cav_rifle","U_acar","U_ltank","U_tank","U_htank","U_mortar","U_gun","U_atgun","U_hmg","U_flak","U_sidecar"]
 const COLORS := [Color("64c7ff"),Color("ff8870")]
 var core: Object
 var world: World3
@@ -14,7 +15,7 @@ var spacing: OptionButton
 var flip: CheckButton
 var order: OptionButton
 var kind: OptionButton
-var total: int
+var totals: PackedInt32Array
 var strength: SpinBox
 var partner: OptionButton
 var transfer: HBoxContainer
@@ -37,7 +38,7 @@ func setup(engine: Object, scene: World3, orders: Array, mode: int) -> void:
 	world = scene
 	plans = orders
 	scenario = mode
-	total = core.mass_counts()[0]
+	totals = core.mass_counts()
 	theme = App.theme
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -82,7 +83,7 @@ func setup(engine: Object, scene: World3, orders: Array, mode: int) -> void:
 	transfer.add_child(App.text("MASS_STRENGTH",15,App.DIM))
 	strength = SpinBox.new()
 	strength.min_value = 1
-	strength.max_value = total
+	strength.max_value = maxi(totals[0],totals[1])
 	strength.custom_minimum_size.x = 115
 	transfer.add_child(strength)
 	transfer.add_child(App.text("MASS_PAIR",15,App.DIM))
@@ -118,6 +119,7 @@ func _split(index: int) -> void:
 		_message("MASS_OUT",true)
 
 func _defaults(t: int, count: int) -> PackedInt32Array:
+	var total := totals[t]
 	var spec := PackedInt32Array([t])
 	var x := 38400 + (1 if t else -1) * ([1600,12000,12000][scenario] as int)
 	if scenario == 2 and t == 0: x = 37400
@@ -137,13 +139,14 @@ func _select() -> void:
 	var t := team.selected
 	var p: PackedInt32Array = plans[t]
 	var count := maxi(1,saved[t].size())
+	for i in division.item_count: division.set_item_disabled(i,i>=totals[t])
 	division.select(count-1)
 	group.clear()
 	partner.clear()
 	transfer.visible = count>1
 	for i in count:
 		var label := _tag(t,i)
-		label += "  ·  "+str(p[i*STRIDE+9] if p.size()>1 else total)
+		label += "  ·  "+str(p[i*STRIDE+9] if p.size()>1 else totals[t])
 		if i!=active[t]: partner.add_item(label,i)
 		group.add_item(label)
 	group.select(active[t])
@@ -154,6 +157,8 @@ func _select() -> void:
 	flip.set_pressed_no_signal(p.size()>1 and p[k+6]!=0)
 	order.select(p[k+7] if p.size()>1 else 0)
 	kind.select(KINDS.find(p[k+8]) if p.size()>1 else 0)
+	var min_pitch := _minimum()
+	for i in PITCH.size(): spacing.set_item_disabled(i,PITCH[i]<min_pitch)
 	if count>1:
 		partner.select(0)
 		_limit(0)
@@ -184,7 +189,16 @@ func _transfer() -> void:
 		_select()
 		_message("MASS_TRANSFER_ERROR",true)
 
+func _minimum() -> int:
+	return 2*int(Rules.units[KINDS[kind.selected]].radius)+4
+
 func _change(_value: Variant) -> void:
+	var minimum := _minimum()
+	if PITCH[spacing.selected]<minimum:
+		for i in PITCH.size():
+			if PITCH[i]>=minimum:
+				spacing.select(i)
+				break
 	var p := _editable(team.selected)
 	var k: int = active[team.selected]*STRIDE
 	p[k+5] = PITCH[spacing.selected]
@@ -193,7 +207,7 @@ func _change(_value: Variant) -> void:
 	p[k+8] = KINDS[kind.selected]
 	if not _commit(p):
 		_select()
-		_message("MASS_CONFLICT" if _outline(p,active[p[0]]).get("conflict",false) else "MASS_OUT",true)
+		_message("MASS_CONFLICT" if _outline(p,active[p[0]]).get("conflict",false) else "MASS_FIT",true)
 
 func _apply_plan(p: PackedInt32Array, index: int) -> void:
 	var t := p[0]
@@ -226,7 +240,7 @@ func _message(label: String, error := false) -> void:
 	info.modulate = Color("ff9c82") if error else Color.WHITE
 
 func _details(p: Dictionary) -> String:
-	return tr("MASS_RANKS") % [int(p.cols),int(p.rows)]
+	return tr("MASS_RANKS") % [int(p.cols),int(p.rows)] + ("  ·  "+tr("MASS_DEPTH") % (p.depth*.01) if p.rows>1 and p.depth>150 else "")
 
 func cancel() -> void:
 	start = Vector3.INF

@@ -40,15 +40,35 @@ func home() -> void:
 	v.add_child(main.maj.button()); v.add_child(App.text(main.maj.label(), 12, App.DIM))
 const MassBattle := preload("res://scripts/mass.gd")
 
-func mass_menu(index := 0, count := 10000, seed_value := 42) -> void:
+func mass_menu(index := 0, count := 10000, seed_value := 42, side_a := -1) -> void:
 	var box := _page("MASS_TITLE",560)
 	box.add_child(App.credit("MASS_DESC"))
 	var description := App.credit("MASS_DESC_"+str(index))
 	var scenario := App.choice(MassBattle.LABELS,index,func(i): description.text = "MASS_DESC_"+str(i),280)
 	box.add_child(App.row("MASS_CASE",scenario))
 	box.add_child(description)
-	var size := App.choice(["5 000","10 000","20 000"],MassBattle.COUNTS.find(count),func(_i): pass,180)
-	box.add_child(App.row("MASS_TOTAL",size))
+	if side_a<0: side_a = count/2
+	var camps := HBoxContainer.new()
+	var sides: Array[SpinBox] = []
+	for i in 2:
+		var field := SpinBox.new()
+		field.name = "SideA" if i==0 else "SideB"
+		field.min_value = 1
+		field.max_value = 10000
+		field.value = side_a if i==0 else count-side_a
+		field.custom_minimum_size.x = 140
+		sides.append(field)
+		var entry := App.row("MASS_A" if i==0 else "MASS_B",field)
+		entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		camps.add_child(entry)
+	box.add_child(camps)
+	var presets := HBoxContainer.new()
+	presets.alignment = BoxContainer.ALIGNMENT_CENTER
+	for n in MassBattle.COUNTS:
+		presets.add_child(App.button("%d / %d" % [n/2,n/2],func():
+			for field in sides: field.value = n/2
+		))
+	box.add_child(presets)
 	var value := SpinBox.new()
 	value.max_value = 2147483647
 	value.value = seed_value
@@ -56,8 +76,9 @@ func mass_menu(index := 0, count := 10000, seed_value := 42) -> void:
 	box.add_child(App.row("MASS_SEED",value))
 	box.add_child(App.button("MASS_PREPARE",func():
 		value.apply()
+		for field in sides: field.apply()
 		bg.quit()
-		main.swap(MassBattle.new(main,scenario.selected,MassBattle.COUNTS[size.selected],int(value.value)))
+		main.swap(MassBattle.new(main,scenario.selected,int(sides[0].value+sides[1].value),int(value.value),int(sides[0].value)))
 	))
 	box.add_child(App.button("BACK",home))
 

@@ -1,5 +1,7 @@
 # Déplacements et collisions des batailles massives
 
+Ces mesures correspondent au commit `e4aec0b`. Depuis l’ajout des unités de gabarits différents, l’approche du pont a changé et son empreinte aussi.
+
 La [première campagne](mesures-batailles.md) sert de référence. Sur les trois cartes ouvertes du [prototype](batailles-massives.md), les fusiliers se dirigent vers leur destination sans calculer un chemin pour chaque rang. Au pont, huit files guident le franchissement. Chaque fusilier vise une place sur l’autre rive. À chaque pas, il vérifie les voisins proches, ralentit, se décale ou attend si le passage est occupé. Le mode classique garde sa navigation.
 
 ## Coût du pas de simulation
