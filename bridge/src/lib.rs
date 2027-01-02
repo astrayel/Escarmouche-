@@ -43,6 +43,20 @@ fn snap(w: &World, team: u8) -> Vec<Us> {
 fn vision(w: &World, me: u8) -> u8 {
     w.players.get(me as usize).filter(|p| p.alive && w.winner == NONE).map_or(NONE, |p| p.team)
 }
+fn slow_mass_tick(mass:bool,ms:f32)->bool {mass && ms>1000.}
+
+#[test]
+fn mass_guard() {
+    assert!(!slow_mass_tick(false,1200.));
+    assert!(!slow_mass_tick(true,1000.));
+    assert!(slow_mass_tick(true,1000.1));
+    assert_eq!(slot_index(131072,true),65536);
+    assert_eq!(slot_index(131072,false),0);
+}
+
+fn slot_index(id:u32,mass:bool)->usize {
+    if mass {id.wrapping_sub(65536) as usize} else {(id & 0xffff) as usize}
+}
 fn spawn(w: Shared, me: u8) -> Worker {
     let (tx, jr) = channel::<Vec<(u8, Cmd)>>(); let (jt, rx) = channel(); std::thread::spawn(move || while let Ok(t) = jr.recv() { let t0 = std::time::Instant::now(); let f = { let mut w = w.lock().unwrap(); w.step(&t); let team = vision(&w, me); Frame { team, tick: w.tick, units: snap(&w, team), ev: std::mem::take(&mut w.ev), hash: w.tick.is_multiple_of(20).then(|| w.hash()), ms: t0.elapsed().as_secs_f32() * 1000.0 } }; if jt.send(f).is_err() { break; } }); Worker { tx, rx, busy: 0 }
 }
@@ -50,7 +64,7 @@ fn spawn(w: Shared, me: u8) -> Worker {
 struct Save { ver: u32, world: Vec<u8>, marks: Vec<u8>, me: u8 }
 #[derive(GodotClass)]
 #[class(base = RefCounted, init)]
-struct Core { base: Base<RefCounted>, ses: Option<Session>, find: Option<Finder>, world: Option<Shared>, work: Option<Worker>, scene: Scene, fx: fx::Fx, prev: Vec<Us>, cur: Vec<Us>, next: VecDeque<Frame>, alpha: f32, acc: f32, tick: u32, #[init(val = 1.0)] speed: f32, me: u8, team: u8, colors: Vec<u8>, ev: Vec<Ev>, rep: Replay, play: Option<(Replay, usize, u32)>, pos: Vec<(u32, f32, f32, f32, f32)>, sel: HashSet<u32>, /* unités sur le point d'être sélectionnées */ hint: HashSet<u32>, /* joueurs que je peux commander */ pals: Vec<bool>, teams: Vec<u8>, /* copie du relief : jamais d'attente du simulateur pour la caméra */ land: Land, haze: Haze, pend: Vec<Ev>, miss: u32, fresh: bool, ms: f32, memo: [GString; 2], asked: (Vec<i64>, i64), /* troupe saisie : unité, écart au curseur, cap */ held: Vec<(u32, f32, f32, u16)>, drill: Option<Drill>, ed: Option<MapData>, dirty: Vec<[i32; 4]>, marks: Vec<u8> }
+struct Core { mass_mode: bool, slow_cycle:f32, base: Base<RefCounted>, ses: Option<Session>, find: Option<Finder>, world: Option<Shared>, work: Option<Worker>, scene: Scene, fx: fx::Fx, prev: Vec<Us>, cur: Vec<Us>, next: VecDeque<Frame>, alpha: f32, acc: f32, tick: u32, #[init(val = 1.0)] speed: f32, me: u8, team: u8, colors: Vec<u8>, ev: Vec<Ev>, rep: Replay, play: Option<(Replay, usize, u32)>, pos: Vec<(u32, f32, f32, f32, f32)>, sel: HashSet<u32>, /* unités sur le point d'être sélectionnées */ hint: HashSet<u32>, /* joueurs que je peux commander */ pals: Vec<bool>, teams: Vec<u8>, /* copie du relief : jamais d'attente du simulateur pour la caméra */ land: Land, haze: Haze, pend: Vec<Ev>, miss: u32, fresh: bool, ms: f32, memo: [GString; 2], asked: (Vec<i64>, i64), /* troupe saisie : unité, écart au curseur, cap */ held: Vec<(u32, f32, f32, u16)>, drill: Option<Drill>, ed: Option<MapData>, dirty: Vec<[i32; 4]>, marks: Vec<u8> }
 /// Brouillard de guerre lissé dans l'espace (maille de 2 m) et dans le temps.
 #[derive(Default)]
 struct Haze { w: usize, h: usize, raw: Vec<u8>, goal: Vec<f32>, now: Vec<f32> }
@@ -125,7 +139,7 @@ impl Core {
     #[func] fn join(&mut self, addr: GString, name: GString, token: i64) -> GString { self.quit(); match Session::join(&addr.to_string(), &name.to_string(), token as u64) { Ok(s) => { self.ses = Some(s); GString::new() } Err(e) => GString::from(e.to_string().as_str()) } }
     /// Jeton de la partie en cours : permet d'y revenir après une coupure.
     #[func] fn token(&self) -> i64 { self.ses.as_ref().map_or(0, |s| s.token as i64) }
-    #[func] fn quit(&mut self) { self.ses = None; self.work = None; self.world = None; self.next.clear(); self.prev.clear(); self.cur.clear(); self.sel.clear(); self.hint.clear(); self.pend.clear(); self.land = Land::default(); self.haze = Haze::default(); self.pos.clear(); self.play = None; self.drill = None; self.ed = None; self.speed = 1.0; self.scene.reset(); self.fx.clear(); }
+    #[func] fn quit(&mut self) { self.mass_mode=false; self.slow_cycle=0.; self.ses = None; self.work = None; self.world = None; self.next.clear(); self.prev.clear(); self.cur.clear(); self.sel.clear(); self.hint.clear(); self.pend.clear(); self.land = Land::default(); self.haze = Haze::default(); self.pos.clear(); self.play = None; self.drill = None; self.ed = None; self.speed = 1.0; self.scene.reset(); self.fx.clear(); }
     #[func] fn search(&mut self, on: bool) -> GString { if !on { self.find = None; return GString::new(); } if self.find.is_none() { self.find = Finder::new().ok(); } js(json!(self.find.as_mut().map(|f| f.poll().iter().map(|i| json!({"title": i.title, "map": i.map, "players": i.players, "max": i.max, "live": i.live, "addr": i.addr})).collect::<Vec<_>>()).unwrap_or_default())) }
     #[func] fn lobby(&self) -> GString { let Some(s) = &self.ses else { return GString::from("{}") }; let mut v = serde_json::to_value(&s.lobby).unwrap(); v["me"] = json!(s.me); v["budget"] = json!(budget(s.lobby.size)); v["host"] = json!(s.is_host()); v["port"] = json!(s.port()); v["starts"] = json!(s.map.as_ref().map_or(0, |m| m.starts.len())); v["credit"] = json!(s.map.as_ref().map_or("", |m| &m.credit)); js(v) }
     #[func] fn edit_lobby(&mut self, j: GString) { if let (Some(s), Ok(v)) = (&mut self.ses, serde_json::from_str::<Value>(&j.to_string())) { let me = s.me as usize; s.edit(|l| {
@@ -153,7 +167,7 @@ impl Core {
     #[func] fn map_info(b: PackedByteArray) -> GString { js(MapData::from_bytes(b.as_slice()).map_or(Value::Null, |m| json!({"name": m.name, "w": m.w, "h": m.h, "players": m.starts.len(), "zones": m.zones.len(), "credit": m.credit}))) }
     #[func] fn preview(&self, b: PackedByteArray) -> Option<Gd<Image>> { let own; let m = if b.is_empty() { if let Some(m) = self.ses.as_ref().and_then(|s| s.map.as_ref()) { m } else { own = self.world.as_ref()?.lock().unwrap().map.clone(); &own } } else { own = MapData::from_bytes(b.as_slice())?; &own }; Some(paint(m)) }
     // ------------------------------------------------------------ partie
-    fn launch(&mut self, w: World) { self.colors = w.setup.players.iter().map(|p| p.color).collect(); if self.colors.is_empty() { self.colors = (0..8).collect(); } self.team = vision(&w, self.me); self.teams = w.players.iter().map(|p| p.team).collect(); self.pals = (0..w.players.len() as u8).map(|i| self.team != NONE && w.may(self.me, i)).collect(); self.land = Land::of(&w); self.cur = snap(&w, self.team); self.prev = self.cur.clone(); self.scene.build_for(&w, self.team); for s in &w.smokes { self.fx.screen([s.x as f32 * F, w.z(s.x, s.y) as f32 / 100.0, s.y as f32 * F], s.end.saturating_sub(w.tick) as f32 / TPS as f32); } self.memo = Default::default(); self.tick = w.tick; self.alpha = 0.0; self.acc = 0.0; self.ev.clear(); self.next.clear(); self.dirty = vec![[0, 0, w.w, w.h]]; let s: Shared = Arc::new(Mutex::new(w)); self.work = Some(spawn(s.clone(), self.me)); self.world = Some(s); }
+    fn launch(&mut self, w: World) { self.mass_mode=w.setup.mode==MASS; self.slow_cycle=0.; self.colors = w.setup.players.iter().map(|p| p.color).collect(); if self.colors.is_empty() { self.colors = (0..8).collect(); } self.team = vision(&w, self.me); self.teams = w.players.iter().map(|p| p.team).collect(); self.pals = (0..w.players.len() as u8).map(|i| self.team != NONE && w.may(self.me, i)).collect(); self.land = Land::of(&w); self.cur = snap(&w, self.team); self.prev = self.cur.clone(); self.scene.build_for(&w, self.team); for s in &w.smokes { self.fx.screen([s.x as f32 * F, w.z(s.x, s.y) as f32 / 100.0, s.y as f32 * F], s.end.saturating_sub(w.tick) as f32 / TPS as f32); } self.memo = Default::default(); self.tick = w.tick; self.alpha = 0.0; self.acc = 0.0; self.ev.clear(); self.next.clear(); self.dirty = vec![[0, 0, w.w, w.h]]; let s: Shared = Arc::new(Mutex::new(w)); self.work = Some(spawn(s.clone(), self.me)); self.world = Some(s); }
     /// Entre seul dans un monde déjà formé.
     fn enter(&mut self, w: World, me: u8) { self.solo(GString::from("")); let q = self.ses.as_mut().unwrap(); q.map = Some(w.map.clone()); q.me = w.setup.players.get(me as usize).map_or(254, |p| p.start); q.begin(w.setup.clone()); q.poll(); q.loaded(); self.me = me; self.rep = Replay::default(); self.launch(w); }
     /// Exercice `part` de l'unité `kind` (voir sim::drill).
@@ -182,8 +196,17 @@ impl Core {
     }
     #[func]
     fn mass_sides(&mut self, case: GString, a:i32, b:i32, seed: i64, ticks: i32) -> bool {
-        if !(1..=100000).contains(&ticks) || seed < 0 { return false; }
-        let Some(w) = sim::world::mass::sides(&case.to_string(), [a as usize,b as usize], seed as u64) else { return false };
+        self.mass_battle(case,PackedInt32Array::from([a,b].as_slice()),PackedByteArray::new(),seed,ticks)
+    }
+    #[func]
+    fn mass_battle(&mut self, case:GString, counts:PackedInt32Array, map:PackedByteArray, seed:i64, ticks:i32)->bool {
+        if !(1..=100000).contains(&ticks) || seed<0 || counts.as_slice().iter().any(|&v|v<1) {return false;}
+        let terrain=if map.is_empty(){None} else {
+            let Some(m)=MapData::from_bytes(map.as_slice()) else {return false;};
+            Some(m)
+        };
+        let sizes=counts.as_slice().iter().map(|&v|v as usize).collect::<Vec<_>>();
+        let Some(w)=mass::battle(&case.to_string(),&sizes,seed as u64,terrain) else {return false;};
         self.quit();
         self.me = 254;
         self.rep = Replay::default();
@@ -197,7 +220,7 @@ impl Core {
         let w = world.lock().unwrap();
         let Some(plan) = sim::world::mass::deployment(&w,spec.as_slice()) else { return js(json!({})) };
         let Some(f) = plan.groups.get(group as usize) else { return js(json!({})) };
-        js(json!({"cols":f.columns,"rows":f.rows,"corners":f.outline,"forward":f.forward,
+        js(json!({"automatic":f.automatic,"cols":f.columns,"rows":f.rows,"corners":f.outline,"forward":f.forward,
             "valid":plan.valid(),"conflict":plan.conflict,"size":f.size,"depth":f.depth()}))
     }
     #[func]
@@ -205,17 +228,48 @@ impl Core {
         if self.tick != 0 || !matches!(&self.play,Some((_,_,0))) { return false; }
         let Some(world) = &self.world else { return false };
         let mut w = world.lock().unwrap();
-        if !sim::world::mass::place(&mut w,spec.as_slice()) { return false; }
+        let args=spec.as_slice();
+        let ok=match args.first() {
+            None=>mass::reset(&mut w),
+            Some(&op) if op<0=>mass::action(&mut w,args),
+            _=>mass::place(&mut w,args),
+        };
+        if !ok {return false;}
         self.cur = snap(&w,self.team);
         self.prev.clone_from(&self.cur);
         true
     }
     #[func]
+    fn mass_order(&mut self,spec:PackedInt32Array)->bool {
+        if !self.mass_mode || spec.as_slice().first().is_none_or(|&op|op>=-1) {return false;}
+        let Some(world)=&self.world else {return false;};
+        let mut w=world.lock().unwrap();
+        mass::action(&mut w,spec.as_slice())
+    }
+    #[func]
+    fn mass_unit(&self,index:i32)->Vector3 {
+        self.cur.get(index as usize).filter(|u|u.id!=0).map(|u| Vector3::new(u.x,u.kind as f32,u.z))
+            .unwrap_or(Vector3::new(-1.,-1.,-1.))
+    }
+    #[func]
+    fn mass_nearest(&self,p:Vector3,radius:f32)->i32 {
+        let mut best=radius*radius;
+        let mut found=-1;
+        for (i,u) in self.cur.iter().enumerate().filter(|(_,u)|u.id!=0) {
+            let d=(p.x-u.x).powi(2)+(p.z-u.z).powi(2);
+            if d<best {found=i as i32; best=d;}
+        }
+        found
+    }
+    #[func] fn mass_slow(&self)->f32 {self.slow_cycle}
+    #[func] fn mass_resume(&mut self) {self.slow_cycle=0.; self.alpha=0.;}
+    #[func]
     fn mass_counts(&self) -> PackedInt32Array {
-        let mut alive = [0i32; 3];
-        for u in self.cur.iter().filter(|u| u.id != 0 && u.owner < 2) {
+        let n=self.colors.len();
+        let mut alive = vec![0i32;n+1];
+        for u in self.cur.iter().filter(|u| u.id != 0 && (u.owner as usize)<n) {
             alive[u.owner as usize] += 1;
-            if u.owner == 0 && u.x > (sim::world::mass::CENTER+10) as f32 { alive[2] += 1; }
+            if u.owner == 0 && u.x > (sim::world::mass::CENTER+10) as f32 { alive[n] += 1; }
         }
         PackedInt32Array::from(alive.as_slice())
     }
@@ -230,12 +284,14 @@ impl Core {
     #[func] fn watching(&self) -> bool { self.play.is_some() }
     /// Avance réseau et simulation ; renvoie les événements réseau.
     #[func] fn advance(&mut self, dt: f32) -> VarArray {
-        let mut out = VarArray::new(); let mut push = |a: &str, b: &str, c: &str| { let v: VarArray = varray![a, b, c]; out.push(&v.to_variant()); };
+        let mut out = VarArray::new();
+        if self.mass_mode && self.slow_cycle>0. {return out;}
+        let mut push = |a: &str, b: &str, c: &str| { let v: VarArray = varray![a, b, c]; out.push(&v.to_variant()); };
         if let Some(s) = &mut self.ses { for e in s.poll() { if matches!(e, Nev::Start) { self.work = None; } match e { Nev::Seek => push("seek", "", ""), Nev::Back(n) => push("back", &n, ""), Nev::Lobby => push("lobby", "", ""), Nev::Map => push("map", "", ""), Nev::Start => push("start", "", ""), Nev::Go => push("go", "", ""), Nev::Chat(a, b) => push("chat", &a, &b), Nev::Left(a) => push("left", &a, ""), Nev::Pause(p) => push("pause", if p { "1" } else { "" }, ""), Nev::Desync(t) => push("desync", &t.to_string(), ""), Nev::Lost => push("lost", "", ""), Nev::Refused(r) => push("refused", &r.to_string(), ""), Nev::Kicked => push("kicked", "", "") } }
             if s.wanted() { if let Some(w) = &self.world { let w = w.lock().unwrap(); s.give(w.tick, w.save()); } }
             self.acc = (self.acc + dt * TPS as f32 * self.speed).min(6.0); while self.acc >= 1.0 { self.acc -= 1.0; if s.lag() < 3 { s.tick(); } } }
-        let Some(k) = &mut self.work else { return out }; while k.busy + self.next.len() < 2 + self.speed as usize { let t = if let Some((r, i, n)) = &mut self.play { if *n >= r.len { break; } *n += 1; if r.turns.get(*i).is_some_and(|t| t.0 == *n) { *i += 1; r.turns[*i - 1].1.clone() } else { vec![] } } else if let Some(t) = self.ses.as_mut().and_then(|s| s.turns.pop_front()) { if self.rep.setup.is_some() { self.rep.len += 1; if !t.is_empty() { self.rep.turns.push((self.rep.len, t.clone())); } } t } else { break }; if k.tx.send(t).is_err() { break; } k.busy += 1; }
-        while let Ok(f) = k.rx.try_recv() { k.busy -= 1; self.ms += (f.ms - self.ms) * 0.1; if let Some(s) = &mut self.ses { s.done(f.tick, || f.hash.unwrap_or(0)); } self.next.push_back(f); }
+        let Some(k) = &mut self.work else { return out }; while k.busy + self.next.len() < 2 + self.speed as usize && (!self.mass_mode || k.busy==0 && self.slow_cycle==0.) { let t = if let Some((r, i, n)) = &mut self.play { if *n >= r.len { break; } *n += 1; if r.turns.get(*i).is_some_and(|t| t.0 == *n) { *i += 1; r.turns[*i - 1].1.clone() } else { vec![] } } else if let Some(t) = self.ses.as_mut().and_then(|s| s.turns.pop_front()) { if self.rep.setup.is_some() { self.rep.len += 1; if !t.is_empty() { self.rep.turns.push((self.rep.len, t.clone())); } } t } else { break }; if k.tx.send(t).is_err() { break; } k.busy += 1; }
+        while let Ok(f) = k.rx.try_recv() { k.busy -= 1; if slow_mass_tick(self.mass_mode,f.ms) {self.slow_cycle=f.ms;self.alpha=self.next.len() as f32+1.;} self.ms += (f.ms - self.ms) * 0.1; if let Some(s) = &mut self.ses { s.done(f.tick, || f.hash.unwrap_or(0)); } self.next.push_back(f); }
         let lag = self.ses.as_ref().map_or(0, |s| s.lag()); let paused = self.ses.as_ref().is_some_and(|s| s.paused); if paused && self.next.is_empty() { return out; } self.alpha += dt * TPS as f32 * self.speed * if lag > 6 { 2.0 } else if lag > 2 { 1.15 } else { 1.0 };
         while self.alpha >= 1.0 { let Some(f) = self.next.pop_front() else { self.alpha = 1.0; break }; self.alpha -= 1.0;
             if self.team != f.team {
@@ -249,7 +305,7 @@ impl Core {
     fn apply(&mut self) {
         let Some(w) = self.peek(false) else { return }; let w = w.lock().unwrap(); self.fresh = false; let ev = std::mem::take(&mut self.pend); let mut b = HashSet::new(); let mut ex = false;
         for e in &ev { match e { Ev::Boom { x, y, z, r, k } if *k != 5 => self.scene.blasts.push(Blast { p: [*x as f32 * F, *z as f32 / 100.0, *y as f32 * F], r: *r as f32 * F }), Ev::Shot { k, x, y, tx, ty, .. } => self.scene.shots.push((*tx as f32 * F, *ty as f32 * F, heading(tx - x, ty - y) as f32 * ANG, *k)), _ => {} } }
-        for e in &ev { match e { Ev::Elem { b: i, .. } | Ev::Collapse { b: i } | Ev::Built { b: i } => { b.insert(*i); } Ev::TreeFall { i } => self.scene.fell(*i as usize), Ev::Prop { i } => self.scene.prop(&w, *i as usize), Ev::Span { b, .. } => { self.scene.bridge(&w, *b as usize); ex = true; } Ev::Boom { x, y, r, .. } => self.scene.scare(*x as f32 * F, *y as f32 * F, *r as f32 * F * 0.8, 45.0), Ev::Shot { x, y, .. } if x & 7 == 0 => self.scene.scare(*x as f32 * F, *y as f32 * F, 0.0, 20.0), Ev::Crater { x, y, r } => { let r = r * 3 / 2 + M; self.dirty.push([(x - r) / M, (y - r) / M, (x + r) / M + 1, (y + r) / M + 1]); } Ev::Capture { .. } | Ev::Defeat { .. } => ex = true, Ev::Death { id, kind, owner, x, y, dir, .. } => { let s = (id & 0xffff) as usize; if let Some(u) = self.prev.get(s).filter(|u| u.show && !u.inside) { self.scene.corpse(&w, *kind, self.colors[*owner as usize], *x, *y, *dir, s, u.post.then_some(u.y)); } } Ev::Obj { .. } => { for i in self.scene.fixed[PROPS].len()..w.props.len() { self.scene.prop(&w, i); } for i in self.scene.fixed[SPANS].len()..w.bridges.len() { self.scene.bridge(&w, i); } ex = true; } _ => {} } } if !self.dirty.is_empty() { self.land.z.copy_from_slice(&w.height); } if ex { self.land.span(&w); }
+        for e in &ev { match e { Ev::Elem { b: i, .. } | Ev::Collapse { b: i } | Ev::Built { b: i } => { b.insert(*i); } Ev::TreeFall { i } => self.scene.fell(*i as usize), Ev::Prop { i } => self.scene.prop(&w, *i as usize), Ev::Span { b, .. } => { self.scene.bridge(&w, *b as usize); ex = true; } Ev::Boom { x, y, r, .. } => self.scene.scare(*x as f32 * F, *y as f32 * F, *r as f32 * F * 0.8, 45.0), Ev::Shot { x, y, .. } if x & 7 == 0 => self.scene.scare(*x as f32 * F, *y as f32 * F, 0.0, 20.0), Ev::Crater { x, y, r } => { let r = r * 3 / 2 + M; self.dirty.push([(x - r) / M, (y - r) / M, (x + r) / M + 1, (y + r) / M + 1]); } Ev::Capture { .. } | Ev::Defeat { .. } => ex = true, Ev::Death { id, kind, owner, x, y, dir, .. } => { let s = slot_index(*id,self.mass_mode); if let Some(u) = self.prev.get(s).filter(|u| u.show && !u.inside) { self.scene.corpse(&w, *kind, self.colors[*owner as usize], *x, *y, *dir, s, u.post.then_some(u.y)); } } Ev::Obj { .. } => { for i in self.scene.fixed[PROPS].len()..w.props.len() { self.scene.prop(&w, i); } for i in self.scene.fixed[SPANS].len()..w.bridges.len() { self.scene.bridge(&w, i); } ex = true; } _ => {} } } if !self.dirty.is_empty() { self.land.z.copy_from_slice(&w.height); } if ex { self.land.span(&w); }
         if w.begun != 0 || self.team == NONE {
             b.extend(self.scene.hidden_bases.drain());
         }
@@ -262,7 +318,7 @@ impl Core {
         let p: Vec<Plane> = planes.iter_shared().collect(); if let Some(w) = self.world.clone() { if let Ok(w) = w.try_lock() { self.scene.animate(&w, dt); } } let run = if self.ses.as_ref().is_some_and(|s| s.paused) { 0.0 } else { dt * self.speed.min(2.0) }; let land = &self.land; let ground = |x: f32, z: f32| land.at(x, z); self.scene.step(run, &ground); for (p, skin, k) in std::mem::take(&mut self.scene.thuds) { self.fx.thud(&self.scene, p, skin, k); }
         let mut pos = std::mem::take(&mut self.pos); pos.clear(); self.scene.render(&self.colors, &self.prev, &self.cur, self.alpha, dt, self.tick, cam, &p, &ground, &mut pos); self.pos = pos; self.fx.step(run, &ground); self.fx.emit(&mut self.scene, &View { cam, planes: &p, now: 0 }, right, up); let (ring, bar, rng_b) = (self.scene.names.get("ring").copied(), self.scene.names.get("bar").copied(), self.scene.names.get("range").copied());
         let mut seen_r: Vec<(u8, i32, i32)> = vec![];
-        for i in 0..self.pos.len() { let q = self.pos[i]; let u = self.cur[(q.0 & 0xffff) as usize]; let s = self.sel.contains(&q.0); let hv = hover as u32 == q.0 || self.hint.contains(&q.0); if !s && !hv && q.4 > 0.99 && !u.rout { continue; } let df = unit(u.kind); let r = df.radius as f32 / 100.0; let far = ((Vector3::new(q.1, q.2, q.3) - cam).length() / 110.0).clamp(1.0, 2.6); let tone = |a: f32| if u.owner == self.me { [0.45, 1.0, 0.35, a] } else if self.team != NONE && w_team(&self.teams, u.owner) == self.team { [0.35, 0.75, 1.0, a] } else { [1.0, 0.3, 0.2, a] }; if s || hv { if let Some(b) = ring { let k = (r * 1.25 + 0.28) * far.sqrt(); let ry = if df.class.air() { self.land.at(q.1, q.3) + 0.08 } else { q.2 + 0.06 }; self.scene.push(b, &xf([q.1, ry, q.3], 0.0, [k, 1.0, k]), tone(if s { 1.0 } else { 0.62 }), [if s { 0.0 } else { 1.0 }, 0.0, 0.0, 0.0]); } }
+        for i in 0..self.pos.len() { let q = self.pos[i]; let u = self.cur[slot_index(q.0 as u32,self.mass_mode)]; let s = self.sel.contains(&q.0); let hv = hover as u32 == q.0 || self.hint.contains(&q.0); if !s && !hv && q.4 > 0.99 && !u.rout { continue; } let df = unit(u.kind); let r = df.radius as f32 / 100.0; let far = ((Vector3::new(q.1, q.2, q.3) - cam).length() / 110.0).clamp(1.0, 2.6); let tone = |a: f32| if u.owner == self.me { [0.45, 1.0, 0.35, a] } else if self.team != NONE && w_team(&self.teams, u.owner) == self.team { [0.35, 0.75, 1.0, a] } else { [1.0, 0.3, 0.2, a] }; if s || hv { if let Some(b) = ring { let k = (r * 1.25 + 0.28) * far.sqrt(); let ry = if df.class.air() { self.land.at(q.1, q.3) + 0.08 } else { q.2 + 0.06 }; self.scene.push(b, &xf([q.1, ry, q.3], 0.0, [k, 1.0, k]), tone(if s { 1.0 } else { 0.62 }), [if s { 0.0 } else { 1.0 }, 0.0, 0.0, 0.0]); } }
             if s { if let Some(rb) = rng_b {
                 let gy = self.land.at(q.1, q.3);
                 if df.aura > 0 { let rad = df.aura as f32 / 100.0; self.scene.push(rb, &xf([q.1, gy, q.3], 0.0, [rad, 1.0, rad]), [1.0, 0.85, 0.28, 0.85], [0.0, 0.07, 0.0, 0.0]); }
@@ -366,7 +422,7 @@ impl Core {
     /// `foe` : à portée égale, préfère un ennemi (clic droit).
     #[func] fn pick(&self, o: Vector3, d: Vector3, foe: bool) -> VarDictionary {
         let g = self.hit_ground(o, d); let far = if g == NOWHERE { 1e9 } else { (g - o).length() + 4.0 }; let mut best = (f32::MAX, 0u32);
-        for &(id, x, y, z, _) in &self.pos { let u = &self.cur[(id & 0xffff) as usize]; let df = unit(u.kind); let r = (df.radius as f32 / 100.0).max(0.45); let v = Vector3::new(x, y + 0.9, z) - o; let t = v.dot(d); if t > far || (o + d * t - o - v).length() > r + 3.0 + t * 0.012 { continue; }
+        for &(id, x, y, z, _) in &self.pos { let u = &self.cur[slot_index(id as u32,self.mass_mode)]; let df = unit(u.kind); let r = (df.radius as f32 / 100.0).max(0.45); let v = Vector3::new(x, y + 0.9, z) - o; let t = v.dot(d); if t > far || (o + d * t - o - v).length() > r + 3.0 + t * 0.012 { continue; }
             let e = if df.class.foot() { [0.3, 0.9, 1.5].iter().map(|h| (d * t - v - Vector3::new(0.0, h - 0.9, 0.0)).length()).fold(9.0, f32::min) } else { (d * t - v).length() } - r; let s = e.max(0.0) + if foe && w_team(&self.teams, u.owner) == self.team { 1.0 + t * 0.012 } else { 0.0 }; if e < 0.2 + t * 0.009 && s + t * 1e-4 < best.0 { best = (s + t * 1e-4, id); } }
         let mut r = VarDictionary::new(); r.set("x", g.x); r.set("y", g.y); r.set("z", g.z); r.set("t", "ground"); r.set("id", 0); let Some(w) = &self.world else { return r }; let w = w.lock().unwrap();
         if best.1 != 0 { if let Some(u) = w.get(best.1) { r.set("t", "unit"); r.set("id", best.1 as i64); r.set("own", w.may(self.me, u.owner)); r.set("mine", u.owner == self.me); r.set("foe", w.foe(self.me, u.owner)); r.set("kind", u.kind as i32); return r; } }
@@ -390,7 +446,7 @@ impl Core {
     /// Unités du joueur dans le cadre (plans orientés vers l'extérieur) ; mode 0 cadre, 1 même type visible, 2 toute l'armée, 3 inactives.
     /// À défaut de mes unités, celles que mes alliés partagent.
     #[func] fn gather(&self, planes: Array<Plane>, mode: i32, kind: i32) -> PackedInt64Array {
-        let pl: Vec<Plane> = planes.iter_shared().collect(); let mut v: Vec<(u8, i64)> = self.pos.iter().filter_map(|p| { let u = &self.cur[(p.0 & 0xffff) as usize]; let ok = self.pals.get(u.owner as usize).copied().unwrap_or(false) && (mode != 3 || u.ord == Ok_::Idle && !u.tgt && !u.moving) && (mode != 1 || u.kind as i32 == kind) && (mode >= 2 || pl.iter().all(|q| q.normal.x * p.1 + q.normal.y * (p.2 + 0.8) + q.normal.z * p.3 - q.d <= 0.3)); ok.then(|| ((u.owner != self.me) as u8 * 2 + unit(u.kind).w.is_empty() as u8, p.0 as i64)) }).collect();
+        let pl: Vec<Plane> = planes.iter_shared().collect(); let mut v: Vec<(u8, i64)> = self.pos.iter().filter_map(|p| { let u = &self.cur[slot_index(p.0 as u32,self.mass_mode)]; let ok = self.pals.get(u.owner as usize).copied().unwrap_or(false) && (mode != 3 || u.ord == Ok_::Idle && !u.tgt && !u.moving) && (mode != 1 || u.kind as i32 == kind) && (mode >= 2 || pl.iter().all(|q| q.normal.x * p.1 + q.normal.y * (p.2 + 0.8) + q.normal.z * p.3 - q.d <= 0.3)); ok.then(|| ((u.owner != self.me) as u8 * 2 + unit(u.kind).w.is_empty() as u8, p.0 as i64)) }).collect();
         let first = v.iter().map(|a| a.0).min().unwrap_or(0); v.retain(|a| if mode == 0 { a.0 == first } else { a.0 / 2 == first / 2 }); PackedInt64Array::from(v.iter().map(|a| a.1).collect::<Vec<_>>().as_slice())
     }
     #[func] fn hint(&mut self, ids: PackedInt64Array) { self.hint = ids.as_slice().iter().map(|i| *i as u32).collect(); }
@@ -400,10 +456,10 @@ impl Core {
     /// Mes unités d'un type, en garnison comprises, hors transport.
     #[func] fn of_kind(&self, kind: i32) -> PackedInt64Array { let Some(w) = &self.world else { return PackedInt64Array::new() }; let w = w.lock().unwrap(); PackedInt64Array::from(w.units.iter().filter(|u| u.alive && u.owner == self.me && u.in_u == 0 && u.kind as i32 == kind).map(|u| u.id as i64).collect::<Vec<_>>().as_slice()) }
     #[func] fn select(&mut self, ids: PackedInt64Array) { self.sel = ids.as_slice().iter().map(|i| *i as u32).collect(); }
-    #[func] fn alive(&self, ids: PackedInt64Array) -> PackedInt64Array { PackedInt64Array::from(ids.as_slice().iter().copied().filter(|i| self.cur.get((*i & 0xffff) as usize).is_some_and(|u| u.id as i64 == *i)).collect::<Vec<_>>().as_slice()) }
+    #[func] fn alive(&self, ids: PackedInt64Array) -> PackedInt64Array { PackedInt64Array::from(ids.as_slice().iter().copied().filter(|i| self.cur.get(slot_index(*i as u32,self.mass_mode)).is_some_and(|u| u.id as i64 == *i)).collect::<Vec<_>>().as_slice()) }
     #[func] #[allow(clippy::too_many_arguments)] fn order(&mut self, ids: PackedInt64Array, k: i32, p: Vector3, id: i64, queue: bool, form: i32, face: f32) { if self.team == NONE { return; } let k = [Ok_::Idle, Ok_::Move, Ok_::AMove, Ok_::Attack, Ok_::AttackB, Ok_::Ground, Ok_::Hold, Ok_::Patrol, Ok_::Garrison, Ok_::Board, Ok_::Unload, Ok_::Mine, Ok_::Bridge, Ok_::Charge, Ok_::Retreat, Ok_::Smoke, Ok_::Dig][k.clamp(0, 16) as usize]; if let Some(s) = &mut self.ses { s.send(Cmd::Order { units: ids.as_slice().iter().map(|i| *i as u32).collect(), k, x: mi(p.x), y: mi(p.z), id: id as u32, queue, form: form as u8, face: (face > -100.0).then(|| (face / ANG) as i32 as u16) }); } }
     /// Saisit des unités autour du point `p`, puis `place` les pose, tournées de `turn` radians.
-    #[func] fn grab(&mut self, ids: PackedInt64Array, p: Vector3) { self.held = ids.as_slice().iter().filter_map(|i| self.cur.get((*i & 0xffff) as usize).filter(|u| u.id as i64 == *i)).map(|u| (u.id, u.x - p.x, u.z - p.z, u.dir)).collect(); }
+    #[func] fn grab(&mut self, ids: PackedInt64Array, p: Vector3) { self.held = ids.as_slice().iter().filter_map(|i| self.cur.get(slot_index(*i as u32,self.mass_mode)).filter(|u| u.id as i64 == *i)).map(|u| (u.id, u.x - p.x, u.z - p.z, u.dir)).collect(); }
     #[func] fn place(&mut self, p: Vector3, turn: f32) { if self.team == NONE { return; } let (s, c) = turn.sin_cos(); let units = self.held.iter().map(|&(id, x, z, d)| (id, mi(p.x + c * x + s * z), mi(p.z + c * z - s * x), d.wrapping_add((turn / ANG) as i32 as u16))).collect(); if let Some(s) = &mut self.ses { s.send(Cmd::Place { units }); } }
     /// Autres commandes, au format JSON de sim::world::Cmd ; coordonnées en mètres dans « x » et « y ».
     #[func] fn cmd(&mut self, j: GString) { if self.team == NONE { return; } let Ok(mut v) = serde_json::from_str::<Value>(&j.to_string()) else { return }; if let Some(o) = v.as_object_mut() { for (_, a) in o.iter_mut() { if let Some(a) = a.as_object_mut() { for (k, q) in a.iter_mut() { if let Some(f) = q.as_f64() { *q = json!(if k == "x" || k == "y" { (f * M as f64) as i64 } else { f as i64 }); } else if let Some(l) = q.as_array_mut() { for e in l { *e = json!(e.as_f64().unwrap_or(0.0) as i64); } } } } } } match serde_json::from_value::<Cmd>(v) { Ok(c) => if let Some(s) = &mut self.ses { s.send(c); }, Err(e) => godot_error!("commande : {e}") } }
@@ -422,7 +478,7 @@ impl Core {
     /// Points de la mini-carte : [x, z, couleur, taille], taille négative pour les unités du joueur.
     #[func] fn blips(&self) -> PackedFloat32Array { let mut v = vec![]; if let Some(w) = self.world.as_ref().and_then(|w| w.try_lock().ok()) { for b in &w.buildings { if b.def != 255 && !b.down && b.owner != NONE && !hidden_deployment(&w, self.team, b.owner) && (self.team == NONE || w.team(b.owner) == self.team || w.seen(self.team, b.x, b.y)) { v.extend([b.x as f32 * F, b.y as f32 * F, self.colors[b.owner as usize] as f32, 2.0]); } } } for u in &self.cur { if u.id != 0 && u.show { v.extend([u.x, u.z, self.colors[u.owner as usize] as f32, if unit(u.kind).class.vehicle() || unit(u.kind).class.craft() { 1.3 } else { 0.8 } * if u.owner == self.me { -1.0 } else { 1.0 }]); } } PackedFloat32Array::from(v.as_slice()) }
     #[func] fn home(&self) -> Vector3 { let Some(w) = &self.world else { return Vector3::ZERO }; let w = w.lock().unwrap(); let s = w.setup.players.get(self.me as usize).and_then(|p| w.map.starts.get(p.start as usize)).copied().unwrap_or((w.w * 50, w.h * 50)); Vector3::new(s.0 as f32 / 100.0, 0.0, s.1 as f32 / 100.0) }
-    #[func] fn centroid(&self, ids: PackedInt64Array) -> Vector3 { let l: Vec<_> = ids.as_slice().iter().filter_map(|i| self.cur.get((*i & 0xffff) as usize).filter(|u| u.id as i64 == *i)).collect(); let n = l.len().max(1) as f32; Vector3::new(l.iter().map(|u| u.x).sum::<f32>() / n, 0.0, l.iter().map(|u| u.z).sum::<f32>() / n) }
+    #[func] fn centroid(&self, ids: PackedInt64Array) -> Vector3 { let l: Vec<_> = ids.as_slice().iter().filter_map(|i| self.cur.get(slot_index(*i as u32,self.mass_mode)).filter(|u| u.id as i64 == *i)).collect(); let n = l.len().max(1) as f32; Vector3::new(l.iter().map(|u| u.x).sum::<f32>() / n, 0.0, l.iter().map(|u| u.z).sum::<f32>() / n) }
     // ------------------------------------------------------------ éditeur
     #[func] fn ed_open(&mut self, b: PackedByteArray) -> bool { let Some(m) = MapData::from_bytes(b.as_slice()) else { return false }; self.quit(); self.ed = Some(m); self.ed_refresh(); true }
     #[func] fn ed_blank(name: GString, w: i32) -> PackedByteArray { let w = w.clamp(96, sim::map::SIDE) / 4 * 4; let mut m = MapData::blank(&name.to_string(), w, w); m.starts = vec![(2400, w * 50), (w * 100 - 2400, w * 50)]; m.zones = vec![ZoneDef { k: 0, x: w * 50 + 50, y: w * 50 + 50 }]; PackedByteArray::from(m.to_bytes().as_slice()) }

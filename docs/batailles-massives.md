@@ -4,7 +4,13 @@ Le premier prototype suit la feuille de route ci-dessous. La référence est le 
 
 ## Essayer le prototype
 
-Dans le menu principal, ouvrir **Batailles massives · prototype**, choisir le scénario, la graine et deux effectifs indépendants de **1 à 10 000 unités par camp**. Les trois boutons de répartition égale règlent les deux champs à 2 500, 5 000 ou 10 000. Cliquer sur **Préparer la bataille**. Examiner le terrain en pause, puis lancer la bataille. Les deux camps commencent avec des fusiliers. Le temps simulé est limité à dix minutes.
+Dans le menu principal, ouvrir **Batailles massives · prototype**. Choisir la carte, le nombre de camps (2 à 8), les effectifs et la graine. Les boutons de la ligne **Par camp** sont des raccourcis. Les champs acceptent des effectifs différents et dépassent l’ancienne limite de 10 000 par camp. Cliquer sur **Préparer la bataille**. Examiner le terrain en pause, puis lancer la bataille. Chaque camp commence avec des fusiliers.
+
+**Carte** propose toutes les cartes lisibles du jeu et de l’éditeur (★), ainsi que **Terrain du scénario** pour les trois arènes de test. Sur une carte du jeu, le moteur reprend les départs disponibles et complète les emplacements manquants par des points éloignés. Les unités se répartissent sur les cellules praticables. Elles utilisent la navigation du jeu pour contourner les obstacles. Les camps sont tous adversaires.
+
+**Capacité et sécurité.** Le nombre déployable dépend des emplacements libres, du gabarit, de la surface et de la mémoire. L’arène peut grandir jusqu’à la taille maximale des cartes du moteur. Si le placement automatique échoue, le menu conserve les effectifs pour permettre une correction. Vérifier la mémoire disponible avant un essai massif. Le garde-fou porte sur la simulation, après le chargement. Si un seul cycle dépasse une seconde, le jeu suspend la simulation et indique sa durée. Utiliser **Reprendre** pour réessayer ou **Retour** pour réduire les effectifs. Un nouveau dépassement provoque une nouvelle pause.
+
+La bataille prend fin quand il reste au plus un camp actif ou après dix minutes simulées. À partir de trois camps, les compteurs indiquent les survivants et l’effectif initial de chaque camp.
 
 | Commande | Effet |
 |---|---|
@@ -15,15 +21,31 @@ Dans le menu principal, ouvrir **Batailles massives · prototype**, choisir le s
 | Rejouer | Recréer les positions et la graine initiales |
 | Échap | Revenir aux réglages |
 
+### Placement individuel et ordres sur la carte
+
+- **Placer une à une**. Choisir le camp, le groupe et le type. Chaque clic sur un emplacement libre y place la prochaine unité de l’effectif existant. Cliquer sur une unité du groupe puis au sol pour la repositionner. Après la dernière unité, la sélection revient à la première. **Centrer** rapproche la caméra, **Ctrl+Z** annule la dernière modification avant le départ.
+- **Ordre individuel**. Choisir une action, cliquer sur l’unité puis sur la destination. Le clic droit annule la sélection. **Chercher l’ennemi** prend effet dès la sélection.
+- **Ordre au groupe**. Choisir le camp, la formation, l’action puis cliquer sur le terrain. Les destinations tiennent compte de la position de chaque unité par rapport au centre du groupe.
+- Après le départ, ouvrir **Ordres** dans la barre du haut pour commander les unités, y compris pendant une pause. Le placement instantané reste réservé à la préparation.
+
+| Action | Effet |
+|---|---|
+| Tenir une place | Rejoindre la position puis la défendre |
+| Assaut d’une place | Avancer en engageant les ennemis puis tenir la position conquise |
+| Se déplacer | Rejoindre le point indiqué |
+| Chercher l’ennemi | Poursuivre un adversaire vivant et réévaluer la cible chaque seconde simulée |
+
+**Rejouer** rétablit les placements et ordres préparés avant le départ. Les ordres donnés après le lancement ne sont pas rejoués.
+
 ### Dessiner les formations
 
-Pendant la pause initiale, sélectionner le camp A ou B, puis choisir de **1 à 8 formations**. Le jeu répartit les fusiliers à parts égales et attribue le reste aux premiers groupes. Changer ce nombre réinitialise les tracés, les types, les effectifs par groupe et les ordres du camp sélectionné. **Ctrl+Z** restaure le découpage précédent.
+Pendant la pause initiale, sélectionner le camp souhaité, puis choisir de **1 à 8 formations**. Le jeu répartit les fusiliers à parts égales et attribue le reste aux premiers groupes. Changer ce nombre réinitialise les tracés, les types, les effectifs par groupe et les ordres du camp sélectionné. **Ctrl+Z** restaure le découpage précédent.
 
 Cliquer sur un repère (A1, B2…) ou choisir le groupe dans la liste qui indique son effectif. Maintenir le bouton gauche et tracer le premier rang sur le terrain. La longueur du segment et l’espacement (0,80 à 6 m) déterminent le nombre d’unités de front. Les autres remplissent les rangs derrière eux. La flèche indique leur orientation. **Inverser** change le côté du segment où les rangs se forment.
 
-Relâcher pour placer le groupe sélectionné. Les rectangles doivent rester séparés d’au moins la somme des deux rayons de collision avec une marge de 2 cm. Le rectangle doit tenir dans sa moitié de terrain et rester en retrait de la rivière. Un tracé rouge conserve le placement précédent. Le clic droit annule le trait en cours, **Ctrl+Z** annule la dernière modification et **Position initiale** rétablit le camp sélectionné. Un nouveau trait remplace le tracé du groupe sélectionné sans modifier les autres.
+Relâcher pour placer le groupe sélectionné. Les rectangles doivent rester séparés d’au moins la somme des deux rayons de collision avec une marge de 2 cm. Pour les arènes classiques à deux camps, le rectangle doit tenir dans sa moitié de terrain et rester en retrait de la rivière. Sur les cartes libres, la validation contrôle les emplacements et les obstacles au relâchement. Un tracé rouge conserve le placement précédent. Le clic droit annule le trait en cours, **Ctrl+Z** annule la dernière modification et **Position initiale** rétablit le camp sélectionné. Un nouveau trait remplace le placement du groupe sélectionné. Placer les exceptions individuelles après avoir dessiné le groupe.
 
-Le lancement verrouille toutes les formations, même en pause. **Rejouer** reprend les tracés et permet de les modifier avant le nouveau départ.
+Le lancement verrouille la composition et les tracés. **Rejouer** reprend les tracés et permet de les modifier avant le nouveau départ.
 
 ### Composer les armées
 
@@ -46,20 +68,23 @@ Avec au moins deux formations, régler **Unités du groupe**, choisir **Échange
 | Avancer au combat | Avance de 80 m en engageant les ennemis |
 | Marcher sur 80 m | Donne un ordre de déplacement dans le sens de la flèche |
 | Tenir la position | Défend la place de départ |
+| Chercher l’ennemi | Poursuit les adversaires au-delà des 80 m |
 
 Les ordres personnalisés remplacent celui du scénario pour le groupe choisi. Sur la carte du pont, conserver **Ordre du scénario** pour les groupes A qui doivent rejoindre les places assignées au-delà de la rivière.
 
-### Scénarios
+### Scénarios de référence à deux camps
+
+Sur une carte libre, à plus de deux camps ou au-delà de 25 000 unités dans un camp, la poursuite est l’ordre par défaut. Les scénarios de référence ci-dessous utilisent les positions et ordres historiques pour la plaine et le pont.
 
 Le compteur suit les pertes et les survivants de chaque camp. Sur le pont, il donne aussi le nombre de soldats du camp A vivants au-delà de la sortie. Les trois scénarios utilisent une carte de 768 × 384 m sans décor construit, par défaut des lignes de 200 fusiliers et un espacement de 1,5 m. Le brouillard est actif dans la simulation. Le spectateur voit les deux camps.
 
-- **Choc des lignes** place les premiers rangs à 32 m par défaut et laisse agir le ciblage individuel et le moral.
+- **Choc des lignes** place les premiers rangs à 32 m par défaut et lance la recherche active des adversaires.
 - **Marche en plaine** donne aux deux armées un déplacement de 80 m dans le sens de leurs flèches, limité au bord de la carte.
 - **Franchissement du pont** envoie le camp A vers des destinations individuelles sur l’autre rive, par un unique passage de 6 m de large. Le camp B reste en réserve. Les fusiliers disposent de huit files, les cavaliers de trois et les chars lourds d’une seule. Les véhicules en file unique donnent priorité à celui qui est le plus avancé. Si le camp A comporte des unités plus larges que les fantassins, ses positions de départ sont translatées de 392 m pour définir les destinations sur la rive droite. Les défenseurs peuvent en bloquer l’accès.
 
 Les tests de franchissement couvrent trois exemplaires de chacun des douze nouveaux types et une colonne mixte de dix fusiliers, six cavaliers et deux chars lourds. Les mesures de performance à grande échelle publiées précédemment concernent les fusiliers.
 
-Le prototype utilise le lecteur de tours local. Le bouton Rejouer relance le scénario dans la version courante. Il ne crée pas de fichier de replay classique. Les cartes personnalisées restent à développer.
+Le prototype utilise le lecteur de tours local. Le bouton Rejouer relance le scénario dans la version courante. Il ne crée pas de fichier de replay classique.
 
 Voir les [mesures des déplacements et des collisions](mesures-deplacements.md) et la [première campagne](mesures-batailles.md).
 

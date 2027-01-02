@@ -12,7 +12,7 @@ fn main() {
     let counts = if arg(0,"10000") == "all" { LEVELS.to_vec() } else {vec![arg(0,"10000").parse().expect("effectif")]};
     for n in counts {
         for case in if arg(1,"all") == "all" { CASES.to_vec() } else {vec![arg(1,"all")]} {
-            let mut w = scenario(case,n,seed).expect("plaine, pont ou front, effectif pair de 2 à 50000");
+            let mut w = scenario(case,n,seed).expect("plaine, pont ou front, effectif pair compatible avec la surface disponible");
             let mut phases = [0.;4];
             let mut samples = Vec::with_capacity(ticks);
             let mut late = 0.0_f64;

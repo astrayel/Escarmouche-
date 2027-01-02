@@ -82,6 +82,8 @@ pub struct World {
     #[serde(default)] pub ctf_flags: Vec<CtfFlag>, #[serde(default)] pub ctf_score: [u8; 8], #[serde(default)] pub assault_stage: u8, #[serde(default)] pub assault_order: Vec<u8>, #[serde(default)] pub assault_tickets: i32, #[serde(default)] pub mode_end: u32, #[serde(default)] pub wave: u8, #[serde(default)] pub wave_at: u32, #[serde(default)] pub wave_left: u32,
     #[serde(skip)] auto_bridger: bool,
     #[serde(skip)] pub legacy_craters: bool,
+    #[serde(skip)] mass_layouts: [Vec<i32>;8],
+    #[serde(skip)] mass_origins: Vec<(i32,i32,u16)>,
     #[serde(skip)] mass_radius: i32,
     #[serde(skip)] pub nav: Nav, #[serde(skip)] raw: [Vec<u8>; 5], #[serde(skip)] pub bcell: Vec<u16>, #[serde(skip)] towers: Vec<u16>, #[serde(skip)] tcell: Vec<u32>, #[serde(skip)] pcell: Vec<u32>, #[serde(skip)] deck: Vec<u16>, #[serde(skip)] pub ev: Vec<Ev>, /* par maille de 4 m : sol, sommet opaque, bâtiment, arbres */ #[serde(skip)] block: Vec<(i16, i16, u16, u8)>, #[serde(skip)] gs: Vec<u32>, #[serde(skip)] gi: Vec<u32>, #[serde(skip)] gt: Vec<u8>, #[serde(skip)] hits: Vec<(u32, i32, i32, u8, bool)>, pub ai_cmds: Vec<(u8, Cmd)>,
 }
@@ -147,7 +149,7 @@ impl World {
     pub fn with_deployment(setup: Setup, map: MapData, legacy: bool) -> Self {
         let auto_bridger = legacy || (!setup.players.is_empty() && bridgeable_river(&map));
         let (w, h) = (map.w, map.h); let n = (w * h) as usize;
-        let mut s = Self { mass_radius: cm(32), auto_bridger, legacy_craters: false, w, h, height: map.height.clone(), tick: 0, rng: Rng(setup.seed ^ 0x5DEECE66D), units: vec![], free: vec![], buildings: vec![], trees: vec![], props: vec![], bridges: vec![], shells: vec![], mines: vec![], charges: vec![], strikes: vec![], falls: vec![], smokes: vec![], zones: vec![], players: vec![], cover: vec![0; n], vis: vec![vec![0; ((w / 4 + 1) * (h / 4 + 1)) as usize]; 8], winner: NONE, next_squad: 1, hold: (NONE, 0), begun: 0, limit: 0, ctf_flags: vec![], ctf_score: [0; 8], assault_stage: 0, assault_order: vec![], assault_tickets: 0, mode_end: 0, wave: 0, wave_at: 0, wave_left: 0, nav: Nav::default(), raw: Default::default(), bcell: vec![], towers: vec![], tcell: vec![], pcell: vec![], deck: vec![], ev: vec![], block: vec![], gs: vec![], gi: vec![], gt: vec![], hits: vec![], ai_cmds: vec![], setup, map };
+        let mut s = Self { mass_layouts: Default::default(), mass_origins: vec![], mass_radius: cm(32), auto_bridger, legacy_craters: false, w, h, height: map.height.clone(), tick: 0, rng: Rng(setup.seed ^ 0x5DEECE66D), units: vec![], free: vec![], buildings: vec![], trees: vec![], props: vec![], bridges: vec![], shells: vec![], mines: vec![], charges: vec![], strikes: vec![], falls: vec![], smokes: vec![], zones: vec![], players: vec![], cover: vec![0; n], vis: vec![vec![0; ((w / 4 + 1) * (h / 4 + 1)) as usize]; 8], winner: NONE, next_squad: 1, hold: (NONE, 0), begun: 0, limit: 0, ctf_flags: vec![], ctf_score: [0; 8], assault_stage: 0, assault_order: vec![], assault_tickets: 0, mode_end: 0, wave: 0, wave_at: 0, wave_left: 0, nav: Nav::default(), raw: Default::default(), bcell: vec![], towers: vec![], tcell: vec![], pcell: vec![], deck: vec![], ev: vec![], block: vec![], gs: vec![], gi: vec![], gt: vec![], hits: vec![], ai_cmds: vec![], setup, map };
         let mut piles = std::collections::BTreeMap::new();
         for ob in s.map.objs.clone() { let (x, y) = (cm(ob.x), cm(ob.y)); match ob.k {
             k if o::is_tree(k) => s.trees.push(Tree { x, y, k: o::tree(k).unwrap(), hp: 60, fall: 0, down: 0 }), o::LOGS..=o::FUEL | o::WHEEL..=33 | o::QUAY..=o::LIGHTHOUSE => match piles.get(&(ob.x, ob.y)).filter(|_| ob.v == 1 && o::tall(ob.k) > 0) { Some(&i) => { let p: &mut Prop = &mut s.props[i]; if p.up.len() + 1 < o::ROWS { p.up.push((ob.k, toughness(ob.k))); } } None => { if o::tall(ob.k) > 0 { piles.insert((ob.x, ob.y), s.props.len()); } s.add_prop(ob.k, x, y, ob.rot); } },
@@ -385,14 +387,18 @@ impl World {
         Unit { id, alive: true, kind, owner, squad, x, y, px: x, py: y, wx: x, wy: y, dir, tdir: dir, pdir: dir, ptdir: dir, hp: d.hp, mines: d.mines, smk: d.smoke, mor: 100, mag: [d.w.first().map_or(0, |w| w.mag), d.w.get(1).map_or(0, |w| w.mag)], ..Default::default() }
     }
     fn spawn(&mut self, kind: u8, owner: u8, squad: u32, x: i32, y: i32, dir: u16) -> u32 {
-        let slot = self.free.pop().unwrap_or_else(|| { self.units.push(Unit::default()); self.units.len() as u32 - 1 }) as usize; let gen = (self.units[slot].id >> 16) + 1; let id = gen << 16 | slot as u32;
+        let slot = self.free.pop().unwrap_or_else(|| { self.units.push(Unit::default()); self.units.len() as u32 - 1 }) as usize; let gen = (self.units[slot].id >> 16) + 1; let id = if self.setup.mode==MASS { 65536+slot as u32 } else { gen << 16 | slot as u32 };
         self.units[slot] = Self::fresh_unit(id,kind,owner,squad,x,y,dir);
         self.players[owner as usize].pop += 1; self.players[owner as usize].made += 1; self.ev.push(Ev::Spawn { id }); id
     }
     /// Retire une unité sans perte ni cadavre.
-    pub fn remove(&mut self, id: u32) { if let Some(u) = self.get_mut(id) { u.alive = false; let o = u.owner as usize; self.free.push(id & 0xffff); let q = &mut self.players[o]; q.pop -= 1; q.made = q.made.saturating_sub(1); } }
-    pub fn get(&self, id: u32) -> Option<&Unit> { self.units.get((id & 0xffff) as usize).filter(|u| u.alive && u.id == id) }
-    fn get_mut(&mut self, id: u32) -> Option<&mut Unit> { self.units.get_mut((id & 0xffff) as usize).filter(|u| u.alive && u.id == id) }
+    pub fn remove(&mut self, id: u32) { if let Some(u) = self.get_mut(id) { u.alive = false; let o = u.owner as usize; if self.setup.mode!=MASS { self.free.push(id & 0xffff); }; let q = &mut self.players[o]; q.pop -= 1; q.made = q.made.saturating_sub(1); } }
+    // Aucun recyclage des places dans les batailles massives.
+    fn unit_index(&self, id:u32) -> usize {
+        if self.setup.mode==MASS { id.wrapping_sub(65536) as usize } else { (id & 0xffff) as usize }
+    }
+    pub fn get(&self, id: u32) -> Option<&Unit> { self.units.get(self.unit_index(id)).filter(|u| u.alive && u.id == id) }
+    fn get_mut(&mut self, id: u32) -> Option<&mut Unit> { let i=self.unit_index(id); self.units.get_mut(i).filter(|u| u.alive && u.id == id) }
     pub fn building(&self, id: u32) -> Option<&Building> { self.buildings.get(id.wrapping_sub(1) as usize) }
     /// Bâtiment de `rules.buildings` prêt à poser : calé au mètre, sauf de biais.
     fn draft(id: u32, def: u8, x: i32, y: i32, rot: u16) -> Option<Building> { let d = rules().buildings.get(def as usize)?; let at = |v: i32| if square(rot) { v / M * M } else { v }; Some(Building::new(id, d.shape, at(x), at(y), rot, d.len, d.floors, d.skin, d.roof)) }
@@ -511,7 +517,7 @@ impl World {
             let (sx, sy) = if posn && !ud.class.air() { self.nav.snap(cl, sx, sy) } else { (sx.clamp(2 * M, (self.w - 2) * M), sy.clamp(2 * M, (self.h - 2) * M)) };
             let g = if ud.class.air() { (x.clamp(2 * M, (self.w - 2) * M), y.clamp(2 * M, (self.h - 2) * M)) } else { self.nav.snap(cl, x, y) };
             let was = self.get(uid).unwrap().in_b; if was != 0 && !(k == Ok_::Garrison && id == was) && !matches!(k, Ok_::Attack | Ok_::AttackB | Ok_::Ground | Ok_::Idle) { self.leave(uid); }
-            let u = self.get_mut(uid).unwrap(); let old = (u.x, u.y); if !queue { u.q.clear(); u.tgt = 0; u.work = 0; } u.wt = 0; u.stuck = 0; let od = Order { k, x: sx, y: sy, gx: g.0, gy: g.1, id: if k == Ok_::Dig { dir as u32 } else { id } }; if k == Ok_::Idle { continue; } if u.q.len() < 16 { u.q.push(od); if k == Ok_::Patrol { let s = if ud.class.air() { old } else { self.nav.snap(cl, old.0, old.1) }; self.units[(uid & 0xffff) as usize].q.push(Order { k, x: s.0, y: s.1, gx: s.0, gy: s.1, id: 0 }); } }
+            let u = self.get_mut(uid).unwrap(); let old = (u.x, u.y); if !queue { u.q.clear(); u.tgt = 0; u.work = 0; } u.wt = 0; u.stuck = 0; let od = Order { k, x: sx, y: sy, gx: g.0, gy: g.1, id: if k == Ok_::Dig { dir as u32 } else { id } }; if k == Ok_::Idle { continue; } if u.q.len() < 16 { u.q.push(od); if k == Ok_::Patrol { let s = if ud.class.air() { old } else { self.nav.snap(cl, old.0, old.1) }; let idx=self.unit_index(uid); self.units[idx].q.push(Order { k, x: s.0, y: s.1, gx: s.0, gy: s.1, id: 0 }); } }
         }
     }
     /// Point de repli d'un joueur : son quartier général, sinon son départ.
@@ -538,7 +544,9 @@ impl World {
         for (p, c) in std::mem::take(&mut self.ai_cmds) { self.apply(p, c); }
         for (p, c) in cmds { self.apply(*p, c.clone()); }
         for u in &mut self.units { u.px = u.x; u.py = u.y; u.pdir = u.dir; u.ptdir = u.tdir; }
-        self.index(); done(0);
+        self.index();
+        if self.setup.mode==MASS && self.tick%20==1 { mass::pursue(self); }
+        done(0);
         for i in 0..self.units.len() { if self.units[i].alive { self.tick_unit(i); } }
         done(1);
         self.tick_shells(); self.tick_strikes(); self.tick_mines(); self.tick_charges(); self.tick_falls(); if self.tick % 20 == 7 { self.tick_fires(); } self.apply_hits();
@@ -691,7 +699,7 @@ impl World {
     /// Effondrements partiels : chute, blessures, décrochage.
     fn fallout(&mut self, b: u32, p: u8) {
         for id in self.buildings[b as usize - 1].inside.clone() { let Some(mut u) = self.get(id).cloned() else { continue }; if u.post == 0 { continue; } let bl = &self.buildings[b as usize - 1]; let i = u.post as usize - 1; if bl.post_ok(i) { continue; }
-            let f = bl.elems[i].f as i32; let v = if bl.fell(i) { self.rng.range(110, 210) + f * 70 } else { self.rng.range(20, 110) }; self.hits.push((id, v, 90, p, true)); let n = self.free_post(&u, None, 0); self.take_post(&mut u, n); self.units[(id & 0xffff) as usize] = u; }
+            let f = bl.elems[i].f as i32; let v = if bl.fell(i) { self.rng.range(110, 210) + f * 70 } else { self.rng.range(20, 110) }; self.hits.push((id, v, 90, p, true)); let n = self.free_post(&u, None, 0); self.take_post(&mut u, n); let idx=self.unit_index(id); self.units[idx] = u; }
     }
     /// Vol continu d'un aéronef vers `(tx, ty)`, ou en orbite circulaire autour si `orbit`.
     fn fly(&mut self, u: &mut Unit, tx: i32, ty: i32, orbit: bool) {
@@ -716,7 +724,7 @@ impl World {
             if d <= tol.max(8 * M) { u.wx = x; u.wy = y; return true; }
             self.fly(u, x, y, false); return false;
         }
-        if self.setup.mode == MASS {
+        if self.setup.mode == MASS && self.setup.size!=1 {
             let d = dist(u.x,u.y,x,y);
             if d <= tol { return true; }
             let (wx,wy) = mass::waypoint(self,u,x,y);
@@ -810,6 +818,7 @@ impl World {
             if px != 0 || py != 0 { let s = u.stuck; self.shift(&mut u, px.clamp(-170, 170), py.clamp(-170, 170)); u.stuck = s; }
         }
         if !u.moving && u.stuck > 0 && u.q.is_empty() { u.stuck = 0; }
+        if done && self.setup.mode==MASS && od.id==mass::HUNT { done=false; }
         if done { if !u.q.is_empty() { u.q.remove(0); } let un = od.k == Ok_::Unload && u.work == 9999; u.work = 0; u.stuck = 0; u.wt = 0; u.tgt = 0; let id = u.id; self.units[i] = u; if un { self.unload(id); } return; }
         self.units[i] = u;
     }
@@ -1203,7 +1212,7 @@ impl World {
         true
     }
     fn apply_hits(&mut self) {
-        for (id, mut v, sup, o, blast) in std::mem::take(&mut self.hits) { let Some((dug, uz)) = self.get(id).map(|u| (u.in_b == 0 && self.cell(u.x, u.y).is_some_and(|c| self.cover[c] >= TRENCH), self.unit_z(u))) else { continue }; let u = self.get_mut(id).unwrap(); if u.shield > 0 && v > 0 { let abs = u.shield.min(v); u.shield -= abs; v -= abs; } u.hp -= v; u.supp = (u.supp + if sup > 1 && dug { sup / 2 } else { sup }).min(130); if u.hp > 0 { continue; } let (squad, kind, ow, x, y, dir, b, cargo) = (u.squad, u.kind, u.owner, u.x, u.y, u.dir, u.in_b, std::mem::take(&mut u.cargo)); u.alive = false; u.in_b = 0; u.post = 0; self.free.push(id & 0xffff); if b != 0 { let bl = &mut self.buildings[b as usize - 1]; bl.inside.retain(|&q| q != id); if bl.inside.is_empty() && bl.def == 255 { bl.owner = NONE; } }
+        for (id, mut v, sup, o, blast) in std::mem::take(&mut self.hits) { let Some((dug, uz)) = self.get(id).map(|u| (u.in_b == 0 && self.cell(u.x, u.y).is_some_and(|c| self.cover[c] >= TRENCH), self.unit_z(u))) else { continue }; let u = self.get_mut(id).unwrap(); if u.shield > 0 && v > 0 { let abs = u.shield.min(v); u.shield -= abs; v -= abs; } u.hp -= v; u.supp = (u.supp + if sup > 1 && dug { sup / 2 } else { sup }).min(130); if u.hp > 0 { continue; } let (squad, kind, ow, x, y, dir, b, cargo) = (u.squad, u.kind, u.owner, u.x, u.y, u.dir, u.in_b, std::mem::take(&mut u.cargo)); u.alive = false; u.in_b = 0; u.post = 0; if self.setup.mode!=MASS { self.free.push(id & 0xffff); }; if b != 0 { let bl = &mut self.buildings[b as usize - 1]; bl.inside.retain(|&q| q != id); if bl.inside.is_empty() && bl.def == 255 { bl.owner = NONE; } }
             let mut l = vec![]; let t = self.team(ow); self.near(x, y, 14 * M, |i, q, _| if self.team(q.owner) == t { l.push((i, if q.squad == squad { 13 } else if kind == k::OFFICER { 12 } else { 3 })); }); for (i, v) in l { let q = &mut self.units[i]; q.mor -= if q.led > self.tick { v / 2 } else { v }; }
             let p = &mut self.players[ow as usize]; p.pop -= 1; p.lost += 1; if self.foe(o, ow) { self.players[o as usize].kills += 1; }
             if self.setup.mode == MODE_ASSAULT && self.team(ow) != 0 { self.assault_tickets = (self.assault_tickets - 1).max(0); }
@@ -1429,7 +1438,7 @@ impl World {
     fn sane(&self) -> bool {
         let (w, h, np) = (self.w, self.h, self.players.len()); let c = (w.max(0) * h.max(0)) as usize; let own = |o: u8| o == NONE || (o as usize) < np; let at = |x: i32, y: i32| x >= 0 && y >= 0 && x < w * M && y < h * M;
         self.map.w == w && self.map.h == h && MapData::from_bytes(&self.map.to_bytes()).is_some() && self.height.len() == self.map.height.len() && self.cover.len() == c && self.vis.len() == 8 && self.vis.iter().all(|v| v.len() == ((w / 4 + 1) * (h / 4 + 1)) as usize) && np <= 8 && self.setup.players.len() == np
-            && self.units.len() < 65536 && self.units.iter().all(|u| !u.alive || (u.kind as usize) < rules().units.len() && (u.owner as usize) < np && at(u.x, u.y) && u.in_b as usize <= self.buildings.len() && (u.in_b == 0 || u.post as usize <= self.buildings[u.in_b as usize - 1].elems.len())) && self.free.iter().all(|f| (*f as usize) < self.units.len())
+            && (self.units.len() < 65536 || self.setup.mode==MASS && self.units.iter().enumerate().all(|(i,u)| u.id as usize==i+65536)) && self.units.iter().all(|u| !u.alive || (u.kind as usize) < rules().units.len() && (u.owner as usize) < np && at(u.x, u.y) && u.in_b as usize <= self.buildings.len() && (u.in_b == 0 || u.post as usize <= self.buildings[u.in_b as usize - 1].elems.len())) && self.free.iter().all(|f| (*f as usize) < self.units.len())
             && self.buildings.len() < 65535 && self.buildings.iter().enumerate().all(|(i, b)| b.id as usize == i + 1 && own(b.owner) && (b.free.as_ref().map_or(b.shape != 12 && b.len <= LEN && b.dep <= 10 && b.floors <= FLOORS, |p| b.shape == 12 && p.sane() && b.held.len() == b.elems.len() && (b.face.is_empty() || b.face.len() <= b.elems.len()) && b.elems.iter().all(|e| (e.side as usize) < b.dirs.len().max(2)))) && (b.coat.is_empty() || b.coat.len() == b.elems.len()) && b.signs.iter().all(|s| signed(s.2)) && b.plan as usize <= catalog().len() && b.elems.iter().all(|e| e.f <= 40) && (b.def == 255 || (b.def as usize) < rules().buildings.len()) && b.queue.iter().all(|k| (*k as usize) < rules().units.len())) && self.trees.len() <= OBJS && self.props.len() <= OBJS && self.props.iter().all(|p| p.up.len() < o::ROWS) && self.bridges.len() < 65535 && self.zones.iter().all(|z| own(z.owner)) && self.charges.iter().all(|c| c.b as usize <= self.buildings.len() && own(c.owner)) && self.mines.iter().all(|m| own(m.owner)) && self.falls.iter().all(|f| f.b > 0 && f.b as usize <= self.buildings.len() && own(f.owner))
             && self.ctf_flags.len() <= 8 && self.assault_order.iter().all(|&z| (z as usize) < self.zones.len())
     }

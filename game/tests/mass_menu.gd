@@ -181,5 +181,94 @@ func _ready() -> void:
 	main.screen._back()
 	await get_tree().process_frame
 	check(main.screen.page.find_child("SideB",true,false).value==433,"restauration du menu")
+	await _free_mode()
 	print("ECHEC" if failed else "RESULTAT OK")
 	get_tree().quit(1 if failed else 0)
+
+func _capture(name_: String) -> void:
+	if DisplayServer.get_name()=="headless": return
+	for i in 5: await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("user://"+name_+".png")
+
+func _free_mode() -> void:
+	var menu: Node = main.screen
+	var sides := menu.page.find_child("CampCount",true,false) as OptionButton
+	var maps := menu.page.find_child("BattleMap",true,false) as OptionButton
+	check(maps.item_count==menu._map_list().size()+1,"catalogue de cartes complet")
+	maps.select(1)
+	maps.item_selected.emit(1)
+	sides.select(6)
+	sides.item_selected.emit(6)
+	for i in 8:
+		var field := menu.page.find_child("Side"+char(65+i),true,false) as SpinBox
+		check(field.visible and field.max_value>65536,"effectifs libres")
+		field.value = 25+i
+	await get_tree().process_frame
+	await _capture("choix-libre")
+	for button in menu.page.find_children("*","Button",true,false):
+		if button.text=="MASS_PREPARE":
+			button.pressed.emit()
+			break
+	for i in 5: await get_tree().process_frame
+	var battle: Node = main.screen
+	if battle is Menu:
+		check(false,"ouverture de la carte")
+		return
+	var core: Object = main.core
+	var editor = battle.deploy
+	var counts: PackedInt32Array = core.mass_counts()
+	check(counts.slice(0,8)==PackedInt32Array([25,26,27,28,29,30,31,32]),"huit camps actifs")
+	editor.team.select(7)
+	editor._select()
+	editor._split(1)
+	check(editor.saved[7].size()==2 and editor._tag(7,0)=="H1","groupes H")
+	editor._mode(1)
+	editor._center()
+	for i in 4: await get_tree().process_frame
+	var id: int = editor.first_index()
+	var start: Vector3 = core.mass_unit(id)
+	var initial: String = core.mass_hash()
+	for i in 20:
+		var point := Vector3(start.x+cos(i)*12,0,start.z+sin(i)*12)
+		point.y = core.ground_y(point.x,point.z)
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		click.position = battle.world.cam.unproject_position(point)
+		get_viewport().push_input(click,true)
+		if core.mass_hash()!=initial: break
+	check(core.mass_hash()!=initial,"placement individuel H")
+	var drawn: String = core.mass_hash()
+	var unit_pos: Vector3 = core.mass_unit(id)
+	var goal := Vector3(unit_pos.x,0,unit_pos.z)
+	editor._mode(2)
+	editor.directive.select(0)
+	editor._control(goal)
+	check(editor.selected==id,"sélection individuelle")
+	editor._control(Vector3(start.x,0,start.z))
+	check(editor.selected<0 and battle.journal.back()[0]==-2,"tenir une place")
+	editor._mode(3)
+	editor.directive.select(1)
+	editor._control(goal)
+	check(battle.journal.back()[0]==-3,"assaut collectif")
+	await _capture("huit-camps")
+	battle._toggle()
+	battle._commands()
+	for i in 500:
+		await get_tree().process_frame
+		if core.mass_tick()>=3: break
+	check(core.mass_tick()>=3,"simulation sur carte")
+	editor._mode(2)
+	editor.directive.select(2)
+	var live: Vector3 = core.mass_unit(id)
+	editor._control(Vector3(live.x,0,live.z))
+	editor._control(goal)
+	check(editor.selected<0 and editor.info.text=="MASS_SENT","ordre en partie")
+	battle._slow(1001.)
+	check(battle.paused and battle.warning.visible,"pause de sécurité")
+	battle._restart()
+	for i in 2: await get_tree().process_frame
+	check(core.mass_hash()==drawn and main.screen.roster.size()==8,"rejouer la carte et les placements")
+	main.screen._back()
+	await get_tree().process_frame
