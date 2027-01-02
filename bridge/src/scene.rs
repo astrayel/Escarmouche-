@@ -947,6 +947,8 @@ fn etats_29_cascade() {
     assert_eq!(choose_set(&UnitAnim { mv: true, sp: 6.0, rout: true, ..cav }, &all), CFlee);
     assert_eq!(choose_set(&UnitAnim { mv: true, sp: 6.0, rout: true, ..cav }, &none), CGallopR);
     assert_eq!(choose_set(&UnitAnim { mv: true, sp: 1.5, ..cav }, &all), CWalk);
+    // Un modèle qui fournit seulement la marche ne masque pas un tir au galop.
+    assert_eq!(choose_set(&UnitAnim { mv: true, sp: 1.5, engaged: true, since: 0.1, ..cav }, &|s| s == CWalk), CGAim);
     assert_eq!(choose_set(&UnitAnim { mv: true, sp: 1.5, ..cav }, &none), CGallopR);
     assert_eq!(choose_death(true, false, false, false, false, true, true, &all), CDeathRun);
     assert_eq!(choose_death(true, false, false, false, false, true, true, &none), CDeath);

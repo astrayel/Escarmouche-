@@ -80,7 +80,7 @@ def read_msh(path: Path):
 def backup_model(mname: str, bdir: Path) -> None:
     for p in list(MODELS.glob(f"{mname}.msh")) + list(MODELS.glob(f"{mname}_a*.png")) + list(MODELS.glob(f"{mname}_n*.png")):
         shutil.copy2(p, bdir / p.name)
-    for extra in (MODELS / f"{mname}.propre.bones", MODELS / f"{mname}.propre.json", MODELS / "remplaces.txt"):
+    for extra in [*MODELS.glob(f"{mname}.propre.*"), MODELS / "remplaces.txt"]:
         if extra.exists():
             shutil.copy2(extra, bdir / extra.name)
 
@@ -88,7 +88,7 @@ def backup_model(mname: str, bdir: Path) -> None:
 def restore_model(mname: str, bdir: Path) -> None:
     for p in bdir.iterdir():
         shutil.copy2(p, MODELS / p.name)
-    for extra in (MODELS / f"{mname}.propre.bones", MODELS / f"{mname}.propre.json", MODELS / f"{mname}.propre.sha256", MODELS / "remplaces.txt"):
+    for extra in [*MODELS.glob(f"{mname}.propre.*"), MODELS / "remplaces.txt"]:
         if extra.exists() and not (bdir / extra.name).exists():
             extra.unlink()
 
@@ -104,8 +104,8 @@ def main() -> int:
         backup_model(mname, bdir)
         try:
             # Le modèle livré peut avoir sa table propre : on part de la table commune, `restore_model` la remet.
-            for ext in ("bones", "json"):
-                (MODELS / f"{mname}.propre.{ext}").unlink(missing_ok=True)
+            for path in MODELS.glob(f"{mname}.propre.*"):
+                path.unlink()
 
             orig_lods = read_msh(MODELS / f"{mname}.msh")
             orig_a = np.asarray(Image.open(MODELS / f"{mname}_a.png").convert("RGBA"))
@@ -165,7 +165,14 @@ def main() -> int:
             assert abs(pj["clips"]["run.a"][3] - 2.1) < 1e-3, f"metres non relu: {pj['clips']['run.a']}"
             assert abs(pj["poids"]["run.a"] - 2.5) < 1e-3, f"poids non relu: {pj['poids']}"
             assert "idle" in pj["sets"] and len(pj["sets"]["idle"]) > 1, "autres états doivent rester communs"
-            print("ok 3. run.a seul + héritage run_fight + extras")
+            import glb as glb_mod
+            path = wdir / f"{mname}.glb"
+            glb_mod.write_exact_glb_animations(path, mname)
+            exported, _ = load_glb(path)
+            run = next(a for a in exported["animations"] if a["name"] == "run.a")
+            end = exported["accessors"][run["samplers"][0]["input"]]["max"][0]
+            assert abs(end - 0.7) < 1e-5, f"durée de run.a après export : {end}"
+            print("ok 3. run.a seul + héritage run_fight + extras + durée")
 
             # 4. Durée libre : idle.long de 12 s (ips=20) -> 240 images, + doublon .001 + action non rattachée
             (wdir / f"{mname}.glb").write_bytes(base_glb)
@@ -196,7 +203,6 @@ def main() -> int:
                 "\tprint('STAMP_FALLBACK=', got == com)\n"
                 "\tget_tree().quit()\n"
             )
-            import glb as glb_mod
             gp = subprocess.run([glb_mod.find_godot(), "--headless", "--path", str(ROOT / "game"), "--", "--essai", str(chk_gd)], capture_output=True, text=True)
             assert "STAMP_FALLBACK=true" in gp.stdout, f"repli empreinte périmée échoué: {gp.stdout}\n{gp.stderr}"
             print("ok 5. empreinte rig périmée -> repli table commune")

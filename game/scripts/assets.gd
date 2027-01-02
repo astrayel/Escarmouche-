@@ -362,6 +362,7 @@ static func read_gltf_table(st: GLTFState, rname: String) -> Dictionary:
 		return {"ok": false, "refusals": refusals, "warnings": warnings, "unattached": unattached, "blender_dups": blender_dups, "has_propre": false, "changed": []}
 
 	# 2. Échantillonnage de chaque action unique rencontrée
+	var sampled_frames := 0
 	var sampled := {}   # clip_id -> {buf, n, loop, rate, poids, changed, is_gait, mode, orig, act, cycle_break}
 	var non_finite := false
 	for st_name: String in state_acts:
@@ -449,6 +450,11 @@ static func read_gltf_table(st: GLTFState, rname: String) -> Dictionary:
 				if n < 1 or loop_n < 0 or loop_n > n or rate_v <= 0.0:
 					refusals.append("%s : découpage invalide (n=%d, boucle=%d, cadence=%.3f)" % [entry.act, n, loop_n, rate_v])
 					continue
+				# Éviter d'allouer les pistes hors budget avant le contrôle de la table finale.
+				sampled_frames += n
+				if sampled_frames > 16384:
+					refusals.append("trop d'images à échantillonner (> 16384)")
+					break
 				clip_buf.resize(n * nb * 12)
 				var cyc := loop_n == n
 				var resp_t := float(extras.get("respiration", -1.0))
@@ -480,7 +486,7 @@ static func read_gltf_table(st: GLTFState, rname: String) -> Dictionary:
 				if mdp > 0.005 or mdq > 2.0:
 					cyc_break = "%s : cycle non bouclé (écart %.1f mm, %.1f°)" % [cid, mdp * 1000.0, mdq]
 					warnings.append(cyc_break)
-			sampled[cid] = {"buf": clip_buf, "n": n, "loop": loop_n, "rate": rate_v, "poids": poids, "changed": clip_changed, "is_gait": is_gait, "mode": mode, "orig": orig, "act": entry.act}
+			sampled[cid] = {"duration": length, "respiration": float(extras.get("respiration", -1.0)), "buf": clip_buf, "n": n, "loop": loop_n, "rate": rate_v, "poids": poids, "changed": clip_changed, "is_gait": is_gait, "mode": mode, "orig": orig, "act": entry.act}
 	if non_finite: refusals.append("valeurs non finies dans les pistes d'animation")
 	if not refusals.is_empty():
 		return {"ok": false, "refusals": refusals, "warnings": warnings, "unattached": unattached, "blender_dups": blender_dups, "has_propre": false, "changed": [], "non_finite": non_finite}
@@ -533,6 +539,7 @@ static func read_gltf_table(st: GLTFState, rname: String) -> Dictionary:
 			final_sets[st_name] = inf.sets[st_name].duplicate()
 
 	# 4. Empaquetage autonome (chaque clip référencé une seule fois)
+	var durations := {}; var breaths := {}
 	var packed_clips := {}; var packed_gait := []; var packed_poids := {}; var chunks := []; var total_frames := 0; var changed_clips := []
 	var clip_order := []
 	var seen_c := {}
@@ -544,6 +551,10 @@ static func read_gltf_table(st: GLTFState, rname: String) -> Dictionary:
 		if cid in sampled and sampled[cid].changed:
 			var s: Dictionary = sampled[cid]
 			n = s.n; loop_n = s.loop; rate_v = s.rate; buf = s.buf; is_g = s.is_gait; pw = s.poids
+			if s.duration > 0.0:
+				durations[cid] = s.duration
+				if loop_n > 0 and loop_n < n and s.respiration > 0.0 and s.respiration < s.duration:
+					breaths[cid] = s.respiration
 			changed_clips.append(cid)
 		elif inf.clips.has(cid):
 			var oc: Array = inf.clips[cid]; var f0 := int(oc[0])
@@ -572,7 +583,7 @@ static func read_gltf_table(st: GLTFState, rname: String) -> Dictionary:
 		for j in ch.size(): out_data[cur_off + j] = ch[j]
 		cur_off += ch.size()
 	var tex := ImageTexture.create_from_image(Image.create_from_data(nb * 3, total_frames, false, Image.FORMAT_RGBAF, out_data.to_byte_array()))
-	var propre_dict := {"table": rname, "rig": rig_stamp(rname), "bones": nb, "frames": total_frames, "clips": packed_clips, "sets": final_sets, "gait": packed_gait, "poids": packed_poids}
+	var propre_dict := {"table": rname, "rig": rig_stamp(rname), "bones": nb, "frames": total_frames, "clips": packed_clips, "sets": final_sets, "gait": packed_gait, "poids": packed_poids, "durees": durations, "respirations": breaths}
 	var propre_json := JSON.stringify(propre_dict)
 	return {"ok": true, "refusals": [], "warnings": warnings, "unattached": unattached, "blender_dups": blender_dups, "has_propre": true, "changed": changed_clips, "provided": provided, "inherited": inherited, "matched": matched_actions, "expected": inf.clips.size(), "frames": total_frames, "mib": mib, "texture": tex, "data": out_data, "propre_dict": propre_dict, "propre_json": propre_json, "sampled": sampled, "non_finite": false}
 
