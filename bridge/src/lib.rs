@@ -174,6 +174,58 @@ impl Core {
     #[func] fn saved_marks(&mut self) -> PackedByteArray { PackedByteArray::from(std::mem::take(&mut self.marks).as_slice()) }
     /// Tous les tours simulés, y compris ceux en avance sur l'affichage : la victoire s'y trouve.
     #[func] fn replay(&self) -> PackedByteArray { if self.rep.setup.is_none() { return PackedByteArray::new(); } PackedByteArray::from(self.rep.to_bytes().as_slice()) }
+    /// Banc spectateur local, sans session réseau. Le lecteur limite le nombre
+    /// de pas envoyés au travailleur, y compris si le rendu prend du retard.
+    #[func]
+    fn mass_start(&mut self, case: GString, count: i32, seed: i64, ticks: i32) -> bool {
+        count%2==0 && self.mass_sides(case,count/2,count/2,seed,ticks)
+    }
+    #[func]
+    fn mass_sides(&mut self, case: GString, a:i32, b:i32, seed: i64, ticks: i32) -> bool {
+        if !(1..=100000).contains(&ticks) || seed < 0 { return false; }
+        let Some(w) = sim::world::mass::sides(&case.to_string(), [a as usize,b as usize], seed as u64) else { return false };
+        self.quit();
+        self.me = 254;
+        self.rep = Replay::default();
+        self.launch(w);
+        self.play = Some((Replay { len: ticks as u32, ..Replay::default() }, 0, 0));
+        true
+    }
+    #[func]
+    fn mass_outline(&self, spec: PackedInt32Array, group: i32) -> GString {
+        let Some(world) = &self.world else { return js(json!({})) };
+        let w = world.lock().unwrap();
+        let Some(plan) = sim::world::mass::deployment(&w,spec.as_slice()) else { return js(json!({})) };
+        let Some(f) = plan.groups.get(group as usize) else { return js(json!({})) };
+        js(json!({"cols":f.columns,"rows":f.rows,"corners":f.outline,"forward":f.forward,
+            "valid":plan.valid(),"conflict":plan.conflict,"size":f.size,"depth":f.depth()}))
+    }
+    #[func]
+    fn mass_place(&mut self, spec: PackedInt32Array) -> bool {
+        if self.tick != 0 || !matches!(&self.play,Some((_,_,0))) { return false; }
+        let Some(world) = &self.world else { return false };
+        let mut w = world.lock().unwrap();
+        if !sim::world::mass::place(&mut w,spec.as_slice()) { return false; }
+        self.cur = snap(&w,self.team);
+        self.prev.clone_from(&self.cur);
+        true
+    }
+    #[func]
+    fn mass_counts(&self) -> PackedInt32Array {
+        let mut alive = [0i32; 3];
+        for u in self.cur.iter().filter(|u| u.id != 0 && u.owner < 2) {
+            alive[u.owner as usize] += 1;
+            if u.owner == 0 && u.x > (sim::world::mass::CENTER+10) as f32 { alive[2] += 1; }
+        }
+        PackedInt32Array::from(alive.as_slice())
+    }
+    #[func] fn mass_tick(&self) -> i64 { self.tick as i64 }
+    #[func]
+    fn mass_hash(&self) -> GString {
+        let Some(world) = &self.world else { return GString::new() };
+        let w = world.lock().unwrap();
+        GString::from(&format!("{:016x}", w.hash()))
+    }
     #[func] fn watch(&mut self, b: PackedByteArray) -> bool { let Some(r) = Replay::from_bytes(b.as_slice()) else { return false }; self.quit(); self.me = 254; let mut w = World::with_deployment(r.setup.clone().unwrap(), r.map.clone(), r.ver == 18); w.legacy_craters = r.ver < 20; self.launch(w); self.play = Some((r, 0, 0)); true }
     #[func] fn watching(&self) -> bool { self.play.is_some() }
     /// Avance réseau et simulation ; renvoie les événements réseau.

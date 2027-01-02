@@ -2,6 +2,7 @@
 use crate::{build::*, catalog::catalog, fx::*, look::*, map::*, nav::*, rules::*};
 use serde::{Deserialize, Serialize};
 mod combat;
+pub mod mass;
 pub use combat::low_stance;
 pub const NONE: u8 = 255;
 pub const MODE_FIXED: u8 = 0; // armée fixe
@@ -10,6 +11,7 @@ pub const MODE_SIEGE: u8 = 2; // siège
 pub const MODE_CTF: u8 = 3; // capture du drapeau
 pub const MODE_ASSAULT: u8 = 4; // assaut par secteurs
 pub const MODE_WAVES: u8 = 5; // défense par vagues
+pub const MASS: u8 = 253; // prototype local de batailles massives, sans base ni victoire automatique
 pub const DRILL: u8 = 254; // mode exercice : ni armée ni base au départ, ni fin de partie
 pub const DRAFT: u8 = 255; // carte sans partie : navigation non calculée avant `ready`
 pub const CTF_GOAL: u8 = 3;
@@ -80,6 +82,7 @@ pub struct World {
     #[serde(default)] pub ctf_flags: Vec<CtfFlag>, #[serde(default)] pub ctf_score: [u8; 8], #[serde(default)] pub assault_stage: u8, #[serde(default)] pub assault_order: Vec<u8>, #[serde(default)] pub assault_tickets: i32, #[serde(default)] pub mode_end: u32, #[serde(default)] pub wave: u8, #[serde(default)] pub wave_at: u32, #[serde(default)] pub wave_left: u32,
     #[serde(skip)] auto_bridger: bool,
     #[serde(skip)] pub legacy_craters: bool,
+    #[serde(skip)] mass_radius: i32,
     #[serde(skip)] pub nav: Nav, #[serde(skip)] raw: [Vec<u8>; 5], #[serde(skip)] pub bcell: Vec<u16>, #[serde(skip)] towers: Vec<u16>, #[serde(skip)] tcell: Vec<u32>, #[serde(skip)] pcell: Vec<u32>, #[serde(skip)] deck: Vec<u16>, #[serde(skip)] pub ev: Vec<Ev>, /* par maille de 4 m : sol, sommet opaque, bâtiment, arbres */ #[serde(skip)] block: Vec<(i16, i16, u16, u8)>, #[serde(skip)] gs: Vec<u32>, #[serde(skip)] gi: Vec<u32>, #[serde(skip)] gt: Vec<u8>, #[serde(skip)] hits: Vec<(u32, i32, i32, u8, bool)>, pub ai_cmds: Vec<(u8, Cmd)>,
 }
 const BRIDGE_MAX: i32 = 20; // portée en mètres du char poseur de pont
@@ -144,7 +147,7 @@ impl World {
     pub fn with_deployment(setup: Setup, map: MapData, legacy: bool) -> Self {
         let auto_bridger = legacy || (!setup.players.is_empty() && bridgeable_river(&map));
         let (w, h) = (map.w, map.h); let n = (w * h) as usize;
-        let mut s = Self { auto_bridger, legacy_craters: false, w, h, height: map.height.clone(), tick: 0, rng: Rng(setup.seed ^ 0x5DEECE66D), units: vec![], free: vec![], buildings: vec![], trees: vec![], props: vec![], bridges: vec![], shells: vec![], mines: vec![], charges: vec![], strikes: vec![], falls: vec![], smokes: vec![], zones: vec![], players: vec![], cover: vec![0; n], vis: vec![vec![0; ((w / 4 + 1) * (h / 4 + 1)) as usize]; 8], winner: NONE, next_squad: 1, hold: (NONE, 0), begun: 0, limit: 0, ctf_flags: vec![], ctf_score: [0; 8], assault_stage: 0, assault_order: vec![], assault_tickets: 0, mode_end: 0, wave: 0, wave_at: 0, wave_left: 0, nav: Nav::default(), raw: Default::default(), bcell: vec![], towers: vec![], tcell: vec![], pcell: vec![], deck: vec![], ev: vec![], block: vec![], gs: vec![], gi: vec![], gt: vec![], hits: vec![], ai_cmds: vec![], setup, map };
+        let mut s = Self { mass_radius: cm(32), auto_bridger, legacy_craters: false, w, h, height: map.height.clone(), tick: 0, rng: Rng(setup.seed ^ 0x5DEECE66D), units: vec![], free: vec![], buildings: vec![], trees: vec![], props: vec![], bridges: vec![], shells: vec![], mines: vec![], charges: vec![], strikes: vec![], falls: vec![], smokes: vec![], zones: vec![], players: vec![], cover: vec![0; n], vis: vec![vec![0; ((w / 4 + 1) * (h / 4 + 1)) as usize]; 8], winner: NONE, next_squad: 1, hold: (NONE, 0), begun: 0, limit: 0, ctf_flags: vec![], ctf_score: [0; 8], assault_stage: 0, assault_order: vec![], assault_tickets: 0, mode_end: 0, wave: 0, wave_at: 0, wave_left: 0, nav: Nav::default(), raw: Default::default(), bcell: vec![], towers: vec![], tcell: vec![], pcell: vec![], deck: vec![], ev: vec![], block: vec![], gs: vec![], gi: vec![], gt: vec![], hits: vec![], ai_cmds: vec![], setup, map };
         let mut piles = std::collections::BTreeMap::new();
         for ob in s.map.objs.clone() { let (x, y) = (cm(ob.x), cm(ob.y)); match ob.k {
             k if o::is_tree(k) => s.trees.push(Tree { x, y, k: o::tree(k).unwrap(), hp: 60, fall: 0, down: 0 }), o::LOGS..=o::FUEL | o::WHEEL..=33 | o::QUAY..=o::LIGHTHOUSE => match piles.get(&(ob.x, ob.y)).filter(|_| ob.v == 1 && o::tall(ob.k) > 0) { Some(&i) => { let p: &mut Prop = &mut s.props[i]; if p.up.len() + 1 < o::ROWS { p.up.push((ob.k, toughness(ob.k))); } } None => { if o::tall(ob.k) > 0 { piles.insert((ob.x, ob.y), s.props.len()); } s.add_prop(ob.k, x, y, ob.rot); } },
@@ -210,7 +213,7 @@ impl World {
     }
     /// Reconstruit les index non sérialisés.
     pub fn rebuild(&mut self) {
-        let n = (self.w * self.h) as usize; self.bcell = vec![0; n]; self.towers.clear(); self.tcell = vec![0; n]; self.pcell = vec![0; n]; self.deck = vec![0; n]; self.block = vec![(0, 0, 0, 0); ((self.w / 4 + 1) * (self.h / 4 + 1)) as usize]; self.raw = std::array::from_fn(|_| vec![0; n]); self.nav = Nav { w: self.w, h: self.h, cost: std::array::from_fn(|_| vec![0; n]), ver: 1, flows: vec![], wide: None };
+        let n = (self.w * self.h) as usize; self.bcell = vec![0; n]; self.towers.clear(); self.tcell = vec![0; n]; self.pcell = vec![0; n]; self.deck = vec![0; n]; self.block = vec![(0, 0, 0, 0); ((self.w / 4 + 1) * (self.h / 4 + 1)) as usize]; self.raw = std::array::from_fn(|_| vec![0; n]); self.nav = Nav { w: self.w, h: self.h, cost: std::array::from_fn(|_| vec![0; n]), ver: 1, flows: vec![], evicted: Default::default(), wide: None };
         for i in 0..self.trees.len() { if self.trees[i].hp > 0 { if let Some(c) = self.cell(self.trees[i].x, self.trees[i].y) { self.tcell[c] = i as u32 + 1; } } }
         for i in 0..self.props.len() { if self.props[i].hp > 0 { self.mark_prop(i); } }
         for i in 0..self.buildings.len() { self.mark_building(i); }
@@ -222,6 +225,7 @@ impl World {
     /// Calcule la navigation d'une carte ouverte par `draft`.
     pub fn ready(&mut self) { if self.setup.mode == DRAFT { self.setup.mode = 0; self.renav(0, 0, self.w - 1, self.h - 1); } }
     pub fn load(mut self) -> Self {
+        if self.setup.mode == MASS { mass::refresh_radius(&mut self); }
         self.auto_bridger = self.begun == 0 && bridgeable_river(&self.map);
         self.rebuild();
         self
@@ -298,7 +302,7 @@ impl World {
             if x == 0 || y == 0 || x == self.w - 1 || y == self.h - 1 { v = [BLOCK; 5]; }
             for i in 0..5 { self.raw[i][c] = v[i]; } } }
         let mut chg = false; for y in (y0 - 1).max(0)..=(y1 + 1).min(self.h - 1) { for x in (x0 - 1).max(0)..=(x1 + 1).min(self.w - 1) { let c = (y * self.w + x) as usize; for i in 0..5 { let mut v = self.raw[i][c]; if i >= 2 && v != BLOCK { for (dx, dy) in D8 { let (a, b) = (x + dx, y + dy); if a >= 0 && b >= 0 && a < self.w && b < self.h && self.raw[i][(b * self.w + a) as usize] == BLOCK { v = BLOCK; } } } chg |= (self.nav.cost[i][c] == BLOCK) != (v == BLOCK); self.nav.cost[i][c] = v; } } }
-        self.nav.touch((x0 - 1).max(0), (y0 - 1).max(0), (x1 + 1).min(self.w - 1), (y1 + 1).min(self.h - 1)); if chg { self.nav.ver += 1; self.ev.push(Ev::Nav); }
+        self.nav.touch((x0 - 1).max(0), (y0 - 1).max(0), (x1 + 1).min(self.w - 1), (y1 + 1).min(self.h - 1)); if chg { self.nav.evicted.clear(); self.nav.ver += 1; self.ev.push(Ev::Nav); }
         for gy in y0 / 4..=y1 / 4 { for gx in x0 / 4..=x1 / 4 { let z = self.z(gx * G + G / 2, gy * G + G / 2); let (mut t, mut n, mut b) = (0u8, 0, 0); for y in gy * 4..(gy * 4 + 4).min(self.h) { for x in gx * 4..(gx * 4 + 4).min(self.w) { let c = (y * self.w + x) as usize; t += (self.tcell[c] > 0) as u8; let i = self.bcell[c]; if i > 0 && !self.buildings[i as usize - 1].down { n += 1; b = i; } } }
             self.block[(gy * (self.w / 4 + 1) + gx) as usize] = (z as i16, if n > 5 { let q = &self.buildings[b as usize - 1]; (self.z(q.x, q.y) + q.height_cm()) as i16 } else { b = 0; z as i16 }, b, t); } }
     }
@@ -308,7 +312,7 @@ impl World {
     fn add_prop(&mut self, k: u8, x: i32, y: i32, rot: u16) { self.props.push(Prop { k, x, y, rot, hp: toughness(k), up: vec![] }); }
     // ---------------------------------------------------------------- création
     fn deploy(&mut self, p: u8, s: &PSetup) {
-        if self.setup.mode == DRILL { return; }
+        if matches!(self.setup.mode, DRILL | MASS) { return; }
         let st = self.map.starts.get(s.start as usize).copied().unwrap_or((self.w * 50, self.h * 50)); let (sx, sy) = (cm(st.0), cm(st.1)); let dir = heading(self.w * M / 2 - sx, self.h * M / 2 - sy);
         if self.setup.mode == MODE_WAVES && s.team != 0 { return; } // vagues : l'ennemi arrive par vagues successives
         let water = self.has_water();
@@ -376,9 +380,13 @@ impl World {
         let (x, y) = if d.class.boat() { self.water_spot(p, x, y).unwrap_or((x, y)) } else { (x, y) };
         (0..d.squad).map(|i| { let (a, b) = (cm((i % cols) * sp - (cols - 1) * sp / 2), cm(-(i / cols) * sp)); let (ax, ay) = polar(dir.wrapping_add(16384), a); let (bx, by) = polar(dir, b); let (ux, uy) = if d.class.air() { ((x + ax + bx).clamp(3 * M, (self.w - 3) * M), (y + ay + by).clamp(3 * M, (self.h - 3) * M)) } else { self.nav.snap(ci(d.class), x + ax + bx, y + ay + by) }; self.spawn(kind, p, sq, ux, uy, dir) }).collect()
     }
+    fn fresh_unit(id:u32, kind:u8, owner:u8, squad:u32, x:i32, y:i32, dir:u16) -> Unit {
+        let d = unit(kind);
+        Unit { id, alive: true, kind, owner, squad, x, y, px: x, py: y, wx: x, wy: y, dir, tdir: dir, pdir: dir, ptdir: dir, hp: d.hp, mines: d.mines, smk: d.smoke, mor: 100, mag: [d.w.first().map_or(0, |w| w.mag), d.w.get(1).map_or(0, |w| w.mag)], ..Default::default() }
+    }
     fn spawn(&mut self, kind: u8, owner: u8, squad: u32, x: i32, y: i32, dir: u16) -> u32 {
-        let d = unit(kind); let slot = self.free.pop().unwrap_or_else(|| { self.units.push(Unit::default()); self.units.len() as u32 - 1 }) as usize; let gen = (self.units[slot].id >> 16) + 1; let id = gen << 16 | slot as u32;
-        self.units[slot] = Unit { id, alive: true, kind, owner, squad, x, y, px: x, py: y, wx: x, wy: y, dir, tdir: dir, pdir: dir, ptdir: dir, hp: d.hp, mines: d.mines, smk: d.smoke, mor: 100, mag: [d.w.first().map_or(0, |w| w.mag), d.w.get(1).map_or(0, |w| w.mag)], ..Default::default() };
+        let slot = self.free.pop().unwrap_or_else(|| { self.units.push(Unit::default()); self.units.len() as u32 - 1 }) as usize; let gen = (self.units[slot].id >> 16) + 1; let id = gen << 16 | slot as u32;
+        self.units[slot] = Self::fresh_unit(id,kind,owner,squad,x,y,dir);
         self.players[owner as usize].pop += 1; self.players[owner as usize].made += 1; self.ev.push(Ev::Spawn { id }); id
     }
     /// Retire une unité sans perte ni cadavre.
@@ -523,15 +531,21 @@ impl World {
         }
     }
     // ---------------------------------------------------------------- boucle
-    pub fn step(&mut self, cmds: &[(u8, Cmd)]) {
+    pub fn step(&mut self, cmds: &[(u8, Cmd)]) { self.step_observed(cmds, |_| {}); }
+    /// Le banc mesure les phases depuis l’extérieur. Aucune horloge dans les règles.
+    pub fn step_observed(&mut self, cmds: &[(u8, Cmd)], mut done: impl FnMut(usize)) {
         self.ev.clear(); self.tick += 1;
         for (p, c) in std::mem::take(&mut self.ai_cmds) { self.apply(p, c); }
         for (p, c) in cmds { self.apply(*p, c.clone()); }
         for u in &mut self.units { u.px = u.x; u.py = u.y; u.pdir = u.dir; u.ptdir = u.tdir; }
-        self.index(); for i in 0..self.units.len() { if self.units[i].alive { self.tick_unit(i); } }
+        self.index(); done(0);
+        for i in 0..self.units.len() { if self.units[i].alive { self.tick_unit(i); } }
+        done(1);
         self.tick_shells(); self.tick_strikes(); self.tick_mines(); self.tick_charges(); self.tick_falls(); if self.tick % 20 == 7 { self.tick_fires(); } self.apply_hits();
         if self.tick % 2 == 0 { self.tick_buildings(); }
+        done(2);
         if self.tick % 10 == 0 { self.tick_zones(); self.tick_modes(); self.vision(); }
+        done(3);
         if self.tick % 20 == 0 { self.check_end(); }
         if self.begun == 0 { let l: Vec<bool> = self.players.iter().filter(|p| p.alive && p.ai == 0).map(|p| p.ready).collect(); if l.iter().all(|r| *r) || self.limit > 0 && self.tick >= self.limit { self.open(); } }
         else if self.winner == NONE { for p in 0..self.players.len() as u8 { if self.players[p as usize].ai > 0 && self.players[p as usize].alive { crate::ai::think(self, p); } } }
@@ -640,8 +654,18 @@ impl World {
             if t.id == u.tgt { s = s * 2 / 3; }
             best.push((s, t.id));
         });
-        // Les huit meilleures, puis un échantillon des autres : un groupe masqué ne rend pas muet.
-        best.sort_unstable(); let step = (best.len().saturating_sub(8) / 12).max(1); let mut l = best.iter().take(8).chain(best.iter().skip(8).step_by(step)); (l.find(|(_, id)| { let t = self.get(*id).unwrap(); melee || any || self.lobs(u, t, dist(u.x, u.y, t.x, t.y)) || self.sees(u, t) }).map_or(0, |a| a.1), best.first().map_or(0, |a| a.1))
+        // L’ordre total (score, identifiant) tranche aussi les égalités. Le tri
+        // complet n’est utile que si la première cible est masquée.
+        let Some(&(_, first)) = best.iter().min() else { return (0, 0) };
+        let visible = |id| {
+            let t = self.get(id).unwrap();
+            melee || any || self.lobs(u, t, dist(u.x, u.y, t.x, t.y)) || self.sees(u, t)
+        };
+        if visible(first) { return (first, first); }
+        best.sort_unstable();
+        let step = (best.len().saturating_sub(8) / 12).max(1);
+        let mut rest = best.iter().take(8).skip(1).chain(best.iter().skip(8).step_by(step));
+        (rest.find(|&&(_, id)| visible(id)).map_or(0, |a| a.1), first)
     }
     /// Altitude du rez-de-chaussée, cm.
     pub fn bz(&self, b: &Building) -> i32 { b.free.as_ref().map_or_else(|| self.z(b.x, b.y), |p| p.z as i32) }
@@ -692,6 +716,13 @@ impl World {
             if d <= tol.max(8 * M) { u.wx = x; u.wy = y; return true; }
             self.fly(u, x, y, false); return false;
         }
+        if self.setup.mode == MASS {
+            let d = dist(u.x,u.y,x,y);
+            if d <= tol { return true; }
+            let (wx,wy) = mass::waypoint(self,u,x,y);
+            self.drive(u,heading(wx-u.x,wy-u.y),d);
+            return false;
+        }
         let d = dist(u.x, u.y, x, y); if d <= tol || u.stuck > 60 && d < 9 * M { return true; } if u.stuck > 220 { u.stuck = 0; return true; }
         let cl = ci(unit(u.kind).class);
         if u.wt <= self.tick || d2(u.x, u.y, u.wx, u.wy) < (M as i64 * 5 / 4).pow(2) { let (tx, ty) = if d > 15 * M && d2(x, y, gx, gy) < (40 * M as i64).pow(2) { (gx, gy) } else { (x, y) }; match self.nav.way(cl, u.x, u.y, tx, ty, self.tick) { Some(p) => { u.wx = p.0; u.wy = p.1; } None => return true } u.wt = self.tick + 8 + (u.id % 5); }
@@ -705,7 +736,13 @@ impl World {
             if d.class.rolls() { let (ax, ay) = polar(u.dir, 2 * M); let up = (self.foot_z(u.x + ax, u.y + ay) - self.foot_z(u.x, u.y)) / 2; /* pente en % */ v = v * (100 - up.clamp(-12, 40) * 5 / 4) / 100; }
             let m = if off > 12000 { 0 } else if off > 5000 { v / 3 } else { v }; let m = m.min(left / 6 + 14); u.spd += (m - u.spd).clamp(-4, 2); v = u.spd;
         } else if off > 14000 { v /= 3; }
-        let (dx, dy) = polar(u.dir, v); self.shift(u, dx, dy); u.moving = v > 3; u.still = 0;
+        let (dx, dy) = polar(u.dir, v);
+        if self.setup.mode == MASS {
+            u.moving = mass::advance(self,u,dx,dy);
+            if u.moving { u.still = 0; }
+            return;
+        }
+        self.shift(u, dx, dy); u.moving = v > 3; u.still = 0;
     }
     fn shift(&mut self, u: &mut Unit, dx: i32, dy: i32) {
         if unit(u.kind).class.air() { u.x = (u.x + dx).clamp(2 * M, (self.w - 2) * M); u.y = (u.y + dy).clamp(2 * M, (self.h - 2) * M); return; }
@@ -768,7 +805,7 @@ impl World {
         }
         if d.class == Class::Track && u.moving { self.crush(&u); }
         if d.turret { let point = matches!(od.k, Ok_::Ground | Ok_::AttackB | Ok_::Smoke) && !u.q.is_empty(); let want = if let Some(q) = self.get(u.tgt).filter(|_| !point || d.w.iter().all(|w| w.splash == 0)) { heading(q.x - u.x, q.y - u.y) } else if point { heading(od.x - u.x, od.y - u.y) } else { u.dir }; u.tdir = turn(u.tdir, want, 650); } else { u.tdir = u.dir; }
-        if u.in_b == 0 { // écartement par domaine (sol / eau / air)
+        if self.setup.mode != MASS && u.in_b == 0 { // écartement par domaine (sol / eau / air)
             let (mut px, mut py) = (0, 0); let ra = cm(d.radius); self.near(u.x, u.y, ra + cm(230), |_, q, dd| { if q.in_b != 0 { return; } let qd = unit(q.kind); if d.class.air() != qd.class.air() || d.class.boat() != qd.class.boat() { return; } let s = ra + cm(qd.radius); if dd >= (s as i64).pow(2) { return; } if d.class.rolls() && !qd.class.rolls() { return; } let l = isqrt(dd) as i32; let push = ((s - l) / 3).min(if qd.class.rolls() && !d.class.rolls() { 160 } else { 70 }); let (dx, dy) = if l < 8 { polar((u.id.wrapping_mul(40503) >> 3) as u16, push) } else { (((u.x - q.x) as i64 * push as i64 / l as i64) as i32, ((u.y - q.y) as i64 * push as i64 / l as i64) as i32) }; px += dx; py += dy; });
             if px != 0 || py != 0 { let s = u.stuck; self.shift(&mut u, px.clamp(-170, 170), py.clamp(-170, 170)); u.stuck = s; }
         }
@@ -1335,7 +1372,7 @@ impl World {
     }
     fn defeat(&mut self, p: u8) { if !self.players[p as usize].alive { return; } self.players[p as usize].alive = false; self.ev.push(Ev::Defeat { p }); for i in 0..self.units.len() { if self.units[i].alive && self.units[i].owner == p { let id = self.units[i].id; self.hits.push((id, 9999, 0, NONE, false)); } } for b in &mut self.buildings { if b.owner == p && b.def != 255 { b.queue.clear(); b.owner = NONE; } } }
     fn check_end(&mut self) {
-        if self.winner != NONE || self.setup.mode == DRILL || self.begun == 0 || self.tick < 40 { return; }
+        if self.winner != NONE || matches!(self.setup.mode, DRILL | MASS) || self.begun == 0 || self.tick < 40 { return; }
         let mode = self.setup.mode;
         for p in 0..self.players.len() as u8 {
             if !self.players[p as usize].alive { continue; }
