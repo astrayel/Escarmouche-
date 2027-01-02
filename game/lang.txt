@@ -738,14 +738,14 @@ ED_LAKE|Remplir le bassin|Fill basin
 ED_DRAIN|Vider le bassin|Drain basin
 ED_fort|Châteaux & forts|Castles & forts
 MASS_TITLE|Batailles massives · prototype|Mass battles · prototype
-MASS_DESC|Composez deux armées de 1 à 10 000 unités chacune. Observez la bataille en caméra libre pendant 10 minutes de simulation. Le scénario démarre en pause.|Build two armies of 1 to 10,000 units each. Watch from a free camera for 10 minutes of simulation. The scenario starts paused.
+MASS_DESC|De 2 à 8 camps. Les grands effectifs sollicitent la mémoire. Pause automatique au-delà d’une seconde par cycle.|2 to 8 sides. Large armies use more memory. Automatic pause if a tick exceeds one second.
 MASS_CASE|Scénario|Scenario
 MASS_TOTAL|Effectif total|Total troops
 MASS_SEED|Graine|Seed
 MASS_FRONT|Choc des lignes|Firing lines
 MASS_PLAIN|Marche en plaine|Open ground
 MASS_BRIDGE|Franchissement du pont|Bridge crossing
-MASS_DESC_0|Les premiers rangs sont à 32 m. Chaque soldat choisit sa cible et réagit au feu.|The first ranks are 32 m apart. Each soldier chooses a target and reacts to fire.
+MASS_DESC_0|Les premiers rangs sont à 32 m. Les unités cherchent l’ennemi et engagent le combat.|The first ranks are 32 m apart. Units seek out and engage enemies.
 MASS_DESC_1|Les deux camps avancent de 80 m en terrain dégagé, hors de portée de tir.|Both sides move 80 m over open ground, outside firing range.
 MASS_DESC_2|Le premier camp tente de traverser un pont de 6 m de large. Le second tient ses positions.|The first side tries to cross a 6 m wide bridge. The second holds position.
 MASS_SCORE|%02d min %02d s     A   %d en vie · %d pertes       B   %d en vie · %d pertes|%02d min %02d s     A   %d alive · %d losses       B   %d alive · %d losses
@@ -764,7 +764,7 @@ MASS_FLIP|Inverser|Reverse
 MASS_ADVANCE|Avancer au combat|Attack move
 MASS_UNDO|Annuler|Undo
 MASS_DEFAULT|Position initiale|Default position
-MASS_DRAW|Glissez le bouton gauche pour tracer le premier rang dans votre moitié de carte. A à gauche, B à droite en vue générale.|Drag the left button to draw the front rank in your half. A on the left, B on the right in overview.
+MASS_DRAW|Glissez le bouton gauche pour tracer le premier rang.|Drag the left button to draw the front rank.
 MASS_RANKS|%d de front · %d rangs|%d across · %d ranks
 MASS_REDRAW|Sélection par clic · Tracé par glissement · Ctrl+Z pour annuler|Click a label to select · Drag to redraw · Ctrl+Z to undo
 MASS_OUT|Formation hors zone. Allongez le trait ou éloignez-le du bord, du pont ou du camp adverse.|Outside deployment area. Draw a longer line or move away from the edge, bridge or enemy side.
@@ -781,3 +781,35 @@ MASS_APPLY|Appliquer|Apply
 MASS_TRANSFER_ERROR|Pas assez de place. Allongez le premier rang ou réduisez l’espacement.|Not enough space. Widen the front rank or reduce spacing.
 MASS_FIT|Groupe trop grand pour cette zone. Réduisez son effectif ou allongez le premier rang.|Group too large for this area. Reduce its size or widen the front rank.
 MASS_DEPTH|Rangs à %.2f m|Ranks %.2f m apart
+MASS_MAP|Carte|Map
+MASS_ARENA|Terrain du scénario|Scenario terrain
+MASS_TERRAIN|Départs automatiques sur terrain libre. ★ Carte personnelle.|Automatic deployment on free ground. ★ Custom map.
+MASS_CAMPS|Nombre de camps|Number of sides
+MASS_CAMP|Camp %s|Side %s
+MASS_EACH|Par camp|Per side
+MASS_NO_ROOM|Carte illisible ou espace insuffisant. Réduisez les effectifs ou changez de carte.|Unreadable map or insufficient room. Reduce numbers or choose another map.
+MASS_SLOW|Pause de sécurité · Cycle de %.2f s · Reprenez ou réduisez les effectifs.|Safety pause · %.2f s tick · Resume or reduce numbers.
+MASS_COMMANDS|Ordres|Orders
+MASS_HUNT|Chercher l’ennemi|Seek enemies
+MASS_FORM|Formations|Formations
+MASS_SINGLE|Placer une à une|Place individually
+MASS_UNIT_ORDER|Ordre individuel|Unit order
+MASS_GROUP_ORDER|Ordre au groupe|Group order
+MASS_CENTER|Centrer|Center
+MASS_DEFEND|Tenir une place|Defend position
+MASS_ASSAULT|Assaut d’une place|Assault position
+MASS_GOTO|Se déplacer|Move
+MASS_PLACE_HELP|Unité %d sur %d · Cliquez au sol pour la placer, ou sur une unité pour la déplacer.|Unit %d of %d · Click the ground to place it or select a unit to move it.
+MASS_PICK|Cliquez sur une unité puis sur sa destination. Clic droit pour annuler.|Click a unit then its destination. Right-click to cancel.
+MASS_DEST|Unité %d · Cliquez sur sa destination. Clic droit pour annuler.|Unit %d · Click its destination. Right-click to cancel.
+MASS_GROUP_DEST|Groupe %s · Cliquez sur la destination.|Group %s · Click the destination.
+MASS_MISS|Aucune unité ici. Zoomez pour sélectionner.|No unit here. Zoom in to select.
+MASS_BLOCKED|Position occupée, inaccessible ou unité indisponible.|Occupied or unreachable position, or unit unavailable.
+MASS_SENT|Ordre donné. Cliquez pour continuer.|Order issued. Click to continue.
+MASS_SCATTER|Placement automatique|Automatic deployment
+MASS_TERRAIN|Secteurs de 32 m   ·   %s   ·   disputés %d   ·   libres %d|32 m sectors   ·   %s   ·   contested %d   ·   empty %d
+MASS_WATCH|Revoir avec les ordres|Replay with orders
+MASS_VIEWING|Relecture · caméra libre · clic droit pour regarder · Échap pour quitter la vue|Replay · free camera · right drag to look · Esc to leave view
+MASS_EYES|Vue soldat|Soldier view
+MASS_CHOOSE|Cliquez sur un fantassin pour prendre sa vue. Échap pour annuler.|Click an infantryman to take his view. Esc to cancel.
+MASS_WALK|Flèches · marcher     Clic droit maintenu · regarder     Clic gauche · attaquer la cible au centre     Échap · quitter la vue|Arrows · walk     Right drag · look     Left click · attack crosshair target     Esc · leave view

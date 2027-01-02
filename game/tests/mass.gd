@@ -54,6 +54,9 @@ func measure(opts: Dictionary) -> bool:
 		var dt := (now-prev)*.000001
 		prev = now
 		core.advance(dt)
+		if core.mass_slow()>1000:
+			push_error("Pause de sécurité à %d unités (%s) : %.1f ms" % [n,opts.cas,core.mass_slow()])
+			return false
 		world.frame(dt,core.events())
 		await RenderingServer.frame_post_draw
 		var elapsed := Time.get_ticks_usec()

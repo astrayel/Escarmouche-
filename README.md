@@ -5,7 +5,7 @@ RTS 3D en LAN, façon maquette, première moitié du XXᵉ siècle. Code, modèl
 ## Contenu
 
 - [Studio d’unités et peinture](docs/studio-peinture.md) intégré au jeu ou autonome, avec création de variantes, peinture sur le modèle et à plat, et serveur MCP.
-- [Batailles massives](docs/batailles-massives.md) en solo expérimental. Choisissez parmi 22 types d’unités, réglez chaque camp de 1 à 10 000 unités et tracez leurs formations. Observez la bataille en caméra libre.
+- [Batailles massives](docs/batailles-massives.md) en solo expérimental. Choisissez une carte et 2 à 8 camps. Déployez 22 types d’unités une par une ou en formations et donnez vos ordres avant ou pendant la bataille. Suivez les secteurs occupés, prenez la vue d’un soldat et revoyez le combat avec vos ordres.
 - 30 types d'unités : infanterie (sabre, fusil, fusil automatique, mitrailleuse légère, lunette, grenades, lance-flammes, sapeurs), soutien (officier, infirmiers), pièces servies (mortier, mitrailleuse lourde, canons de campagne et antichar, antiaérien), cavalerie, chars léger, moyen et lourd, automitrailleuse, side-car, camion, poseur de pont, unités fluviales (vedette d'assaut, canonnière, monitor) et aviation (reconnaissance, chasseur, bombardier) ; frappes aériennes.
 - Vraie ligne de vue (relief, murs, bois, fumée), camouflage, tranchées, écrans fumigènes, moral et déroute, consigne de tir, repli ; tir dirigé depuis un bâtiment ; défense antiaérienne.
 - Rivières navigables par les unités fluviales (qui passent sous les ponts permanents), infranchissables pour les véhicules sans pont, gués à pied seulement ; ponts d'assaut récupérables, travées réparées par les sapeurs.

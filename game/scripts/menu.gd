@@ -40,45 +40,75 @@ func home() -> void:
 	v.add_child(main.maj.button()); v.add_child(App.text(main.maj.label(), 12, App.DIM))
 const MassBattle := preload("res://scripts/mass.gd")
 
-func mass_menu(index := 0, count := 10000, seed_value := 42, side_a := -1) -> void:
-	var box := _page("MASS_TITLE",560)
+func mass_menu(index := 0, count := 10000, seed_value := 42, side_a := -1, previous := PackedInt32Array(), terrain := "", failed := false) -> void:
+	var box := _page("MASS_TITLE",620)
 	box.add_child(App.credit("MASS_DESC"))
 	var description := App.credit("MASS_DESC_"+str(index))
-	var scenario := App.choice(MassBattle.LABELS,index,func(i): description.text = "MASS_DESC_"+str(i),280)
+	var scenario := App.choice(MassBattle.LABELS,index,func(i): description.text = "MASS_DESC_"+str(i),310)
+	var paths := [""]
+	var names := [tr("MASS_ARENA")]
+	for path in _map_list():
+		var label := _map_name(path)
+		if label.is_empty(): continue
+		paths.append(path)
+		names.append(label+"  ·  "+path.get_file().get_basename()+(" ★" if path.begins_with("user://") else ""))
+	var choose_map := func(i):
+		scenario.disabled = i>0
+		description.text = "MASS_TERRAIN" if i>0 else "MASS_DESC_"+str(scenario.selected)
+	var terrain_box := App.choice(names,maxi(0,paths.find(terrain)),choose_map,345)
+	terrain_box.name = "BattleMap"
+	terrain_box.fit_to_longest_item = false
+	terrain_box.clip_text = true
+	box.add_child(App.row("MASS_MAP",terrain_box))
 	box.add_child(App.row("MASS_CASE",scenario))
 	box.add_child(description)
+	choose_map.call(terrain_box.selected)
 	if side_a<0: side_a = count/2
-	var camps := HBoxContainer.new()
+	var camps := GridContainer.new()
+	camps.columns = 2
+	camps.add_theme_constant_override("h_separation",24)
 	var sides: Array[SpinBox] = []
-	for i in 2:
+	var show_sides := func(i):
+		for j in sides.size(): sides[j].get_parent().visible = j<i+2
+	var number := App.choice(range(2,9),maxi(0,previous.size()-2),show_sides,140)
+	number.name = "CampCount"
+	box.add_child(App.row("MASS_CAMPS",number))
+	for i in 8:
 		var field := SpinBox.new()
-		field.name = "SideA" if i==0 else "SideB"
+		field.name = "Side"+char(65+i)
 		field.min_value = 1
-		field.max_value = 10000
-		field.value = side_a if i==0 else count-side_a
-		field.custom_minimum_size.x = 140
+		field.max_value = 2147483647
+		field.value = previous[i] if previous.size()>i else (count-side_a if i==1 else side_a)
+		field.custom_minimum_size.x = 150
 		sides.append(field)
-		var entry := App.row("MASS_A" if i==0 else "MASS_B",field)
+		var entry := App.row(tr("MASS_CAMP") % char(65+i),field)
 		entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		camps.add_child(entry)
 	box.add_child(camps)
+	show_sides.call(number.selected)
 	var presets := HBoxContainer.new()
 	presets.alignment = BoxContainer.ALIGNMENT_CENTER
-	for n in MassBattle.COUNTS:
-		presets.add_child(App.button("%d / %d" % [n/2,n/2],func():
-			for field in sides: field.value = n/2
+	for n in [100,1000,2500,5000,10000]:
+		presets.add_child(App.button(str(n),func():
+			for field in sides: field.value = n
 		))
-	box.add_child(presets)
+	box.add_child(App.row("MASS_EACH",presets))
 	var value := SpinBox.new()
 	value.max_value = 2147483647
 	value.value = seed_value
 	value.custom_minimum_size.x = 180
 	box.add_child(App.row("MASS_SEED",value))
+	if failed: box.add_child(App.text("MASS_NO_ROOM",14,Color("ffac8c")))
 	box.add_child(App.button("MASS_PREPARE",func():
 		value.apply()
-		for field in sides: field.apply()
+		var roster := PackedInt32Array()
+		var total := 0
+		for i in number.selected+2:
+			sides[i].apply()
+			total += int(sides[i].value)
+			roster.append(int(sides[i].value))
 		bg.quit()
-		main.swap(MassBattle.new(main,scenario.selected,int(sides[0].value+sides[1].value),int(value.value),int(sides[0].value)))
+		main.swap(MassBattle.new(main,scenario.selected,total,int(value.value),roster[0],roster,paths[terrain_box.selected]))
 	))
 	box.add_child(App.button("BACK",home))
 
