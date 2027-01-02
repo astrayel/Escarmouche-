@@ -807,3 +807,9 @@ MASS_MISS|Aucune unité ici. Zoomez pour sélectionner.|No unit here. Zoom in to
 MASS_BLOCKED|Position occupée, inaccessible ou unité indisponible.|Occupied or unreachable position, or unit unavailable.
 MASS_SENT|Ordre donné. Cliquez pour continuer.|Order issued. Click to continue.
 MASS_SCATTER|Placement automatique|Automatic deployment
+MASS_TERRAIN|Secteurs de 32 m   ·   %s   ·   disputés %d   ·   libres %d|32 m sectors   ·   %s   ·   contested %d   ·   empty %d
+MASS_WATCH|Revoir avec les ordres|Replay with orders
+MASS_VIEWING|Relecture · caméra libre · clic droit pour regarder · Échap pour quitter la vue|Replay · free camera · right drag to look · Esc to leave view
+MASS_EYES|Vue soldat|Soldier view
+MASS_CHOOSE|Cliquez sur un fantassin pour prendre sa vue. Échap pour annuler.|Click an infantryman to take his view. Esc to cancel.
+MASS_WALK|Flèches · marcher     Clic droit maintenu · regarder     Clic gauche · attaquer la cible au centre     Échap · quitter la vue|Arrows · walk     Right drag · look     Left click · attack crosshair target     Esc · leave view

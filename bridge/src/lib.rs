@@ -64,7 +64,11 @@ fn spawn(w: Shared, me: u8) -> Worker {
 struct Save { ver: u32, world: Vec<u8>, marks: Vec<u8>, me: u8 }
 #[derive(GodotClass)]
 #[class(base = RefCounted, init)]
-struct Core { mass_mode: bool, slow_cycle:f32, base: Base<RefCounted>, ses: Option<Session>, find: Option<Finder>, world: Option<Shared>, work: Option<Worker>, scene: Scene, fx: fx::Fx, prev: Vec<Us>, cur: Vec<Us>, next: VecDeque<Frame>, alpha: f32, acc: f32, tick: u32, #[init(val = 1.0)] speed: f32, me: u8, team: u8, colors: Vec<u8>, ev: Vec<Ev>, rep: Replay, play: Option<(Replay, usize, u32)>, pos: Vec<(u32, f32, f32, f32, f32)>, sel: HashSet<u32>, /* unités sur le point d'être sélectionnées */ hint: HashSet<u32>, /* joueurs que je peux commander */ pals: Vec<bool>, teams: Vec<u8>, /* copie du relief : jamais d'attente du simulateur pour la caméra */ land: Land, haze: Haze, pend: Vec<Ev>, miss: u32, fresh: bool, ms: f32, memo: [GString; 2], asked: (Vec<i64>, i64), /* troupe saisie : unité, écart au curseur, cap */ held: Vec<(u32, f32, f32, u16)>, drill: Option<Drill>, ed: Option<MapData>, dirty: Vec<[i32; 4]>, marks: Vec<u8> }
+struct Core {
+    mass_log: Vec<i32>,
+    mass_pending: VecDeque<[i32;7]>,
+    eyes: Option<usize>,
+    mass_mode: bool, slow_cycle:f32, base: Base<RefCounted>, ses: Option<Session>, find: Option<Finder>, world: Option<Shared>, work: Option<Worker>, scene: Scene, fx: fx::Fx, prev: Vec<Us>, cur: Vec<Us>, next: VecDeque<Frame>, alpha: f32, acc: f32, tick: u32, #[init(val = 1.0)] speed: f32, me: u8, team: u8, colors: Vec<u8>, ev: Vec<Ev>, rep: Replay, play: Option<(Replay, usize, u32)>, pos: Vec<(u32, f32, f32, f32, f32)>, sel: HashSet<u32>, /* unités sur le point d'être sélectionnées */ hint: HashSet<u32>, /* joueurs que je peux commander */ pals: Vec<bool>, teams: Vec<u8>, /* copie du relief : jamais d'attente du simulateur pour la caméra */ land: Land, haze: Haze, pend: Vec<Ev>, miss: u32, fresh: bool, ms: f32, memo: [GString; 2], asked: (Vec<i64>, i64), /* troupe saisie : unité, écart au curseur, cap */ held: Vec<(u32, f32, f32, u16)>, drill: Option<Drill>, ed: Option<MapData>, dirty: Vec<[i32; 4]>, marks: Vec<u8> }
 /// Brouillard de guerre lissé dans l'espace (maille de 2 m) et dans le temps.
 #[derive(Default)]
 struct Haze { w: usize, h: usize, raw: Vec<u8>, goal: Vec<f32>, now: Vec<f32> }
@@ -139,7 +143,7 @@ impl Core {
     #[func] fn join(&mut self, addr: GString, name: GString, token: i64) -> GString { self.quit(); match Session::join(&addr.to_string(), &name.to_string(), token as u64) { Ok(s) => { self.ses = Some(s); GString::new() } Err(e) => GString::from(e.to_string().as_str()) } }
     /// Jeton de la partie en cours : permet d'y revenir après une coupure.
     #[func] fn token(&self) -> i64 { self.ses.as_ref().map_or(0, |s| s.token as i64) }
-    #[func] fn quit(&mut self) { self.mass_mode=false; self.slow_cycle=0.; self.ses = None; self.work = None; self.world = None; self.next.clear(); self.prev.clear(); self.cur.clear(); self.sel.clear(); self.hint.clear(); self.pend.clear(); self.land = Land::default(); self.haze = Haze::default(); self.pos.clear(); self.play = None; self.drill = None; self.ed = None; self.speed = 1.0; self.scene.reset(); self.fx.clear(); }
+    #[func] fn quit(&mut self) { self.mass_log.clear(); self.mass_pending.clear(); self.eyes=None; self.mass_mode=false; self.slow_cycle=0.; self.ses = None; self.work = None; self.world = None; self.next.clear(); self.prev.clear(); self.cur.clear(); self.sel.clear(); self.hint.clear(); self.pend.clear(); self.land = Land::default(); self.haze = Haze::default(); self.pos.clear(); self.play = None; self.drill = None; self.ed = None; self.speed = 1.0; self.scene.reset(); self.fx.clear(); }
     #[func] fn search(&mut self, on: bool) -> GString { if !on { self.find = None; return GString::new(); } if self.find.is_none() { self.find = Finder::new().ok(); } js(json!(self.find.as_mut().map(|f| f.poll().iter().map(|i| json!({"title": i.title, "map": i.map, "players": i.players, "max": i.max, "live": i.live, "addr": i.addr})).collect::<Vec<_>>()).unwrap_or_default())) }
     #[func] fn lobby(&self) -> GString { let Some(s) = &self.ses else { return GString::from("{}") }; let mut v = serde_json::to_value(&s.lobby).unwrap(); v["me"] = json!(s.me); v["budget"] = json!(budget(s.lobby.size)); v["host"] = json!(s.is_host()); v["port"] = json!(s.port()); v["starts"] = json!(s.map.as_ref().map_or(0, |m| m.starts.len())); v["credit"] = json!(s.map.as_ref().map_or("", |m| &m.credit)); js(v) }
     #[func] fn edit_lobby(&mut self, j: GString) { if let (Some(s), Ok(v)) = (&mut self.ses, serde_json::from_str::<Value>(&j.to_string())) { let me = s.me as usize; s.edit(|l| {
@@ -244,7 +248,55 @@ impl Core {
         if !self.mass_mode || spec.as_slice().first().is_none_or(|&op|op>=-1) {return false;}
         let Some(world)=&self.world else {return false;};
         let mut w=world.lock().unwrap();
-        mass::action(&mut w,spec.as_slice())
+        if !mass::action(&mut w,spec.as_slice()) {return false;}
+        self.mass_log.push(w.tick as i32);
+        self.mass_log.extend_from_slice(spec.as_slice());
+        true
+    }
+    #[func]
+    fn mass_record(&self)->PackedInt32Array {
+        PackedInt32Array::from(self.mass_log.as_slice())
+    }
+    #[func]
+    fn mass_replay(&mut self, log:PackedInt32Array)->bool {
+        if !self.mass_mode || self.play.as_ref().is_none_or(|p|p.2!=0) || log.len()%7!=0 {return false;}
+        let mut pending=VecDeque::new();
+        let mut last=0;
+        for row in log.as_slice().chunks_exact(7) {
+            if row[0]<last || !(-6..=-2).contains(&row[1]) {return false;}
+            last=row[0];
+            pending.push_back(row.try_into().unwrap());
+        }
+        self.mass_pending=pending;
+        true
+    }
+    #[func]
+    fn mass_eyes(&mut self,index:i32)->PackedFloat32Array {
+        self.eyes=None;
+        let Some(u)=self.cur.get(index as usize).filter(|u|self.mass_mode && u.id!=0 && mass::INFANTRY.contains(&u.kind)) else {
+            return PackedFloat32Array::new();
+        };
+        self.eyes=Some(index as usize);
+        let (dx,dz)=polar(u.dir,1000);
+        PackedFloat32Array::from([u.x,u.y,u.z,dx as f32,dz as f32,u.hp,u.owner as f32].as_slice())
+    }
+    #[func]
+    fn mass_sectors(&self)->PackedInt32Array {
+        if !self.mass_mode {return PackedInt32Array::new();}
+        let cols=(self.land.w+31)/32;
+        let rows=(self.land.h+31)/32;
+        let mut cells=vec![0u8;(rows*cols) as usize];
+        for u in self.cur.iter().filter(|u|u.id!=0 && u.owner<8) {
+            let at=(u.z as i32/32).clamp(0,rows-1)*cols+(u.x as i32/32).clamp(0,cols-1);
+            cells[at as usize]|=1<<u.owner;
+        }
+        let mut totals=vec![0i32;self.colors.len()+2];
+        for mask in cells {
+            let slot=if mask.is_power_of_two(){mask.trailing_zeros() as usize}
+                else {self.colors.len()+usize::from(mask==0)};
+            totals[slot]+=1;
+        }
+        PackedInt32Array::from(totals.as_slice())
     }
     #[func]
     fn mass_unit(&self,index:i32)->Vector3 {
@@ -282,6 +334,20 @@ impl Core {
     }
     #[func] fn watch(&mut self, b: PackedByteArray) -> bool { let Some(r) = Replay::from_bytes(b.as_slice()) else { return false }; self.quit(); self.me = 254; let mut w = World::with_deployment(r.setup.clone().unwrap(), r.map.clone(), r.ver == 18); w.legacy_craters = r.ver < 20; self.launch(w); self.play = Some((r, 0, 0)); true }
     #[func] fn watching(&self) -> bool { self.play.is_some() }
+    fn mass_dispatch(&mut self) {
+        let (Some(k),Some((r,_,n)))=(&mut self.work,&mut self.play) else {return;};
+        if k.busy!=0 || *n>=r.len {return;}
+        // Le monde simulé peut précéder l’affichage de quelques pas.
+        while self.mass_pending.front().is_some_and(|row| row[0] as u32==*n) {
+            let row=self.mass_pending.pop_front().unwrap();
+            let mut w=self.world.as_ref().unwrap().lock().unwrap();
+            if mass::action(&mut w,&row[1..]) {self.mass_log.extend(row);}
+        }
+        if k.tx.send(vec![]).is_ok() {
+            *n+=1;
+            k.busy=1;
+        }
+    }
     /// Avance réseau et simulation ; renvoie les événements réseau.
     #[func] fn advance(&mut self, dt: f32) -> VarArray {
         let mut out = VarArray::new();
@@ -290,7 +356,7 @@ impl Core {
         if let Some(s) = &mut self.ses { for e in s.poll() { if matches!(e, Nev::Start) { self.work = None; } match e { Nev::Seek => push("seek", "", ""), Nev::Back(n) => push("back", &n, ""), Nev::Lobby => push("lobby", "", ""), Nev::Map => push("map", "", ""), Nev::Start => push("start", "", ""), Nev::Go => push("go", "", ""), Nev::Chat(a, b) => push("chat", &a, &b), Nev::Left(a) => push("left", &a, ""), Nev::Pause(p) => push("pause", if p { "1" } else { "" }, ""), Nev::Desync(t) => push("desync", &t.to_string(), ""), Nev::Lost => push("lost", "", ""), Nev::Refused(r) => push("refused", &r.to_string(), ""), Nev::Kicked => push("kicked", "", "") } }
             if s.wanted() { if let Some(w) = &self.world { let w = w.lock().unwrap(); s.give(w.tick, w.save()); } }
             self.acc = (self.acc + dt * TPS as f32 * self.speed).min(6.0); while self.acc >= 1.0 { self.acc -= 1.0; if s.lag() < 3 { s.tick(); } } }
-        let Some(k) = &mut self.work else { return out }; while k.busy + self.next.len() < 2 + self.speed as usize && (!self.mass_mode || k.busy==0 && self.slow_cycle==0.) { let t = if let Some((r, i, n)) = &mut self.play { if *n >= r.len { break; } *n += 1; if r.turns.get(*i).is_some_and(|t| t.0 == *n) { *i += 1; r.turns[*i - 1].1.clone() } else { vec![] } } else if let Some(t) = self.ses.as_mut().and_then(|s| s.turns.pop_front()) { if self.rep.setup.is_some() { self.rep.len += 1; if !t.is_empty() { self.rep.turns.push((self.rep.len, t.clone())); } } t } else { break }; if k.tx.send(t).is_err() { break; } k.busy += 1; }
+        let Some(k) = &mut self.work else { return out }; while !self.mass_mode && k.busy + self.next.len() < 2 + self.speed as usize { let t = if let Some((r, i, n)) = &mut self.play { if *n >= r.len { break; } *n += 1; if r.turns.get(*i).is_some_and(|t| t.0 == *n) { *i += 1; r.turns[*i - 1].1.clone() } else { vec![] } } else if let Some(t) = self.ses.as_mut().and_then(|s| s.turns.pop_front()) { if self.rep.setup.is_some() { self.rep.len += 1; if !t.is_empty() { self.rep.turns.push((self.rep.len, t.clone())); } } t } else { break }; if k.tx.send(t).is_err() { break; } k.busy += 1; }
         while let Ok(f) = k.rx.try_recv() { k.busy -= 1; if slow_mass_tick(self.mass_mode,f.ms) {self.slow_cycle=f.ms;self.alpha=self.next.len() as f32+1.;} self.ms += (f.ms - self.ms) * 0.1; if let Some(s) = &mut self.ses { s.done(f.tick, || f.hash.unwrap_or(0)); } self.next.push_back(f); }
         let lag = self.ses.as_ref().map_or(0, |s| s.lag()); let paused = self.ses.as_ref().is_some_and(|s| s.paused); if paused && self.next.is_empty() { return out; } self.alpha += dt * TPS as f32 * self.speed * if lag > 6 { 2.0 } else if lag > 2 { 1.15 } else { 1.0 };
         while self.alpha >= 1.0 { let Some(f) = self.next.pop_front() else { self.alpha = 1.0; break }; self.alpha -= 1.0;
@@ -298,7 +364,12 @@ impl Core {
                 self.team = f.team;
                 self.pals.fill(false);
             }
-            self.prev = std::mem::replace(&mut self.cur, f.units); self.tick = f.tick; self.scene.note_tick(&self.prev, &self.cur, &f.ev, f.tick); self.pend.extend(f.ev); self.fresh = true; } if self.fresh { self.apply(); } out
+            self.prev = std::mem::replace(&mut self.cur, f.units); self.tick = f.tick; self.scene.note_tick(&self.prev, &self.cur, &f.ev, f.tick); self.pend.extend(f.ev); self.fresh = true; } if self.fresh { self.apply(); }
+        // Relancer dès la réception du résultat, sans attendre une image supplémentaire.
+        if self.mass_mode && self.slow_cycle==0. && self.next.len()<2+self.speed as usize {
+            self.mass_dispatch();
+        }
+        out
     }
     /// Monde sans attendre le simulateur, sauf après plusieurs refus.
     fn peek(&mut self, force: bool) -> Option<Shared> { let w = self.world.clone()?; if !force && self.miss < 6 && w.try_lock().is_err() { self.miss += 1; return None; } self.miss = 0; Some(w) }
@@ -316,7 +387,9 @@ impl Core {
     }
     #[func] fn render(&mut self, dt: f32, cam: Vector3, planes: Array<Plane>, right: Vector3, up: Vector3, hover: i64) {
         let p: Vec<Plane> = planes.iter_shared().collect(); if let Some(w) = self.world.clone() { if let Ok(w) = w.try_lock() { self.scene.animate(&w, dt); } } let run = if self.ses.as_ref().is_some_and(|s| s.paused) { 0.0 } else { dt * self.speed.min(2.0) }; let land = &self.land; let ground = |x: f32, z: f32| land.at(x, z); self.scene.step(run, &ground); for (p, skin, k) in std::mem::take(&mut self.scene.thuds) { self.fx.thud(&self.scene, p, skin, k); }
-        let mut pos = std::mem::take(&mut self.pos); pos.clear(); self.scene.render(&self.colors, &self.prev, &self.cur, self.alpha, dt, self.tick, cam, &p, &ground, &mut pos); self.pos = pos; self.fx.step(run, &ground); self.fx.emit(&mut self.scene, &View { cam, planes: &p, now: 0 }, right, up); let (ring, bar, rng_b) = (self.scene.names.get("ring").copied(), self.scene.names.get("bar").copied(), self.scene.names.get("range").copied());
+        let mut pos = std::mem::take(&mut self.pos); pos.clear();
+        self.scene.render(&self.colors, &self.prev, &self.cur, self.alpha, dt, self.tick, cam, &p, &ground, &mut pos, self.mass_mode, self.eyes);
+        self.pos = pos; self.fx.step(run, &ground); self.fx.emit(&mut self.scene, &View { cam, planes: &p, now: 0 }, right, up); let (ring, bar, rng_b) = (self.scene.names.get("ring").copied(), self.scene.names.get("bar").copied(), self.scene.names.get("range").copied());
         let mut seen_r: Vec<(u8, i32, i32)> = vec![];
         for i in 0..self.pos.len() { let q = self.pos[i]; let u = self.cur[slot_index(q.0 as u32,self.mass_mode)]; let s = self.sel.contains(&q.0); let hv = hover as u32 == q.0 || self.hint.contains(&q.0); if !s && !hv && q.4 > 0.99 && !u.rout { continue; } let df = unit(u.kind); let r = df.radius as f32 / 100.0; let far = ((Vector3::new(q.1, q.2, q.3) - cam).length() / 110.0).clamp(1.0, 2.6); let tone = |a: f32| if u.owner == self.me { [0.45, 1.0, 0.35, a] } else if self.team != NONE && w_team(&self.teams, u.owner) == self.team { [0.35, 0.75, 1.0, a] } else { [1.0, 0.3, 0.2, a] }; if s || hv { if let Some(b) = ring { let k = (r * 1.25 + 0.28) * far.sqrt(); let ry = if df.class.air() { self.land.at(q.1, q.3) + 0.08 } else { q.2 + 0.06 }; self.scene.push(b, &xf([q.1, ry, q.3], 0.0, [k, 1.0, k]), tone(if s { 1.0 } else { 0.62 }), [if s { 0.0 } else { 1.0 }, 0.0, 0.0, 0.0]); } }
             if s { if let Some(rb) = rng_b {

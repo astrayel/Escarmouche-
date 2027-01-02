@@ -44,7 +44,7 @@ pub fn hash(i: u32) -> f32 { ((i.wrapping_mul(2654435761) >> 12) & 1023) as f32 
 #[derive(Clone, Copy, Default)]
 pub struct Us { pub supported: bool, pub id: u32, pub kind: u8, pub owner: u8, pub x: f32, pub y: f32, pub z: f32, pub dir: u16, pub tdir: u16, pub hp: f32, pub show: bool, pub inside: bool, pub moving: bool, pub still: u16, pub fire: u32, pub fk: u8, pub ord: Ok_, pub mines: u8, pub tgt: bool, pub rout: bool, pub slope: [f32; 2], /* tireur visible à sa fenêtre */ pub post: bool, /* suppression 0..100 */ pub supp: f32, /* avancement rechargement 0..1, <0 hors rechargement */ pub reload: f32, pub magic_cd: u16 }
 #[derive(Clone, Copy, Default)]
-struct An { at: [u32; 4], id: u32, b: u16, clip: Set, alt: u8, /* tirages d'attente */ turn: u32, /* écart de cap au repos */ off: f32, t: f32, phase: f32, row: f32, blend: f32, old: f32, wheel: f32, trail: f32, y: f32, slope: [f32; 2], tur: f32, /* suspension : tangage et roulis, leurs vitesses, allure et cap précédents */ sus: [f32; 2], sv: [f32; 2], sp: f32, yaw: f32, /* réactions et transitions en cours */ hit: u8, hit_tick: u32, cast_tick: u32, trans: u8, trans_t: f32, was_crawl: bool, was_mv: bool }
+struct An { pose_age: f32, pose: (f32,f32,f32), at: [u32; 4], id: u32, b: u16, clip: Set, alt: u8, /* tirages d'attente */ turn: u32, /* écart de cap au repos */ off: f32, t: f32, phase: f32, row: f32, blend: f32, old: f32, wheel: f32, trail: f32, y: f32, slope: [f32; 2], tur: f32, /* suspension : tangage et roulis, leurs vitesses, allure et cap précédents */ sus: [f32; 2], sv: [f32; 2], sp: f32, yaw: f32, /* réactions et transitions en cours */ hit: u8, hit_tick: u32, cast_tick: u32, trans: u8, trans_t: f32, was_crawl: bool, was_mv: bool }
 /// Corps (`clip`) ou épave.
 struct Corpse { b: u16, m: [f32; 12], col: [f32; 4], t: f32, clip: Option<Clip>, tdir: f32, key: u32, at: u32, arc: Arc_, down: bool }
 /// Animal du décor, sans effet sur la partie. `h` > 0 : oiseau.
@@ -707,7 +707,7 @@ impl Scene {
         for (b, p, yaw, s) in dead { let l = self.clips_of(Some(b), Set::CDeath); let c = l[pick(l, (yaw * 3.0).fract().abs())].0; self.lay(Some(b), xf(p, yaw, [s; 3]), [1.0, 1.0, 1.0, 0.1], Some(c), 0.0, Arc_::new(yaw, 0.0, 0.0, 0.0)); }
     }
     #[allow(clippy::too_many_arguments)]
-    pub fn render(&mut self, w_colors: &[u8], prev: &[Us], cur: &[Us], alpha: f32, dt: f32, tick: u32, cam: Vector3, planes: &[Plane], ground: &impl Fn(f32, f32) -> f32, out: &mut Vec<(u32, f32, f32, f32, f32)>) {
+    pub fn render(&mut self, w_colors: &[u8], prev: &[Us], cur: &[Us], alpha: f32, dt: f32, tick: u32, cam: Vector3, planes: &[Plane], ground: &impl Fn(f32, f32) -> f32, out: &mut Vec<(u32, f32, f32, f32, f32)>, mass: bool, eyes: Option<usize>) {
         self.time += dt; self.frame += 1; let v = View { cam, planes, now: self.frame + 2 }; let mut drawn = 0; if self.an.len() < cur.len() { self.an.resize(cur.len(), An::default()); } let time = self.time; let bs = &mut self.batches; let bcs = &self.batch_clips; let dcs = &self.default_clips;
         let cs_of = |b: Option<u16>| -> &ClipSet { b.and_then(|i| bcs.get(i as usize)).unwrap_or(dcs) };
         let c_of = |b: Option<u16>, s: Set| cs_of(b).get(s);
@@ -720,16 +720,30 @@ impl Scene {
         for (i, q) in self.beasts.iter_mut().enumerate() { if !v.sees(q.p[0], q.p[1], q.p[2], 4.0) { continue; } let m; let mut cus = [0.0; 4]; if q.h > 0.0 { let glide = (q.phase * 0.6).sin() > 0.35 && q.v <= 0.0; m = mul(xf(q.p, q.yaw, [1.0, if glide { 0.5 } else { (q.phase * 13.0).sin() * 1.3 }, 1.0]), tilt(std::f32::consts::FRAC_PI_2, 0.18)); } else { m = xf(q.p, q.yaw, [q.s; 3]); let r = c_of(Some(q.b), q.clip)[0].0.cycle(q.phase); cus = [r.0, r.1, r.2, 0.0]; } bs[q.b as usize].put(&v, i as u32 | 1 << 30, &mut q.at, &m, &[1.0, 1.0, 1.0, 0.0], cus); }
         let crew = [self.names.get("crew_b").copied(), self.names.get("crew_r").copied()]; let models: Vec<Option<u16>> = (0..rules().units.len() * 2).map(|i| self.names.get(&Self::model((i / 2) as u8, (i % 2) as u8)).copied()).collect();
         for i in 0..cur.len() {
-            let c = &cur[i]; if c.id == 0 || !c.show || c.inside { continue; } let p = prev.get(i).filter(|p| p.id == c.id && !p.inside && p.post == c.post && (p.x - c.x).abs() < 3.0 && (p.z - c.z).abs() < 3.0).unwrap_or(c); let l = |a: f32, b: f32| a + (b - a) * alpha; let (x, y, z) = (l(p.x, c.x), l(p.y, c.y), l(p.z, c.z)); let d = unit(c.kind); let aa = |a: u16, b: u16| (a as f32 + (b.wrapping_sub(a) as i16) as f32 * alpha) * ANG; let yaw = aa(p.dir, c.dir); let oc = w_colors[c.owner as usize];
+            let c = &cur[i]; if eyes==Some(i) || c.id == 0 || !c.show || c.inside { continue; } let p = prev.get(i).filter(|p| p.id == c.id && !p.inside && p.post == c.post && (p.x - c.x).abs() < 3.0 && (p.z - c.z).abs() < 3.0).unwrap_or(c); let l = |a: f32, b: f32| a + (b - a) * alpha; let (x, y, z) = (l(p.x, c.x), l(p.y, c.y), l(p.z, c.z)); let d = unit(c.kind); let aa = |a: u16, b: u16| (a as f32 + (b.wrapping_sub(a) as i16) as f32 * alpha) * ANG; let yaw = aa(p.dir, c.dir); let oc = w_colors[c.owner as usize];
+            // Le rendu seul dépend de la caméra. Conserver les positions de sélection.
+            let simple = mass && d.class.foot() && d.crew==0 && !c.post;
+            if simple && !v.sees(x,y,z,6.0) {
+                out.push((c.id,x,y,z,c.hp));
+                continue;
+            }
             let ub = models[c.kind as usize * 2 + oc as usize % 2]; let cb = crew[oc as usize % 2]; let ub_id = ub.unwrap_or(u16::MAX);
             let sp = ((c.x - p.x).powi(2) + (c.z - p.z).powi(2)).sqrt() * TPS as f32; let mut a = self.an[i]; if a.id != c.id { a = An { id: c.id, b: ub_id, phase: hash(c.id), y, slope: c.slope, sp, yaw, ..Default::default() }; } else if a.b != ub_id { a.b = ub_id; a.old = 0.0; a.row = 0.0; a.blend = 1.0; } let since = (tick.wrapping_sub(c.fire) as f32 + alpha - 1.0) / TPS as f32; let firing = c.fire > 0 && since < 0.45; let mut row; a.t += dt; let team = d.crew > 0;
-            if d.class.air() {
+            // Au loin, limiter les poses des fantassins à environ 20 Hz.
+            // La position et le cap restent interpolés à chaque image.
+            let distant = simple && (cam.x-x).powi(2)+(cam.y-y).powi(2)+(cam.z-z).powi(2)>240.*240.;
+            if distant && a.pose_age+dt<0.05 && a.t>dt {
+                a.pose_age+=dt;
+                row=a.pose;
+            } else if d.class.air() {
                 a.wheel = (a.wheel + dt * 6.5).fract(); let f = a.wheel * 16.0;
                 row = (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract());
             } else if d.class.boat() {
                 row = (0.0, 0.0, 0.0);
             } else if d.class.rolls() || team { let r = match role(c.kind) { k::SIDECAR => 0.33, k::GUN => 0.62, k::ATGUN => 0.42, k::FLAK => 0.36, _ if d.class == Class::Track => 0.27, _ => 0.5 }; a.wheel = (a.wheel + sp * dt / r / 6.2832 * if d.class == Class::Track { 0.5 } else { 1.0 }).fract(); let f = a.wheel * 16.0; row = if d.class.rolls() { (f.floor() % 16.0, (f.floor() + 1.0) % 16.0, f.fract()) } else { (0.0, 0.0, 0.0) }; if team { a.phase = (a.phase + sp * dt / c_of(cb, if sp < AMBLE { Set::Walk } else { Set::Run })[0].0.3).fract(); } }
             else {
+                let dt=dt+a.pose_age;
+                a.pose_age=0.;
                 let cs = cs_of(ub);
                 let horse = d.class == Class::Horse; let sab = c.kind == k::SABRE || c.kind == k::CAV_SABRE || (d.custom && d.w.first().is_some_and(|w| w.k == Wk::Sabre)); let mv = c.moving && sp > 0.3; let engaged = c.tgt || c.fire > 0 && since < 3.0;
                 let bolt = matches!(c.kind, k::RIFLE | k::SNIPER | k::GRENADIER | k::SAPPER) || (d.custom && d.w.first().is_some_and(|w| matches!(w.k, Wk::Rifle | Wk::Sniper)));
@@ -781,7 +795,7 @@ impl Scene {
                 a.sus[0] = (time * 1.7 + ph).sin() * 0.022;
                 a.sus[1] = (time * 1.2 + ph).cos() * 0.028;
                 a.yaw = yaw;
-            } else if d.class.vehicle() && dt > 0.0 { let h = dt.min(0.033); let turn = yaw - a.yaw; let turn = turn.sin().atan2(turn.cos()) / dt; a.sv[0] += (a.sp - sp).clamp(-3.0, 3.0) * 0.09; a.sv[1] += (turn * sp).clamp(-14.0, 14.0) * 0.16 * h; for k in 0..2 { a.sv[k] -= (a.sus[k] * 85.0 + a.sv[k] * 7.0) * h; a.sus[k] = (a.sus[k] + a.sv[k] * h).clamp(-0.13, 0.13); } a.sp = sp; a.yaw = yaw; } let gy = if d.class.foot() || c.post { y } else { a.y }; if !c.post { out.push((c.id, x, gy, z, c.hp)); } if !v.sees(x, gy, z, 6.0) { self.an[i] = a; continue; }
+            } else if d.class.vehicle() && dt > 0.0 { let h = dt.min(0.033); let turn = yaw - a.yaw; let turn = turn.sin().atan2(turn.cos()) / dt; a.sv[0] += (a.sp - sp).clamp(-3.0, 3.0) * 0.09; a.sv[1] += (turn * sp).clamp(-14.0, 14.0) * 0.16 * h; for k in 0..2 { a.sv[k] -= (a.sus[k] * 85.0 + a.sv[k] * 7.0) * h; a.sus[k] = (a.sus[k] + a.sv[k] * h).clamp(-0.13, 0.13); } a.sp = sp; a.yaw = yaw; } let gy = if d.class.foot() || c.post { y } else { a.y }; if !c.post { out.push((c.id, x, gy, z, c.hp)); } if !simple && !v.sees(x, gy, z, 6.0) { self.an[i] = a; continue; }
             let mut k = cloth(oc);
             if d.tint.len() >= 6 {
                 let hex = d.tint.trim_start_matches('#');
@@ -802,6 +816,7 @@ impl Scene {
                     let l = ccs.get(set); let k = l[if matches!(set, Set::Run | Set::Walk) { 0 } else { pick(l, h) }].0; let r = if c.moving { k.cycle((a.phase + j as f32 * 0.31).fract()) } else if j == 1 && !dig { k.since(if c.fire > 0 { since } else { 100.0 + time + h * BREATH }) } else { k.cycle((time * k.3 / k.1 * (0.85 + 0.3 * h) + h).fract()) };
                     bs[cb as usize].put(&v, c.id ^ (j as u32 + 1) << 28, &mut a.at[j + 1], &q, &col, [r.0, r.1, r.2, 0.0]); } if c.moving && d.class.foot() { m = mul(m, xf([0.0, 0.62, 0.0], 0.0, [1.0; 3])); } }
             let tur = if role(c.kind) == k::BRIDGER { if c.mines == 99 { 100.0 } else { 0.0 } } else if role(c.kind) == k::FLAK { let t = c.tdir as f32 * ANG - yaw - a.tur; a.tur + t.sin().atan2(t.cos()) * (dt * 5.0).min(1.0) } else if d.turret { let t = aa(p.tdir, c.tdir) - yaw; t.sin().atan2(t.cos()) } else { 0.0 }; if firing && c.fk == 0 { let q = (1.0 - since / 0.45).max(0.0).powi(2); if d.class == Class::Track { m = mul(m, tilt(0.0, -q * 0.035)); } else if d.class == Class::Gun { m = mul(m, xf([0.0, 0.0, -q * 0.3], 0.0, [1.0; 3])); } }
+            if simple {a.pose=row;}
             drawn += 1; a.tur = tur; bs[b as usize].put(&v, c.id, &mut a.at[0], &m, &col, [row.0, row.1, row.2, tur]); self.an[i] = a;
         }
         self.drawn = drawn;

@@ -7,6 +7,7 @@ const FAR := 700.  # recul maximal de la caméra
 const END := FAR * 2.3  # portée d'affichage : couvre les coins de l'image en 21:9 au recul maximal
 var core: Object
 var size := Vector2i.ZERO
+var eye_view: Variant = null
 var cam := Camera3D.new()
 var focus := Vector3(96, 0, 96); var yaw := 0.; var dist := 46.
 var _yaw := 0.; var _dist := 46.; var _focus := Vector3.ZERO; var shake := 0.; var _ground := 0.; var tilt := 0.  # inclinaison choisie, en degrés
@@ -201,8 +202,12 @@ func frame(dt: float, evs: Array) -> void:
 	var f := 1. - exp(-dt * 11.); _dist = lerpf(_dist, dist, f); _yaw = lerp_angle(_yaw, yaw, f); focus = Vector3(clampf(focus.x, 0, size.x), 0, clampf(focus.z, 0, size.y)); _focus = _focus.lerp(focus, 1. - exp(-dt * 16.))
 	var g := Vector3(_focus.x, maxf(0., core.ground_y(_focus.x, _focus.z)), _focus.z); g.y = lerpf(_ground, g.y, 1. - exp(-dt * 6.)); _ground = g.y; var pitch := deg_to_rad(lerpf(33., 62., smoothstep(12., 95., _dist)) + tilt)
 	var d := Vector3(sin(_yaw) * cos(pitch), sin(pitch), cos(_yaw) * cos(pitch)); shake = maxf(0., shake - dt * 2.2); var j := Vector3(randf() - .5, randf() - .5, randf() - .5) * shake * shake * .6
-	cam.look_at_from_position(g + d * _dist + j, g + j * .5)
-	cam.position.y = maxf(cam.position.y, core.ground_y(cam.position.x, cam.position.z) + 3.); _shade(pitch); _sow()
+	if eye_view != null:
+		cam.transform = eye_view
+	else:
+		cam.look_at_from_position(g + d * _dist + j, g + j * .5)
+		cam.position.y = maxf(cam.position.y, core.ground_y(cam.position.x, cam.position.z) + 3.)
+	_shade(pitch); _sow()
 	core.render(dt, cam.global_position, cam.get_frustum(), cam.global_basis.x, cam.global_basis.y, hover)
 
 ## Cascades d'ombre calées sur la bande de terrain réellement vue : ni coupure au loin, ni résolution perdue devant la caméra.

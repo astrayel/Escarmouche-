@@ -341,12 +341,23 @@ fn refresh(w:&mut World) {
 pub fn action(w:&mut World,args:&[i32])->bool {
     let &[op,first,end,cx,cy,kind]=args else {return false};
     if w.setup.mode!=MASS || first<0 || end<=first || end as usize>w.units.len()
-        || !(-5..=-1).contains(&op) || !(0..w.w*100).contains(&cx) || !(0..w.h*100).contains(&cy) {return false;}
+        || !(-6..=-1).contains(&op) || !(0..w.w*100).contains(&cx) || !(0..w.h*100).contains(&cy) {return false;}
     let range=first as usize..end as usize;
     let u=&w.units[range.start];
     let owner=u.owner;
     if w.units[range.clone()].iter().any(|v|v.owner!=owner) {return false;}
     let (x,y)=(cm(cx),cm(cy));
+    if op == -6 {
+        let Some(target)=w.units.get(kind as usize).filter(|v|v.alive && v.owner!=owner) else {return false;};
+        if end!=first+1 || !u.alive {return false;}
+        let (x,y,id)=(target.x,target.y,target.id);
+        let u=&mut w.units[range.start];
+        u.q.clear();
+        u.tgt=id;
+        u.stuck=0;
+        u.q.push(Order{k:Ok_::Attack,x,y,gx:x,gy:y,id});
+        return true;
+    }
     if op == -1 {
         let Ok(kind)=u8::try_from(kind) else {return false};
         if w.tick!=0 || end-first!=1 || !u.alive || (!SUPPORT.contains(&kind) && !INFANTRY.contains(&kind))
@@ -863,6 +874,10 @@ mod tests {
     #[test]
     fn wide_ids() {
         let w=battle("front",&[65537,1],42,None).unwrap();
+        let mut w=World::restore(&w.save()).unwrap();
+        assert!(!action(&mut w,&[-6,0,1,0,0,65536]));
+        assert!(action(&mut w,&[-6,0,1,0,0,65537]));
+        assert_eq!(w.units[0].q[0].id,w.units[65537].id);
         for i in [0,65535,65536,65537] {
             let u=&w.units[i];
             assert_eq!(w.get(u.id).unwrap().id,u.id);

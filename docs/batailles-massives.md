@@ -1,6 +1,6 @@
 # Batailles massives dans Escarmouche
 
-Le premier prototype suit la feuille de route ci-dessous. La référence est le [bac à sable d’UEBS2](https://store.steampowered.com/app/1468720/Ultimate_Epic_Battle_Simulator_2/). Le premier objectif serait une bataille jouable de **20 000 unités au total**, avec les armées et le terrain d’Escarmouche. Garder le mode classique disponible.
+Le premier prototype suit la feuille de route ci-dessous. La référence est le [bac à sable d’UEBS2](https://store.steampowered.com/app/1468720/Ultimate_Epic_Battle_Simulator_2/). Le premier objectif est une bataille jouable de **20 000 unités au total**, avec les armées et le terrain d’Escarmouche. Garder le mode classique disponible.
 
 ## Essayer le prototype
 
@@ -10,7 +10,7 @@ Dans le menu principal, ouvrir **Batailles massives · prototype**. Choisir la c
 
 **Capacité et sécurité.** Le nombre déployable dépend des emplacements libres, du gabarit, de la surface et de la mémoire. L’arène peut grandir jusqu’à la taille maximale des cartes du moteur. Si le placement automatique échoue, le menu conserve les effectifs pour permettre une correction. Vérifier la mémoire disponible avant un essai massif. Le garde-fou porte sur la simulation, après le chargement. Si un seul cycle dépasse une seconde, le jeu suspend la simulation et indique sa durée. Utiliser **Reprendre** pour réessayer ou **Retour** pour réduire les effectifs. Un nouveau dépassement provoque une nouvelle pause.
 
-La bataille prend fin quand il reste au plus un camp actif ou après dix minutes simulées. À partir de trois camps, les compteurs indiquent les survivants et l’effectif initial de chaque camp.
+La bataille prend fin quand il reste au plus un camp actif ou après dix minutes simulées. À partir de trois camps, les compteurs indiquent les survivants, l’effectif initial et les pertes entre parenthèses. Le bilan territorial compte les secteurs de 32 × 32 m occupés par un seul camp, disputés entre plusieurs camps ou libres. Il est actualisé toutes les dix étapes de simulation, soit deux fois par seconde à vitesse normale. Un secteur vide redevient libre. L’occupation décrit la présence sur le terrain, elle ne rapporte aucun point de victoire.
 
 | Commande | Effet |
 |---|---|
@@ -19,7 +19,9 @@ La bataille prend fin quand il reste au plus un camp actif ou après dix minutes
 | Molette, boutons central et droit | Zoom, déplacement et rotation |
 | Vue générale, Gros plan | Recentrer la caméra |
 | Rejouer | Recréer les positions et la graine initiales |
-| Échap | Revenir aux réglages |
+| Revoir avec les ordres | Relire depuis le départ avec les commandes de la partie en cours |
+| Vue soldat | Cliquer sur un fantassin après le lancement |
+| Échap | Quitter la vue soldat ou revenir aux réglages |
 
 ### Placement individuel et ordres sur la carte
 
@@ -35,7 +37,18 @@ La bataille prend fin quand il reste au plus un camp actif ou après dix minutes
 | Se déplacer | Rejoindre le point indiqué |
 | Chercher l’ennemi | Poursuivre un adversaire vivant et réévaluer la cible chaque seconde simulée |
 
-**Rejouer** rétablit les placements et ordres préparés avant le départ. Les ordres donnés après le lancement ne sont pas rejoués.
+**Rejouer** rétablit les placements et ordres préparés avant le départ et permet de refaire la bataille autrement.
+
+**Revoir avec les ordres** reproduit aussi les commandes en cours de partie. Le moteur conserve la carte, la graine et le pas auquel il a reçu chaque ordre, y compris les déplacements et attaques en vue soldat. La caméra, la vitesse et la pause restent libres. Les commandes de combat sont désactivées en relecture. Si on relit avant la fin, la simulation continue après le dernier ordre enregistré. Le journal reste en mémoire jusqu’au retour au menu ou au redémarrage modifiable.
+
+### Vue soldat
+
+Après le départ, cliquer sur **Vue soldat** puis sur un fantassin de n’importe quel camp. Les véhicules et les cavaliers ne sont pas sélectionnables dans cette vue. La barre du haut indique le camp et la santé du soldat.
+
+- Maintenir le bouton droit et bouger la souris pour regarder autour de soi.
+- Les flèches donnent de courts ordres de déplacement dans le repère de la caméra.
+- Pointer le réticule central sur un ennemi et cliquer à gauche pour ordonner une attaque ciblée. Le moteur gère la portée, la poursuite, les tirs et les rechargements selon les règles normales du soldat.
+- Échap ou un second clic sur **Vue soldat** rend la caméra libre. La mort du soldat fait de même. En relecture, on peut observer depuis un soldat sans le commander.
 
 ### Dessiner les formations
 
@@ -88,12 +101,16 @@ Le prototype utilise le lecteur de tours local. Le bouton Rejouer relance le sc�
 
 Voir les [mesures des déplacements et des collisions](mesures-deplacements.md) et la [première campagne](mesures-batailles.md).
 
-## Ce que ferait le joueur
+## Parcours du prototype
 
 1. Choisir la carte, les camps et les effectifs. Tracer les formations à la souris, régler leur profondeur, leur orientation et leur espacement.
 2. Préparer les ordres initiaux, lancer la bataille et suivre le front en caméra libre. Prévoir pause, ralenti et accélération en solo.
 3. Lire les pertes, les survivants et le contrôle du terrain par camp. Pouvoir revoir la bataille avec la même graine.
-4. Étudier ensuite la prise de contrôle d’un soldat et la vue à la première personne.
+4. Prendre la vue d’un fantassin, le déplacer et désigner une cible.
+
+## État des vérifications
+
+Voir la [campagne du prototype à huit camps](mesures-prototype.md). Les mesures par effectif utilisent les scénarios reproductibles à deux camps. Les essais sur les 18 cartes vérifient séparément le démarrage à huit camps.
 
 ## Mesurer avant de changer de moteur
 

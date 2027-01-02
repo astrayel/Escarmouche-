@@ -182,6 +182,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	check(main.screen.page.find_child("SideB",true,false).value==433,"restauration du menu")
 	await _free_mode()
+	await _verify_tape()
 	print("ECHEC" if failed else "RESULTAT OK")
 	get_tree().quit(1 if failed else 0)
 
@@ -265,10 +266,48 @@ func _free_mode() -> void:
 	editor._control(Vector3(live.x,0,live.z))
 	editor._control(goal)
 	check(editor.selected<0 and editor.info.text=="MASS_SENT","ordre en partie")
+	var cells: PackedInt32Array = core.mass_sectors()
+	check(cells.size()==10 and cells[7]>0,"secteurs du camp H")
+	battle._choose()
+	battle._enter(id)
+	await get_tree().process_frame
+	check(battle.soldier==id and battle.world.eye_view!=null and battle.world.env.background_mode==Environment.BG_SKY,"vue depuis H")
+	await _capture("vue-soldat")
+	battle._leave()
+	check(battle.world.eye_view==null and battle.world.cam.fov==34. and battle.world.env.background_mode==Environment.BG_COLOR,"retour caméra")
 	battle._slow(1001.)
 	check(battle.paused and battle.warning.visible,"pause de sécurité")
-	battle._restart()
+	battle._watch()
+	for i in 2: await get_tree().process_frame
+	check(main.screen.replay and main.screen.tape.size()>=7 and not main.screen.orders_button.visible,"lecture seule")
+	main.screen._restart()
 	for i in 2: await get_tree().process_frame
 	check(core.mass_hash()==drawn and main.screen.roster.size()==8,"rejouer la carte et les placements")
 	main.screen._back()
 	await get_tree().process_frame
+
+func _verify_tape() -> void:
+	var core: Object = main.core
+	var logbook := PackedInt32Array()
+	var expected := ""
+	for run in 2:
+		check(core.mass_start("plaine",100,42,45),"initialisation relecture")
+		core.set_speed(4. if run else 1.)
+		if run: check(core.mass_replay(logbook),"charger les ordres")
+		var sent := false
+		for frame in 500:
+			core.advance(.05)
+			if not run and not sent and core.mass_tick()>=5:
+				check(core.mass_order(PackedInt32Array([-6,0,1,0,0,50])),"attaque ciblée")
+				check(core.mass_order(PackedInt32Array([-2,1,6,22600,10000,0])),"seconde commande")
+				sent = true
+			if core.mass_tick()==45: break
+			await get_tree().process_frame
+		check(core.mass_tick()==45,"fin des 45 pas")
+		if not run:
+			expected = core.mass_hash()
+			logbook = core.mass_record()
+			check(logbook.size()==14,"deux ordres horodatés")
+		else:
+			check(core.mass_hash()==expected and core.mass_record()==logbook,"empreinte identique à vitesse différente")
+		core.quit()
